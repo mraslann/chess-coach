@@ -1,0 +1,48 @@
+# Chess Coach — Development Roadmap
+
+Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<short-name>/`) owned by a dedicated Spec Session and gated by the Judge + User before implementation and before merge.
+
+---
+
+## Phase 1: Core Personal Workbench & Trend Wedge (v1)
+
+### Spec 001 — Project Foundation & Chess.com Ingestion
+- **Status:** Planned (Next)
+- **Scope:** Docker Compose setup (Postgres + FastAPI + Stockfish binary + Vite/React shell), Alembic migrations, canonical game/ply schema (`user_id`-scoped), respectful Chess.com PubAPI incremental sync (`User-Agent`, `ETag`/`Last-Modified`, clock parsing, deduplication), sync status UI, and filterable game list.
+- **Exit Criteria:** User enters their Chess.com username, syncs their game history reliably without rate-limit errors, re-syncing fetches only new games, and games appear cleanly in the web UI.
+
+### Spec 002 — Deterministic Stockfish Analysis Pipeline
+- **Status:** Planned
+- **Scope:** Postgres-backed background job queue, `python-chess` + native Stockfish UCI worker, per-ply evaluation + MultiPV lines, win-probability drop scoring, game phase segmentation (opening / middlegame / endgame), mistake/blunder/missed-opportunity classification, critical-moment selection, and time-trouble tagging.
+- **Exit Criteria:** Imported games analyze automatically in the background with visible progress, deterministic unit tests validate parsing/classification on golden PGNs, and re-runs are idempotent.
+
+### Spec 003 — Player Overview & Overall vs. Recent Trends (The Wedge)
+- **Status:** Planned
+- **Scope:** The primary landing experience: statistically grounded comparison of **Overall / Baseline** vs. **Recent Window** (last $N$ games / $D$ days) across openings, colors, time controls, game phases, conversion/defense, and time management. Explicit sample-size & confidence guards, clean data visualization, deterministic rule-based insight highlights, and one-click drill-down to supporting games.
+- **Exit Criteria:** User immediately sees *where* their recent ~1500 play is improving or slipping compared to their baseline, with zero misleading low-N claims and direct links to the exact games behind every insight.
+
+### Spec 004 — Interactive Game Workbench
+- **Status:** Planned
+- **Scope:** Encapsulated Lichess `chessground` board, move list with variation exploration, evaluation bar/graph, clock chart, phase breakdown, critical-moment stepper, and deep links from Spec 003 trend cards directly to the exact move in a game.
+- **Exit Criteria:** Fast, responsive, keyboard-navigable game replay and "what-if" move exploration backed by server-side Stockfish evaluation, verified visually with Playwright.
+
+### Spec 005 — Provider-Agnostic AI Coach & Model Evaluation Harness
+- **Status:** Planned
+- **Scope:** Unified LLM adapter (Gemini API free tier / Google AI Pro credits, Amazon Bedrock / Ergo, OpenAI-compatible), 5 deterministic read-only chess tools (`evaluate_position`, `analyze_candidate_line`, `get_game_context`, `query_player_patterns`, `lookup_opening_or_tablebase`), repeatable 25–30 case coaching benchmark harness (Gemini vs. Amazon Ergo), trend-level coaching suggestions, and interactive position Q&A inside the workbench.
+- **Exit Criteria:** Benchmark report compares candidate models on accuracy, zero-hallucination hard gates, latency, and cost; AI coaching works seamlessly when a key is configured and degrades gracefully when absent.
+
+---
+
+## Phase 2: Adaptive Training & Platform Expansion
+
+### Spec 006 — Mistake-Replay Drills & Verified Improvement Loop
+- **Status:** Future
+- **Scope:** Spaced-repetition exercises generated directly from recurring weakness positions identified in Spec 003, interactive play-out drills against Stockfish, and longitudinal tracking measuring whether those error patterns actually decline in subsequent live Chess.com games.
+
+### Spec 007 — Lichess Ingestion Adapter & Multi-Account Support
+- **Status:** Future
+- **Scope:** Lichess NDJSON streaming sync (`clocks`, `evals`, `opening`), unified cross-platform player overview, and OAuth/token settings.
+
+### Spec 008 — Cloud Deployment Packaging (Optional)
+- **Status:** Future
+- **Scope:** Production Dockerfiles, Caddy/TLS or Railway/Fly.io + Neon deployment templates, and optional multi-user authentication.
