@@ -1,0 +1,38 @@
+# Chess Coach
+
+A personalized, engine-grounded chess coaching workbench that combines **deep game-by-game analysis** with **longitudinal player trend insights** (comparing your overall baseline against your recent play).
+
+> **Disclaimer:** Chess Coach is an independent project and is **not affiliated with, endorsed by, or connected to Chess.com or Lichess**.
+
+---
+
+## Core Pillars
+
+1. **Deep Game-by-Game Analysis + AI Coaching**
+   - Deterministic Stockfish analysis (blunders, mistakes, inaccuracies, missed opportunities, critical positions, phase scores, clock usage).
+   - Interactive chessboard (`chessground`) with variation exploration and move-by-move coaching explanations grounded in live engine tools—never LLM guesswork.
+2. **Player Overview & Overall vs. Recent Trends**
+   - Statistically honest comparison of your **Baseline** vs. **Recent Play** across openings, colors, game phases, advantage conversion, defensive resilience, and time management.
+   - Explicit sample sizes and confidence guards, actionable coaching suggestions, and direct drill-down to the exact games behind every trend.
+
+## Tech Stack (v1 — Local-First)
+
+- **Backend & Engine:** Python, FastAPI, `python-chess`, native Stockfish (UCI), PostgreSQL (with Postgres-backed worker queue)
+- **Frontend:** TypeScript, React, Vite, Tailwind CSS, Radix UI, Lichess `chessground` (isolated behind a wrapper component)
+- **AI Layer:** Provider-independent adapter (Gemini API, Amazon Bedrock / Ergo, OpenAI-compatible) with constrained read-only chess tools and a full deterministic baseline when no API key is configured
+- **Runtime:** Local-first via Docker Compose (12-factor & cloud-portable)
+
+## Project Governance & Documentation
+
+This project is built feature-by-feature using **Spec Kit** under a 3-tier `Judge → Spec Session → Subagents` workflow:
+
+- [Constitution](.specify/memory/constitution.md) — Binding engineering, engine-truth, statistical-honesty, UX/craft, and workflow rules
+- [Vision](docs/VISION.md) — Product purpose, target audience, pillars, and v1 non-goals
+- [Architecture](docs/ARCHITECTURE.md) — System design, data model, AI tool boundary, and local-to-cloud hosting path
+- [Decisions (ADRs)](docs/DECISIONS.md) — Approved product, technical, and process decisions
+- [Research](docs/RESEARCH.md) — Validated competitive, API, Amazon Ergo, and hosting findings
+- [Roadmap](docs/ROADMAP.md) — Phased Spec Kit roadmap (`Spec 001` → `Spec 008`)
+
+## Status
+
+**Active Phase:** Foundation & Spec 001 (`Project Foundation & Chess.com Ingestion`) — currently in specification.
