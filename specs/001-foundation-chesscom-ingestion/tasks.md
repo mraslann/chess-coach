@@ -24,9 +24,9 @@ description: "Actionable, dependency-ordered task list for Spec 001 — Project 
 
 **Purpose**: Establish containerized 12-factor project scaffolding for backend, frontend, and PostgreSQL.
 
-- [ ] T001 Create root environment template, container ignore rules, and Compose stack in `.env.example`, `.dockerignore`, and `docker-compose.yml` (`db`, `backend`, `frontend` services)
-- [ ] T002 [P] Initialize Python backend package, Ruff/Pytest config, and Docker image with native Debian `stockfish` in `backend/pyproject.toml` and `backend/Dockerfile`
-- [ ] T003 [P] Initialize Vite + React + TypeScript + Tailwind + Radix UI frontend workspace and Docker image in `frontend/package.json`, `frontend/tsconfig.json`, `frontend/vite.config.ts`, `frontend/tailwind.config.ts`, `frontend/postcss.config.js`, `frontend/index.html`, and `frontend/Dockerfile`
+- [X] T001 Create root environment template, container ignore rules, and Compose stack in `.env.example`, `.dockerignore`, and `docker-compose.yml` (`db`, `backend`, `frontend` services)
+- [X] T002 [P] Initialize Python backend package, Ruff/Pytest config, and Docker image with native Debian `stockfish` in `backend/pyproject.toml` and `backend/Dockerfile`
+- [X] T003 [P] Initialize Vite + React + TypeScript + Tailwind + Radix UI frontend workspace and Docker image in `frontend/package.json`, `frontend/tsconfig.json`, `frontend/vite.config.ts`, `frontend/tailwind.config.ts`, `frontend/postcss.config.js`, `frontend/index.html`, and `frontend/Dockerfile`
 
 ---
 
@@ -36,13 +36,13 @@ description: "Actionable, dependency-ordered task list for Spec 001 — Project 
 
 **⚠️ CRITICAL**: Must complete before User Story phases begin.
 
-- [ ] T004 Implement 12-factor settings loader and `CHESSCOM_USER_AGENT` placeholder/contact validator in `backend/app/config.py`
-- [ ] T005 Implement SQLAlchemy 2.0 engine, `SessionLocal`, `Base`, and `get_db` dependency in `backend/app/db.py`
-- [ ] T006 Implement canonical ORM models in `backend/app/models.py` matching all field types, nullability, ranges, enums, FKs, and uniqueness constraints defined in `data-model.md`: `User` (`User.id`, `User.slug`, `User.display_name`, `User.created_at`), `LinkedAccount` (`LinkedAccount.id`, `LinkedAccount.user_id`, `LinkedAccount.platform`, `LinkedAccount.normalized_username`, `LinkedAccount.display_username`, `LinkedAccount.platform_profile_url`, `LinkedAccount.last_synced_at`, `LinkedAccount.created_at`, `LinkedAccount.updated_at`), `ArchiveSyncState` (`ArchiveSyncState.id`, `ArchiveSyncState.linked_account_id`, `ArchiveSyncState.archive_url`, `ArchiveSyncState.year`, `ArchiveSyncState.month`, `ArchiveSyncState.etag`, `ArchiveSyncState.last_modified`, `ArchiveSyncState.last_checked_at`, `ArchiveSyncState.last_synced_at`, `ArchiveSyncState.games_count`), `SyncRun` (`SyncRun.id`, `SyncRun.user_id`, `SyncRun.linked_account_id`, `SyncRun.mode`, `SyncRun.status`, `SyncRun.started_at`, `SyncRun.finished_at`, `SyncRun.archives_total`, `SyncRun.archives_processed`, `SyncRun.archives_unchanged`, `SyncRun.games_imported`, `SyncRun.games_skipped_duplicate`, `SyncRun.games_skipped_variant`, `SyncRun.games_failed`, `SyncRun.error_message`), `Game` (`Game.id`, `Game.user_id`, `Game.linked_account_id`, `Game.platform`, `Game.external_game_id`, `Game.external_url`, `Game.played_at`, `Game.time_class`, `Game.time_control`, `Game.rated`, `Game.rules`, `Game.initial_fen`, `Game.player_color`, `Game.white_username`, `Game.white_rating`, `Game.black_username`, `Game.black_rating`, `Game.player_result`, `Game.termination`, `Game.eco_code`, `Game.opening_name`, `Game.ply_count`, `Game.pgn`, `Game.analysis_status`, `Game.created_at`), and `GamePly` (`GamePly.id`, `GamePly.game_id`, `GamePly.ply_number`, `GamePly.side_to_move`, `GamePly.san`, `GamePly.uci`, `GamePly.fen`, `GamePly.clock_remaining_sec`, `GamePly.time_spent_sec`)
-- [ ] T007 Configure Alembic and author baseline migration `0001_initial_foundation` with all tables, cascading FKs, unique constraints, and pagination/filter indexes from `data-model.md` in `backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/script.py.mako`, and `backend/alembic/versions/0001_initial_foundation.py`
-- [ ] T008 [P] Define Pydantic request/response schemas matching `contracts/api.md` in `backend/app/schemas.py`
-- [ ] T009 [P] Create shared pytest fixtures (`db_session`, FastAPI `TestClient`, isolated test DB) in `backend/tests/conftest.py` and curated golden Chess.com fixture datasets in `backend/tests/fixtures/chesscom_payloads.py`
-- [ ] T010 Implement FastAPI app shell, CORS middleware, lifespan default local `User` provisioning (`User.slug = "local"` per `data-model.md`), and stale `SyncRun` startup reconciliation (`SyncRun.status`, `SyncRun.finished_at`, `SyncRun.error_message` per `data-model.md`) in `backend/app/main.py`
+- [X] T004 Implement 12-factor settings loader and `CHESSCOM_USER_AGENT` placeholder/contact validator in `backend/app/config.py`
+- [X] T005 Implement SQLAlchemy 2.0 engine, `SessionLocal`, `Base`, and `get_db` dependency in `backend/app/db.py`
+- [X] T006 Implement canonical ORM models in `backend/app/models.py` matching all field types, nullability, ranges, enums, FKs, and uniqueness constraints defined in `data-model.md`: `User` (`User.id`, `User.slug`, `User.display_name`, `User.created_at`), `LinkedAccount` (`LinkedAccount.id`, `LinkedAccount.user_id`, `LinkedAccount.platform`, `LinkedAccount.normalized_username`, `LinkedAccount.display_username`, `LinkedAccount.platform_profile_url`, `LinkedAccount.last_synced_at`, `LinkedAccount.created_at`, `LinkedAccount.updated_at`), `ArchiveSyncState` (`ArchiveSyncState.id`, `ArchiveSyncState.linked_account_id`, `ArchiveSyncState.archive_url`, `ArchiveSyncState.year`, `ArchiveSyncState.month`, `ArchiveSyncState.etag`, `ArchiveSyncState.last_modified`, `ArchiveSyncState.last_checked_at`, `ArchiveSyncState.last_synced_at`, `ArchiveSyncState.games_count`), `SyncRun` (`SyncRun.id`, `SyncRun.user_id`, `SyncRun.linked_account_id`, `SyncRun.mode`, `SyncRun.status`, `SyncRun.started_at`, `SyncRun.finished_at`, `SyncRun.archives_total`, `SyncRun.archives_processed`, `SyncRun.archives_unchanged`, `SyncRun.games_imported`, `SyncRun.games_skipped_duplicate`, `SyncRun.games_skipped_variant`, `SyncRun.games_failed`, `SyncRun.error_message`), `Game` (`Game.id`, `Game.user_id`, `Game.linked_account_id`, `Game.platform`, `Game.external_game_id`, `Game.external_url`, `Game.played_at`, `Game.time_class`, `Game.time_control`, `Game.rated`, `Game.rules`, `Game.initial_fen`, `Game.player_color`, `Game.white_username`, `Game.white_rating`, `Game.black_username`, `Game.black_rating`, `Game.player_result`, `Game.termination`, `Game.eco_code`, `Game.opening_name`, `Game.ply_count`, `Game.pgn`, `Game.analysis_status`, `Game.created_at`), and `GamePly` (`GamePly.id`, `GamePly.game_id`, `GamePly.ply_number`, `GamePly.side_to_move`, `GamePly.san`, `GamePly.uci`, `GamePly.fen`, `GamePly.clock_remaining_sec`, `GamePly.time_spent_sec`)
+- [X] T007 Configure Alembic and author baseline migration `0001_initial_foundation` with all tables, cascading FKs, unique constraints, and pagination/filter indexes from `data-model.md` in `backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/script.py.mako`, and `backend/alembic/versions/0001_initial_foundation.py`
+- [X] T008 [P] Define Pydantic request/response schemas matching `contracts/api.md` in `backend/app/schemas.py`
+- [X] T009 [P] Create shared pytest fixtures (`db_session`, FastAPI `TestClient`, isolated test DB) in `backend/tests/conftest.py` and curated golden Chess.com fixture datasets in `backend/tests/fixtures/chesscom_payloads.py`
+- [X] T010 Implement FastAPI app shell, CORS middleware, lifespan default local `User` provisioning (`User.slug = "local"` per `data-model.md`), and stale `SyncRun` startup reconciliation (`SyncRun.status`, `SyncRun.finished_at`, `SyncRun.error_message` per `data-model.md`) in `backend/app/main.py`
 
 **Checkpoint**: Database schema, baseline migration, app bootstrap, and test harness are operational.
 
@@ -56,13 +56,13 @@ description: "Actionable, dependency-ordered task list for Spec 001 — Project 
 
 ### Tests for User Story 1
 
-- [ ] T011 [P] [US1] Write unit tests for `CHESSCOM_USER_AGENT` placeholder detection (empty, `example.com`, `your-email`, valid contact) in `backend/tests/unit/test_config_user_agent.py`
-- [ ] T012 [P] [US1] Write unit tests for Stockfish UCI readiness probe (success with engine name/version, missing binary failure) in `backend/tests/unit/test_stockfish_health.py`
+- [X] T011 [P] [US1] Write unit tests for `CHESSCOM_USER_AGENT` placeholder detection (empty, `example.com`, `your-email`, valid contact) in `backend/tests/unit/test_config_user_agent.py`
+- [X] T012 [P] [US1] Write unit tests for Stockfish UCI readiness probe (success with engine name/version, missing binary failure) in `backend/tests/unit/test_stockfish_health.py`
 
 ### Implementation for User Story 1
 
-- [ ] T013 [US1] Implement native Stockfish UCI health check (`STOCKFISH_PATH` with `shutil.which` fallback, UCI handshake returning engine name/version) in `backend/app/engine/health.py`
-- [ ] T014 [US1] Implement `GET /api/health` endpoint checking database connectivity, Stockfish readiness, `CHESSCOM_USER_AGENT` warning state, and `ai_configured` status per `contracts/api.md` in `backend/app/api/health.py` and wire into `backend/app/main.py`
+- [X] T013 [US1] Implement native Stockfish UCI health check (`STOCKFISH_PATH` with `shutil.which` fallback, UCI handshake returning engine name/version) in `backend/app/engine/health.py`
+- [X] T014 [US1] Implement `GET /api/health` endpoint checking database connectivity, Stockfish readiness, `CHESSCOM_USER_AGENT` warning state, and `ai_configured` status per `contracts/api.md` in `backend/app/api/health.py` and wire into `backend/app/main.py`
 
 **Checkpoint**: User Story 1 is independently functional and verifiable via unit tests and `GET /api/health`.
 
@@ -76,15 +76,15 @@ description: "Actionable, dependency-ordered task list for Spec 001 — Project 
 
 ### Tests for User Story 2
 
-- [ ] T015 [P] [US2] Write comprehensive deterministic unit tests covering all `SC-005` PGN/clock/termination/FEN rules (live clocks, `"180+2"` increment, Ply 1–2 `null`, `[-1.0, 0)` clamp to `0.0`, `< -1.0` to `null`, daily `time_spent_sec = null`, custom `initial_fen`, winner/loser termination mapping, draw & unknown termination fallback, ECO/opening extraction, missing/zero-move/malformed PGN, unmatched username) in `backend/tests/unit/test_pgn_parser.py`
+- [X] T015 [P] [US2] Write comprehensive deterministic unit tests covering all `SC-005` PGN/clock/termination/FEN rules (live clocks, `"180+2"` increment, Ply 1–2 `null`, `[-1.0, 0)` clamp to `0.0`, `< -1.0` to `null`, daily `time_spent_sec = null`, custom `initial_fen`, winner/loser termination mapping, draw & unknown termination fallback, ECO/opening extraction, missing/zero-move/malformed PGN, unmatched username) in `backend/tests/unit/test_pgn_parser.py`
 
 ### Implementation for User Story 2
 
-- [ ] T016 [P] [US2] Define platform-neutral `PlatformAdapter` protocol and canonical parsed dataclasses (`ParsedGame`, `ParsedPly`, `ArchiveSummary`, `ArchiveFetchResult`) ready for Spec 007 in `backend/app/ingestion/base.py`
-- [ ] T017 [US2] Implement deterministic `python-chess` parser for Chess.com game objects (`Game.external_game_id`, `Game.played_at`, `Game.time_class`, `Game.time_control`, `Game.rated`, `Game.rules`, `Game.initial_fen`, `Game.player_color`, `Game.player_result`, `Game.termination`, `Game.eco_code`, `Game.opening_name`, `Game.ply_count`, `Game.pgn`, `Game.analysis_status`, `GamePly.ply_number`, `GamePly.side_to_move`, `GamePly.san`, `GamePly.uci`, `GamePly.fen`, `GamePly.clock_remaining_sec`, `GamePly.time_spent_sec` per `data-model.md`) in `backend/app/ingestion/pgn_parser.py`
-- [ ] T018 [US2] Implement respectful `ChessComAdapter` (compliant `User-Agent` enforcement, username validation, archive index fetch, serial rate-limit pacing, conditional `If-None-Match`/`If-Modified-Since`, `304 Not Modified`, bounded `429`/5xx exponential backoff respecting `Retry-After`) in `backend/app/ingestion/chesscom.py`
-- [ ] T019 [US2] Implement `SyncManager` background orchestrator (newest-to-oldest ordering, per-archive checkpoint commits for `ArchiveSyncState`, in-batch & cross-run deduplication, live `SyncRun` counters, single-flight protection, and `LinkedAccount.last_synced_at` updates per `data-model.md`) in `backend/app/ingestion/sync_service.py`
-- [ ] T020 [US2] Implement account connection, listing, sync trigger, and latest sync-run polling endpoints (`GET /api/accounts`, `POST /api/accounts/chesscom`, `POST /api/accounts/{account_id}/sync`, `GET /api/accounts/{account_id}/sync-runs/latest`) per `contracts/api.md` in `backend/app/api/accounts.py` and register in `backend/app/main.py`
+- [X] T016 [P] [US2] Define platform-neutral `PlatformAdapter` protocol and canonical parsed dataclasses (`ParsedGame`, `ParsedPly`, `ArchiveSummary`, `ArchiveFetchResult`) ready for Spec 007 in `backend/app/ingestion/base.py`
+- [X] T017 [US2] Implement deterministic `python-chess` parser for Chess.com game objects (`Game.external_game_id`, `Game.played_at`, `Game.time_class`, `Game.time_control`, `Game.rated`, `Game.rules`, `Game.initial_fen`, `Game.player_color`, `Game.player_result`, `Game.termination`, `Game.eco_code`, `Game.opening_name`, `Game.ply_count`, `Game.pgn`, `Game.analysis_status`, `GamePly.ply_number`, `GamePly.side_to_move`, `GamePly.san`, `GamePly.uci`, `GamePly.fen`, `GamePly.clock_remaining_sec`, `GamePly.time_spent_sec` per `data-model.md`) in `backend/app/ingestion/pgn_parser.py`
+- [X] T018 [US2] Implement respectful `ChessComAdapter` (compliant `User-Agent` enforcement, username validation, archive index fetch, serial rate-limit pacing, conditional `If-None-Match`/`If-Modified-Since`, `304 Not Modified`, bounded `429`/5xx exponential backoff respecting `Retry-After`) in `backend/app/ingestion/chesscom.py`
+- [X] T019 [US2] Implement `SyncManager` background orchestrator (newest-to-oldest ordering, per-archive checkpoint commits for `ArchiveSyncState`, in-batch & cross-run deduplication, live `SyncRun` counters, single-flight protection, and `LinkedAccount.last_synced_at` updates per `data-model.md`) in `backend/app/ingestion/sync_service.py`
+- [X] T020 [US2] Implement account connection, listing, sync trigger, and latest sync-run polling endpoints (`GET /api/accounts`, `POST /api/accounts/chesscom`, `POST /api/accounts/{account_id}/sync`, `GET /api/accounts/{account_id}/sync-runs/latest`) per `contracts/api.md` in `backend/app/api/accounts.py` and register in `backend/app/main.py`
 
 **Checkpoint**: Account connection and initial newest-to-oldest deterministic Chess.com ingestion work end-to-end.
 
@@ -98,13 +98,13 @@ description: "Actionable, dependency-ordered task list for Spec 001 — Project 
 
 ### Tests for User Stories 4 & 5
 
-- [ ] T021 [P] [US4] Write integration tests for closed-month skipping, rollover window `304 Not Modified`, Full Refresh mode, incremental new-game import without duplication, in-archive duplicates, and single-flight concurrency protection in `backend/tests/integration/test_chesscom_sync.py`
-- [ ] T022 [P] [US5] Write integration tests for placeholder `User-Agent` request blocking, invalid/404 username rejection, `429` backoff + partial sync preservation & resume, stale `running` run recovery on startup, `409 Conflict` unlink during active sync, and clean cascade `DELETE /api/accounts/{id}` in `backend/tests/integration/test_api_endpoints.py`
+- [X] T021 [P] [US4] Write integration tests for closed-month skipping, rollover window `304 Not Modified`, Full Refresh mode, incremental new-game import without duplication, in-archive duplicates, and single-flight concurrency protection in `backend/tests/integration/test_chesscom_sync.py`
+- [X] T022 [P] [US5] Write integration tests for placeholder `User-Agent` request blocking, invalid/404 username rejection, `429` backoff + partial sync preservation & resume, stale `running` run recovery on startup, `409 Conflict` unlink during active sync, and clean cascade `DELETE /api/accounts/{id}` in `backend/tests/integration/test_api_endpoints.py`
 
 ### Implementation for User Stories 4 & 5
 
-- [ ] T023 [US4] Finalize closed-month skip logic (`mode == "incremental"` skips synced archives older than previous UTC month; `mode == "full"` re-validates all via conditional headers) and `ArchiveSyncState.etag`/`ArchiveSyncState.last_modified`/`ArchiveSyncState.last_checked_at`/`ArchiveSyncState.last_synced_at` updates per `data-model.md` in `backend/app/ingestion/sync_service.py`
-- [ ] T024 [US5] Implement `DELETE /api/accounts/{account_id}` with active `SyncRun` (`queued`/`running`) `409 Conflict` guard and cascading removal of `LinkedAccount`, `ArchiveSyncState`, `SyncRun`, `Game`, and `GamePly` in `backend/app/api/accounts.py`
+- [X] T023 [US4] Finalize closed-month skip logic (`mode == "incremental"` skips synced archives older than previous UTC month; `mode == "full"` re-validates all via conditional headers) and `ArchiveSyncState.etag`/`ArchiveSyncState.last_modified`/`ArchiveSyncState.last_checked_at`/`ArchiveSyncState.last_synced_at` updates per `data-model.md` in `backend/app/ingestion/sync_service.py`
+- [X] T024 [US5] Implement `DELETE /api/accounts/{account_id}` with active `SyncRun` (`queued`/`running`) `409 Conflict` guard and cascading removal of `LinkedAccount`, `ArchiveSyncState`, `SyncRun`, `Game`, and `GamePly` in `backend/app/api/accounts.py`
 
 **Checkpoint**: Incremental sync, Full Refresh, rate-limit resilience, startup crash recovery, and safe account management are verified.
 
@@ -118,18 +118,18 @@ description: "Actionable, dependency-ordered task list for Spec 001 — Project 
 
 ### Backend Games API & Tests
 
-- [ ] T025 [P] [US3] Write integration tests for `GET /api/games` (reverse chronological ordering by `Game.played_at`, pagination, time_class/color/result/inclusive UTC date range/search filters, `422` when `date_from > date_to`, 1,000-game performance check) and `GET /api/games/{id}` (canonical metadata + ordered `GamePly` list, `404` missing) in `backend/tests/integration/test_api_endpoints.py`
-- [ ] T026 [US3] Implement `GET /api/games` (filtering on `Game.time_class`, `Game.player_color`, `Game.player_result`, inclusive UTC `Game.played_at`, case-insensitive search on `Game.opening_name`/`Game.eco_code`/`Game.white_username`/`Game.black_username`, deterministic ordering) and `GET /api/games/{id}` (ordered `GamePly` records per `data-model.md` & `contracts/api.md`) in `backend/app/api/games.py` and register in `backend/app/main.py`
+- [X] T025 [P] [US3] Write integration tests for `GET /api/games` (reverse chronological ordering by `Game.played_at`, pagination, time_class/color/result/inclusive UTC date range/search filters, `422` when `date_from > date_to`, 1,000-game performance check) and `GET /api/games/{id}` (canonical metadata + ordered `GamePly` list, `404` missing) in `backend/tests/integration/test_api_endpoints.py`
+- [X] T026 [US3] Implement `GET /api/games` (filtering on `Game.time_class`, `Game.player_color`, `Game.player_result`, inclusive UTC `Game.played_at`, case-insensitive search on `Game.opening_name`/`Game.eco_code`/`Game.white_username`/`Game.black_username`, deterministic ordering) and `GET /api/games/{id}` (ordered `GamePly` records per `data-model.md` & `contracts/api.md`) in `backend/app/api/games.py` and register in `backend/app/main.py`
 
 ### Editorial Frontend Implementation
 
-- [ ] T027 [P] [US3] Create editorial design tokens, typography (`Newsreader` + `IBM Plex Sans` with `tabular-nums`), Slate & Ivory palette, and base styles in `frontend/index.html` and `frontend/src/index.css`
-- [ ] T028 [P] [US3] Create strict TypeScript API contracts (`frontend/src/api/types.ts`), fetch client (`frontend/src/api/client.ts`), and formatting helpers (`frontend/src/utils/format.ts`)
-- [ ] T029 [P] [US3] Implement `LayoutShell` (editorial masthead, **Games** & **Overview & Trends (Upcoming)** tabs, non-fatal `User-Agent` config warning banner, explicit *"Chess Coach is an independent tool and is not affiliated with Chess.com"* disclaimer footer) in `frontend/src/components/LayoutShell.tsx` and honest upcoming notice in `frontend/src/components/UpcomingOverview.tsx`
-- [ ] T030 [US3] Implement `AccountPanel` (connect Chess.com username form, active account bar, **Sync Now** + **Full Refresh** triggers, live sync polling progress & summary counts, partial/error callouts, Radix UI confirmation dialog for unlinking disabled/guarded during active sync) in `frontend/src/components/AccountPanel.tsx`
-- [ ] T031 [US3] Implement `GameFilters` (time class, color, result, inclusive UTC date range with inline `from > to` validation, opening/ECO/opponent search, active filter count & one-click reset) in `frontend/src/components/GameFilters.tsx`
-- [ ] T032 [US3] Implement `GameLibrary` (editorial tabular ledger on desktop + responsive stacked rows on mobile/tablet, crisp metadata including Chess.com external link in new tab, pagination controls, and distinct loading, onboarding empty, zero-games empty, zero-filter-matches empty, and error-with-retry states) in `frontend/src/components/GameLibrary.tsx`
-- [ ] T033 [US3] Wire top-level state, live sync polling, filter/pagination synchronization, and health check banner in `frontend/src/App.tsx` and `frontend/src/main.tsx`
+- [X] T027 [P] [US3] Create editorial design tokens, typography (`Newsreader` + `IBM Plex Sans` with `tabular-nums`), Slate & Ivory palette, and base styles in `frontend/index.html` and `frontend/src/index.css`
+- [X] T028 [P] [US3] Create strict TypeScript API contracts (`frontend/src/api/types.ts`), fetch client (`frontend/src/api/client.ts`), and formatting helpers (`frontend/src/utils/format.ts`)
+- [X] T029 [P] [US3] Implement `LayoutShell` (editorial masthead, **Games** & **Overview & Trends (Upcoming)** tabs, non-fatal `User-Agent` config warning banner, explicit *"Chess Coach is an independent tool and is not affiliated with Chess.com"* disclaimer footer) in `frontend/src/components/LayoutShell.tsx` and honest upcoming notice in `frontend/src/components/UpcomingOverview.tsx`
+- [X] T030 [US3] Implement `AccountPanel` (connect Chess.com username form, active account bar, **Sync Now** + **Full Refresh** triggers, live sync polling progress & summary counts, partial/error callouts, Radix UI confirmation dialog for unlinking disabled/guarded during active sync) in `frontend/src/components/AccountPanel.tsx`
+- [X] T031 [US3] Implement `GameFilters` (time class, color, result, inclusive UTC date range with inline `from > to` validation, opening/ECO/opponent search, active filter count & one-click reset) in `frontend/src/components/GameFilters.tsx`
+- [X] T032 [US3] Implement `GameLibrary` (editorial tabular ledger on desktop + responsive stacked rows on mobile/tablet, crisp metadata including Chess.com external link in new tab, pagination controls, and distinct loading, onboarding empty, zero-games empty, zero-filter-matches empty, and error-with-retry states) in `frontend/src/components/GameLibrary.tsx`
+- [X] T033 [US3] Wire top-level state, live sync polling, filter/pagination synchronization, and health check banner in `frontend/src/App.tsx` and `frontend/src/main.tsx`
 
 **Checkpoint**: Complete end-to-end backend + editorial web interface is functional.
 
@@ -139,10 +139,10 @@ description: "Actionable, dependency-ordered task list for Spec 001 — Project 
 
 **Purpose**: Verify code simplicity, linting, typechecking, containerized stack boot (`SC-001`), and Playwright visual/E2E checks (`SC-008`, `NFR-003`).
 
-- [ ] T034 Run `code-simplifier` review across newly created backend and frontend modules to eliminate redundancy and maintain crisp readability
-- [ ] T035 Run full backend verification suite (`pytest -v`, `ruff check app tests`) and frontend verification (`npm run typecheck`, `npm run build`)
-- [ ] T036 Execute full Docker Compose verification (`cp .env.example .env`, `docker compose up -d --build`, verify Alembic migration on fresh DB, verify `/api/health` JSON with Stockfish version + placeholder `User-Agent` warning, verify web UI serves cleanly)
-- [ ] T037 Execute Playwright E2E and visual craft verification across desktop (`1280x800`), tablet (`768x1024`), and mobile (`375x812`) viewports covering onboarding, `User-Agent` banner, synced library, filters, invalid date range (`from > to`), pagination, upcoming **Overview & Trends** view, unlink guard/confirmation, non-affiliation disclaimer, and zero horizontal overflow; clean up untracked artifacts and stop Docker Compose cleanly (`docker compose down`)
+- [X] T034 Run `code-simplifier` review across newly created backend and frontend modules to eliminate redundancy and maintain crisp readability
+- [X] T035 Run full backend verification suite (`pytest -v`, `ruff check app tests`) and frontend verification (`npm run typecheck`, `npm run build`)
+- [X] T036 Execute full Docker Compose verification (`cp .env.example .env`, `docker compose up -d --build`, verify Alembic migration on fresh DB, verify `/api/health` JSON with Stockfish version + placeholder `User-Agent` warning, verify web UI serves cleanly)
+- [X] T037 Execute Playwright E2E and visual craft verification across desktop (`1280x800`), tablet (`768x1024`), and mobile (`375x812`) viewports covering onboarding, `User-Agent` banner, synced library, filters, invalid date range (`from > to`), pagination, upcoming **Overview & Trends** view, unlink guard/confirmation, non-affiliation disclaimer, and zero horizontal overflow; clean up untracked artifacts and stop Docker Compose cleanly (`docker compose down`)
 
 ---
 

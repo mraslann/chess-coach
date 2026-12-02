@@ -1,0 +1,85 @@
+"""Platform-neutral ingestion protocol and canonical parsed dataclasses (Spec 007 seam)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Protocol
+
+
+@dataclass(frozen=True)
+class PlayerProfile:
+    platform: str
+    normalized_username: str
+    display_username: str
+    profile_url: str | None = None
+
+
+@dataclass(frozen=True)
+class ArchiveInfo:
+    archive_url: str
+    year: int
+    month: int
+
+
+@dataclass(frozen=True)
+class ArchiveFetchResult:
+    archive_url: str
+    not_modified: bool
+    raw_games: list[dict[str, Any]] = field(default_factory=list)
+    etag: str | None = None
+    last_modified: str | None = None
+
+
+@dataclass(frozen=True)
+class ParsedPly:
+    ply_number: int
+    side_to_move: str
+    san: str
+    uci: str
+    fen: str
+    clock_remaining_sec: float | None
+    time_spent_sec: float | None
+
+
+@dataclass(frozen=True)
+class ParsedGame:
+    platform: str
+    external_game_id: str
+    external_url: str
+    played_at: datetime
+    time_class: str
+    time_control: str
+    rated: bool
+    rules: str
+    initial_fen: str | None
+    player_color: str
+    white_username: str
+    white_rating: int | None
+    black_username: str
+    black_rating: int | None
+    player_result: str
+    termination: str
+    eco_code: str | None
+    opening_name: str | None
+    ply_count: int
+    pgn: str
+    plies: list[ParsedPly] = field(default_factory=list)
+
+
+class PlatformAdapter(Protocol):
+    """Protocol isolating external chess platform ingestion (Chess.com now, Lichess in Spec 007)."""
+
+    platform: str
+
+    async def validate_player(self, username: str) -> PlayerProfile: ...
+
+    async def list_archives(self, normalized_username: str) -> list[ArchiveInfo]: ...
+
+    async def fetch_archive(
+        self,
+        archive_url: str,
+        *,
+        etag: str | None = None,
+        last_modified: str | None = None,
+    ) -> ArchiveFetchResult: ...
