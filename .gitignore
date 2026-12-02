@@ -28,6 +28,9 @@ pgdata/
 *.db
 *.sqlite3
 
+# Git worktrees for isolated Spec Sessions
+.worktrees/
+
 # Editor / OS
 .DS_Store
 Thumbs.db
