@@ -26,10 +26,14 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 - **Scope:** Encapsulated Lichess `chessground` board, move list with variation exploration, evaluation bar/graph, clock chart, phase breakdown, critical-moment stepper, and deep links from Spec 003 trend cards directly to the exact move in a game.
 - **Exit Criteria:** Fast, responsive, keyboard-navigable game replay and "what-if" move exploration backed by server-side Stockfish evaluation, verified visually with Playwright.
 
-### Spec 005 — Provider-Agnostic AI Coach & Model Evaluation Harness
+### Spec 005 — Provider-Agnostic AI Coach (Game-by-Game + Trends) & Model Evaluation Harness
 - **Status:** Planned
-- **Scope:** Unified LLM adapter (Gemini API free tier / Google AI Pro credits, Amazon Bedrock / Ergo, OpenAI-compatible), 5 deterministic read-only chess tools (`evaluate_position`, `analyze_candidate_line`, `get_game_context`, `query_player_patterns`, `lookup_opening_or_tablebase`), repeatable 25–30 case coaching benchmark harness (Gemini vs. Amazon Ergo), trend-level coaching suggestions, and interactive position Q&A inside the workbench.
-- **Exit Criteria:** Benchmark report compares candidate models on accuracy, zero-hallucination hard gates, latency, and cost; AI coaching works seamlessly when a key is configured and degrades gracefully when absent.
+- **Scope:**
+  - Unified LLM adapter (Gemini API free tier / Google AI Pro credits, Amazon Bedrock / Ergo, OpenAI-compatible) + 5 deterministic read-only chess tools (`evaluate_position`, `analyze_candidate_line`, `get_game_context`, `query_player_patterns`, `lookup_opening_or_tablebase`).
+  - Repeatable 25–30 case coaching benchmark harness comparing candidate models (Gemini vs. Amazon Ergo) on real ~1500 games.
+  - **Game-by-Game LLM Coaching:** Move-by-move critical-moment explanations (why a move failed, what was missed, what to look for), game-level opening/middlegame/endgame coaching narrative aware of the player's recurring patterns, and interactive Q&A on any move or variation inside the Spec 004 workbench.
+  - **Trend-Level LLM Coaching:** Actionable coaching suggestions synthesized from Spec 003's overall vs. recent trends with direct links to supporting games.
+- **Exit Criteria:** Benchmark report compares candidate models on accuracy, zero-hallucination hard gates, latency, and cost; both game-by-game AI coaching and trend-level coaching suggestions work seamlessly when a key is configured and degrade gracefully when absent.
 
 ---
 

@@ -9,10 +9,10 @@ Append-only record of approved product, architectural, and process decisions. Sp
 - **Decision:** Build v1 as a personal project calibrated first to a ~1500 Elo Chess.com player, while keeping the schema `user_id`-scoped and ingestion abstracted for Lichess and future external users.
 - **Rationale:** Avoids premature auth/billing/multi-tenancy complexity while delivering immediate, testable value on real games.
 
-### ADR-002: Primary Product Wedge — Player Overview, Overall vs. Recent Trends & Actionable Suggestions
-- **Date:** 2026-12-02 | **Status:** Approved
-- **Decision:** Differentiate around longitudinal player insight (comparing all-time/baseline vs. recent windows with strict sample-size honesty) and engine-grounded coaching suggestions, rather than generic puzzle banks or single-game-only reviews.
-- **Rationale:** Competitive research shows single-game AI reviews and puzzle banks are already crowded (Chess.com, Chessdock, Chessalyz, The Chess Coach). Honest cross-game trend synthesis tied to concrete game evidence remains under-served.
+### ADR-002: Dual-Pillar v1 — Game-by-Game AI Coaching Connected to Overall vs. Recent Trends
+- **Date:** 2026-12-02 | **Status:** Approved (Amended 2026-12-02)
+- **Decision:** Build v1 around **two co-equal, tightly linked LLM-assisted pillars**: (1) deep individual game-by-game analysis & interactive AI coaching (explaining critical moves, missed ideas, phase performance, and "what-if" variations grounded in Stockfish), and (2) Player Overview + Overall vs. Recent Trends with actionable coaching suggestions and strict sample-size honesty. Individual game coaching incorporates the player's longitudinal trend context rather than analyzing games in isolation.
+- **Rationale:** Clarified by user: single-game LLM coaching is a core requirement, not dropped. Connecting game-by-game AI coaching to longitudinal baseline-vs-recent trends is what differentiates Chess Coach from disconnected review tools and raw stat dashboards.
 
 ### ADR-003: Responsive Desktop-First Web Application
 - **Date:** 2026-12-02 | **Status:** Approved
