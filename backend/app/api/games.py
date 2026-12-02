@@ -17,6 +17,11 @@ from app.schemas import GameDetail, GameListResponse, GamePlyRead, GameSummary
 router = APIRouter(prefix="/api/games", tags=["games"])
 
 
+def _escape_ilike(value: str) -> str:
+    """Escape SQL LIKE/ILIKE wildcards (\\, %, _) so search matches literally."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _normalize_player_result(raw: str) -> Literal["win", "loss", "draw"]:
     if raw == "win":
         return "win"
@@ -100,13 +105,20 @@ def list_games(
 
     cleaned_search = (search or "").strip()
     if cleaned_search:
-        pattern = f"%{cleaned_search}%"
+        escaped_search = _escape_ilike(cleaned_search)
+        pattern = f"%{escaped_search}%"
         filters.append(
             or_(
-                Game.opening_name.ilike(pattern),
-                Game.eco_code.ilike(pattern),
-                and_(Game.player_color == "white", Game.black_username.ilike(pattern)),
-                and_(Game.player_color == "black", Game.white_username.ilike(pattern)),
+                Game.opening_name.ilike(pattern, escape="\\"),
+                Game.eco_code.ilike(pattern, escape="\\"),
+                and_(
+                    Game.player_color == "white",
+                    Game.black_username.ilike(pattern, escape="\\"),
+                ),
+                and_(
+                    Game.player_color == "black",
+                    Game.white_username.ilike(pattern, escape="\\"),
+                ),
             )
         )
 

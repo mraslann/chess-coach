@@ -83,6 +83,15 @@ def _extract_display_username(
     return submitted_username.strip()
 
 
+def _parse_json_response(response: httpx.Response, context: str) -> Any:
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise UpstreamServiceError(
+            f"Invalid JSON response from Chess.com while {context}."
+        ) from exc
+
+
 class ChessComAdapter:
     """Serial, rate-limited, cache-aware Chess.com Published-Data API client."""
 
@@ -106,6 +115,25 @@ class ChessComAdapter:
         self._timeout_sec = timeout_sec
         self._request_lock = asyncio.Lock()
         self._last_request_at: float | None = None
+        self._client: httpx.AsyncClient | None = None
+
+    def _build_client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            transport=self._transport,
+            timeout=self._timeout_sec,
+            follow_redirects=True,
+        )
+
+    async def __aenter__(self) -> ChessComAdapter:
+        if self._client is None:
+            self._client = self._build_client()
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._client is not None:
+            client = self._client
+            self._client = None
+            await client.aclose()
 
     def _backoff_delay(self, attempt: int) -> float:
         return self._base_backoff_sec * (2**attempt)
@@ -118,6 +146,64 @@ class ChessComAdapter:
         if not self._settings.is_user_agent_configured():
             raise UserAgentNotConfiguredError(USER_AGENT_WARNING_MESSAGE)
         return self._settings.chesscom_user_agent.strip()
+
+    async def _execute_request_loop(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        headers: dict[str, str],
+    ) -> httpx.Response:
+        max_retries = self._settings.chesscom_max_retries
+        min_interval = self._settings.chesscom_min_request_interval_sec
+
+        for attempt in range(max_retries + 1):
+            async with self._request_lock:
+                if self._last_request_at is not None and min_interval > 0.0:
+                    wait_for = min_interval - (self._monotonic() - self._last_request_at)
+                    if wait_for > 0.0:
+                        await self._sleep(wait_for)
+
+                try:
+                    response = await client.get(url, headers=headers)
+                    self._last_request_at = self._monotonic()
+                except httpx.RequestError as exc:
+                    self._last_request_at = self._monotonic()
+                    if attempt < max_retries:
+                        await self._sleep(self._backoff_delay(attempt))
+                        continue
+                    raise UpstreamServiceError(
+                        f"Network error contacting Chess.com after {max_retries + 1} attempts: "
+                        f"{exc}"
+                    ) from exc
+
+            status_code = response.status_code
+
+            if status_code == 429:
+                if attempt < max_retries:
+                    retry_after = _parse_retry_after(response.headers.get("Retry-After"))
+                    delay = (
+                        retry_after
+                        if retry_after is not None
+                        else self._backoff_delay(attempt)
+                    )
+                    await self._sleep(delay)
+                    continue
+                raise RateLimitExceededError(
+                    "Chess.com rate limit (HTTP 429) exceeded after retries. "
+                    "Already-synced archives have been saved; try Sync Now again shortly."
+                )
+
+            if status_code >= 500:
+                if attempt < max_retries:
+                    await self._sleep(self._backoff_delay(attempt))
+                    continue
+                raise UpstreamServiceError(
+                    f"Chess.com returned HTTP {status_code} after retries."
+                )
+
+            return response
+
+        raise UpstreamServiceError("Chess.com request failed unexpectedly.")
 
     async def _request_with_pacing_and_retry(
         self,
@@ -133,62 +219,11 @@ class ChessComAdapter:
         if extra_headers:
             headers.update(extra_headers)
 
-        max_retries = self._settings.chesscom_max_retries
-        min_interval = self._settings.chesscom_min_request_interval_sec
+        if self._client is not None:
+            return await self._execute_request_loop(self._client, url, headers)
 
-        async with httpx.AsyncClient(
-            transport=self._transport,
-            timeout=self._timeout_sec,
-            follow_redirects=True,
-        ) as client:
-            for attempt in range(max_retries + 1):
-                async with self._request_lock:
-                    if self._last_request_at is not None and min_interval > 0.0:
-                        wait_for = min_interval - (self._monotonic() - self._last_request_at)
-                        if wait_for > 0.0:
-                            await self._sleep(wait_for)
-
-                    try:
-                        response = await client.get(url, headers=headers)
-                        self._last_request_at = self._monotonic()
-                    except httpx.RequestError as exc:
-                        self._last_request_at = self._monotonic()
-                        if attempt < max_retries:
-                            await self._sleep(self._backoff_delay(attempt))
-                            continue
-                        raise UpstreamServiceError(
-                            f"Network error contacting Chess.com after {max_retries + 1} attempts: "
-                            f"{exc}"
-                        ) from exc
-
-                status_code = response.status_code
-
-                if status_code == 429:
-                    if attempt < max_retries:
-                        retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-                        delay = (
-                            retry_after
-                            if retry_after is not None
-                            else self._backoff_delay(attempt)
-                        )
-                        await self._sleep(delay)
-                        continue
-                    raise RateLimitExceededError(
-                        "Chess.com rate limit (HTTP 429) exceeded after retries. "
-                        "Already-synced archives have been saved; try Sync Now again shortly."
-                    )
-
-                if status_code >= 500:
-                    if attempt < max_retries:
-                        await self._sleep(self._backoff_delay(attempt))
-                        continue
-                    raise UpstreamServiceError(
-                        f"Chess.com returned HTTP {status_code} after retries."
-                    )
-
-                return response
-
-            raise UpstreamServiceError("Chess.com request failed unexpectedly.")
+        async with self._build_client() as client:
+            return await self._execute_request_loop(client, url, headers)
 
     async def validate_player(self, username: str) -> PlayerProfile:
         normalized = normalize_chesscom_username(username)
@@ -204,7 +239,11 @@ class ChessComAdapter:
                 f"Unexpected HTTP {response.status_code} from Chess.com while verifying username."
             )
 
-        data: dict[str, Any] = response.json()
+        data = _parse_json_response(response, "verifying username")
+        if not isinstance(data, dict):
+            raise UpstreamServiceError(
+                "Unexpected non-object JSON payload from Chess.com while verifying username."
+            )
         display_username = _extract_display_username(data, username, normalized)
         profile_url = data.get("url") if isinstance(data.get("url"), str) else None
         return PlayerProfile(
@@ -227,7 +266,7 @@ class ChessComAdapter:
                 f"Unexpected HTTP {response.status_code} fetching Chess.com archive index."
             )
 
-        payload = response.json()
+        payload = _parse_json_response(response, "fetching archive index")
         raw_archives = payload.get("archives", []) if isinstance(payload, dict) else []
 
         seen_urls: set[str] = set()
@@ -286,7 +325,7 @@ class ChessComAdapter:
                 f"Unexpected HTTP {response.status_code} fetching archive {archive_url}."
             )
 
-        payload = response.json()
+        payload = _parse_json_response(response, f"fetching archive {archive_url}")
         raw_games = payload.get("games", []) if isinstance(payload, dict) else []
         if not isinstance(raw_games, list):
             raw_games = []

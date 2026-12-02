@@ -1,8 +1,7 @@
-"""SQLAlchemy 2.0 engine, session factory, and FastAPI DB dependency."""
+"""SQLAlchemy 2.0 engine and session factory."""
 
 from __future__ import annotations
 
-from collections.abc import Generator
 from typing import Any
 
 from sqlalchemy import Engine, create_engine, event
@@ -60,12 +59,3 @@ def get_session_factory() -> sessionmaker[Session]:
             expire_on_commit=False,
         )
     return _session_factory
-
-
-def get_db() -> Generator[Session, None, None]:
-    """FastAPI dependency yielding a scoped SQLAlchemy Session."""
-    db = get_session_factory()()
-    try:
-        yield db
-    finally:
-        db.close()

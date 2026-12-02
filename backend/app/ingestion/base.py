@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, Self
 
 
 @dataclass(frozen=True)
@@ -71,6 +71,10 @@ class PlatformAdapter(Protocol):
     """Protocol isolating external chess platform ingestion (Chess.com now, Lichess in Spec 007)."""
 
     platform: str
+
+    async def __aenter__(self) -> Self: ...
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None: ...
 
     async def validate_player(self, username: str) -> PlayerProfile: ...
 

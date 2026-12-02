@@ -43,9 +43,12 @@
 ## 3. Automated Test & Verification Suite (`SC-005`, `SC-006`, `SC-007`, `SC-008`)
 
 ### Backend Unit & Integration Tests (Deterministic Fixtures)
+The production `backend/Dockerfile` stays lean and does not bundle `tests/`. Run the test and lint suite locally from `backend/` using a Python 3.12 virtual environment:
 ```bash
-docker compose exec backend pytest -v
-docker compose exec backend ruff check app tests
+cd backend
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/pytest -v
+.venv/bin/ruff check app tests
 ```
 Validates all `SC-005` deterministic fixtures (live/increment clocks, jitter clamping `[-1.0, 0) -> 0.0` and `< -1.0 -> null`, daily `time_spent_sec = null`, custom `initial_fen`, non-standard variants skipped, winner/loser termination mapping, unknown termination fallback, in-archive duplicates, unmatched usernames, malformed PGNs, closed-month skip, `304`, `429` backoff + partial preservation, stale run startup recovery, `User-Agent` guard, unlink blocked while syncing).
 

@@ -6,7 +6,7 @@ from collections.abc import Generator
 
 from fastapi import Depends, Request
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
 from app.ingestion.base import PlatformAdapter
@@ -24,6 +24,10 @@ def ensure_default_local_user(db: Session) -> User:
     db.commit()
     db.refresh(user)
     return user
+
+
+def get_db_session_factory(request: Request) -> sessionmaker[Session]:
+    return request.app.state.session_factory
 
 
 def get_db_session(request: Request) -> Generator[Session, None, None]:

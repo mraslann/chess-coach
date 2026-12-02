@@ -251,3 +251,129 @@ def test_helper_parsers() -> None:
     assert parse_clock_comment("[%clk 0:02:58.4]") == 178.4
     assert parse_clock_comment("[%clk 71:59:59]") == 259199.0
     assert parse_clock_comment("no clock here") is None
+
+
+def test_ieee754_exact_minus_one_second_clock_boundary() -> None:
+    """10.1 - 11.1 has IEEE 754 drift (-1.0000000000000009) and must clamp to 0.0; -1.1 -> None."""
+    pgn = (
+        '[Event "Live Chess"]\n'
+        '[White "AlicePlayer"]\n'
+        '[Black "FloatFoe"]\n'
+        '[Result "1-0"]\n'
+        '[TimeControl "60"]\n\n'
+        # Ply 1 (W): 10.1 -> None
+        # Ply 2 (B): 10.1 -> None
+        # Ply 3 (W): 11.1 -> 10.1 - 11.1 = -1.0 exactly -> 0.0
+        # Ply 4 (B): 11.2 -> 10.1 - 11.2 = -1.1 (< -1.0) -> None
+        "1. e4 {[%clk 0:00:10.1]} 1... e5 {[%clk 0:00:10.1]} "
+        "2. Nf3 {[%clk 0:00:11.1]} 2... Nc6 {[%clk 0:00:11.2]} 1-0"
+    )
+    raw = {
+        "uuid": "uuid-ieee754-boundary",
+        "url": "https://www.chess.com/game/live/200101",
+        "pgn": pgn,
+        "time_control": "60",
+        "end_time": 1764400100,
+        "rated": True,
+        "time_class": "bullet",
+        "rules": "chess",
+        "white": {"username": "AlicePlayer", "rating": 1500, "result": "win"},
+        "black": {"username": "FloatFoe", "rating": 1500, "result": "resigned"},
+    }
+    outcome = parse_chesscom_game(raw, normalized_username=TEST_USERNAME)
+    assert outcome.status == "ok"
+    assert outcome.game is not None
+    assert outcome.game.plies[0].time_spent_sec is None
+    assert outcome.game.plies[1].time_spent_sec is None
+    assert outcome.game.plies[2].time_spent_sec == 0.0
+    assert outcome.game.plies[3].time_spent_sec is None
+
+
+def test_custom_initial_setup_without_pgn_fen_header() -> None:
+    custom_fen = "rnbqkbnr/pppp1ppp/8/4p3/4PP2/8/PPPP2PP/RNBQKBNR b KQkq - 0 2"
+    pgn = (
+        '[Event "Thematic No FEN Header"]\n'
+        '[White "AlicePlayer"]\n'
+        '[Black "GambitFoe"]\n'
+        '[Result "1-0"]\n\n'
+        "2... exf4 3. Nf3 1-0"
+    )
+    raw = {
+        "uuid": "uuid-initial-setup-only",
+        "url": "https://www.chess.com/game/live/200102",
+        "pgn": pgn,
+        "initial_setup": custom_fen,
+        "time_control": "300",
+        "end_time": 1764400200,
+        "rated": True,
+        "time_class": "blitz",
+        "rules": "chess",
+        "white": {"username": "AlicePlayer", "rating": 1550, "result": "win"},
+        "black": {"username": "GambitFoe", "rating": 1540, "result": "resigned"},
+    }
+    outcome = parse_chesscom_game(raw, normalized_username=TEST_USERNAME)
+    assert outcome.status == "ok"
+    assert outcome.game is not None
+    assert outcome.game.initial_fen == custom_fen
+    assert [p.san for p in outcome.game.plies] == ["exf4", "Nf3"]
+    assert outcome.game.plies[0].side_to_move == "black"
+    assert outcome.game.plies[1].side_to_move == "white"
+
+
+def test_pgn_column_length_truncation_for_eco_opening_and_time_control() -> None:
+    long_eco = "C50-EXTENDED-CUSTOM-ECO-CODE"
+    long_opening = "Sicilian Defense " + ("Najdorf Variation " * 20)
+    long_tc = "600+" + ("1" * 80)
+    pgn = (
+        '[Event "Long Headers"]\n'
+        '[White "AlicePlayer"]\n'
+        '[Black "HeaderFoe"]\n'
+        '[Result "1-0"]\n'
+        f'[ECO "{long_eco}"]\n'
+        f'[Opening "{long_opening}"]\n\n'
+        "1. e4 c5 1-0"
+    )
+    raw = {
+        "uuid": "uuid-long-headers",
+        "url": "https://www.chess.com/game/live/200103",
+        "pgn": pgn,
+        "time_control": long_tc,
+        "end_time": 1764400300,
+        "rated": True,
+        "time_class": "rapid",
+        "rules": "chess",
+        "white": {"username": "AlicePlayer", "rating": 1500, "result": "win"},
+        "black": {"username": "HeaderFoe", "rating": 1500, "result": "resigned"},
+    }
+    outcome = parse_chesscom_game(raw, normalized_username=TEST_USERNAME)
+    assert outcome.status == "ok"
+    assert outcome.game is not None
+    assert outcome.game.eco_code is not None and len(outcome.game.eco_code) == 16
+    assert outcome.game.opening_name is not None and len(outcome.game.opening_name) == 255
+    assert len(outcome.game.time_control) == 64
+
+
+def test_bare_ellipsis_black_movetext_accepted() -> None:
+    pgn = (
+        '[Event "Bare Ellipsis"]\n'
+        '[White "AlicePlayer"]\n'
+        '[Black "EllipsisFoe"]\n'
+        '[Result "1-0"]\n\n'
+        "1. e4 ...e5 2. Nf3 ... Nc6 1-0"
+    )
+    raw = {
+        "uuid": "uuid-bare-ellipsis",
+        "url": "https://www.chess.com/game/live/200104",
+        "pgn": pgn,
+        "time_control": "300",
+        "end_time": 1764400400,
+        "rated": True,
+        "time_class": "blitz",
+        "rules": "chess",
+        "white": {"username": "AlicePlayer", "rating": 1500, "result": "win"},
+        "black": {"username": "EllipsisFoe", "rating": 1500, "result": "resigned"},
+    }
+    outcome = parse_chesscom_game(raw, normalized_username=TEST_USERNAME)
+    assert outcome.status == "ok"
+    assert outcome.game is not None
+    assert [p.san for p in outcome.game.plies] == ["e4", "e5", "Nf3", "Nc6"]

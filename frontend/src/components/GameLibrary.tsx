@@ -331,10 +331,11 @@ export function GameLibrary({
     );
   }
 
-  const startIndex = (page - 1) * pageSize + 1;
-  const endIndex = Math.min(page * pageSize, total);
   const effectiveTotalPages = Math.max(1, totalPages);
-  const rangeSummary = `Showing ${formatNumber(startIndex)}–${formatNumber(endIndex)} of ${formatNumber(total)} ${total === 1 ? "game" : "games"}`;
+  const clampedPage = Math.max(1, Math.min(page, effectiveTotalPages));
+  const rangeStart = (clampedPage - 1) * pageSize + 1;
+  const rangeEnd = Math.min(clampedPage * pageSize, total);
+  const rangeSummary = `Showing ${formatNumber(rangeStart)}–${formatNumber(rangeEnd)} of ${formatNumber(total)} ${total === 1 ? "game" : "games"}`;
 
   return (
     <section
@@ -536,7 +537,9 @@ export function GameLibrary({
         <div className="flex items-center justify-between sm:justify-end gap-2">
           <button
             type="button"
-            onClick={() => onPageChange(page - 1)}
+            onClick={() =>
+              onPageChange(Math.max(1, Math.min(page - 1, effectiveTotalPages)))
+            }
             disabled={page <= 1}
             className="h-8 px-2.5 rounded border border-hairline bg-surface hover:bg-subtle text-xs font-medium text-ink-primary inline-flex items-center gap-1 disabled:opacity-45 disabled:hover:bg-surface"
           >
@@ -545,13 +548,13 @@ export function GameLibrary({
           </button>
 
           <span className="text-xs text-ink-muted tabular-nums px-1.5">
-            Page {formatNumber(page)} of {formatNumber(effectiveTotalPages)}
+            Page {formatNumber(clampedPage)} of {formatNumber(effectiveTotalPages)}
           </span>
 
           <button
             type="button"
-            onClick={() => onPageChange(page + 1)}
-            disabled={page >= effectiveTotalPages}
+            onClick={() => onPageChange(clampedPage + 1)}
+            disabled={clampedPage >= effectiveTotalPages}
             className="h-8 px-2.5 rounded border border-hairline bg-surface hover:bg-subtle text-xs font-medium text-ink-primary inline-flex items-center gap-1 disabled:opacity-45 disabled:hover:bg-surface"
           >
             <span>Next</span>

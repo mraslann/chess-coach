@@ -7,11 +7,16 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api import ensure_default_local_user
 from app.config import Settings
-from app.ingestion.chesscom import ChessComAdapter, UserAgentNotConfiguredError
+from app.ingestion.chesscom import (
+    ChessComAdapter,
+    UpstreamServiceError,
+    UserAgentNotConfiguredError,
+)
 from app.ingestion.sync_service import SyncManager, reconcile_stale_sync_runs
 from app.models import ArchiveSyncState, Game, GamePly, LinkedAccount, SyncRun
 from tests.fixtures.chesscom_payloads import (
@@ -478,3 +483,296 @@ async def test_adapter_enforces_user_agent_and_serial_pacing(
     clock[0] += 0.25  # only 0.25s elapsed
     await paced_adapter.list_archives("aliceplayer")
     assert slept == [0.8]
+
+
+@pytest.mark.asyncio
+async def test_utc_year_boundary_rollover_checks_december_and_skips_november(
+    session_factory: sessionmaker[Session],
+    valid_settings: Settings,
+) -> None:
+    with session_factory() as db:
+        account = _create_linked_account(db)
+
+    base = "https://api.chess.com/pub/player/aliceplayer/games"
+    archive_nov = f"{base}/2025/11"  # closed when now is 2026-01-02
+    archive_dec = f"{base}/2025/12"  # previous UTC month -> MUST be checked
+    archive_jan = f"{base}/2026/01"  # current UTC month -> MUST be checked
+    all_archives = [archive_nov, archive_dec, archive_jan]
+
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requested.append(url)
+        if url.endswith("/games/archives"):
+            return httpx.Response(200, json={"archives": all_archives})
+        etag = f'"etag-{url[-7:]}"'
+        if request.headers.get("If-None-Match") == etag:
+            return httpx.Response(304, headers={"ETag": etag})
+        return httpx.Response(
+            200,
+            headers={"ETag": etag},
+            json={"games": [make_rapid_win_with_clocks(uuid=f"yr-{url[-7:]}")]},
+        )
+
+    jan_2_2026 = datetime(2026, 1, 2, 0, 5, 0, tzinfo=UTC)
+    transport = httpx.MockTransport(handler)
+    sync_manager = SyncManager(
+        session_factory=session_factory,
+        adapter_factory=lambda: ChessComAdapter(
+            valid_settings, transport=transport, sleep_fn=_noop_sleep
+        ),
+        now_fn=lambda: jan_2_2026,
+    )
+
+    # Initial sync imports all 3 archives
+    with session_factory() as db:
+        sync_manager.start_sync(db, user_id=account.user_id, linked_account_id=account.id)
+    await sync_manager.wait_for_account(account.id)
+
+    # Incremental sync on 2026-01-02 checks 2026/01 and 2025/12, skips 2025/11
+    requested.clear()
+    with session_factory() as db:
+        run2, _ = sync_manager.start_sync(
+            db, user_id=account.user_id, linked_account_id=account.id
+        )
+    await sync_manager.wait_for_account(account.id)
+
+    assert requested == [f"{base}/archives", archive_jan, archive_dec]
+    with session_factory() as db:
+        r2 = db.get(SyncRun, run2.id)
+        assert r2 is not None
+        assert r2.status == "completed"
+        assert r2.archives_unchanged == 3
+        assert r2.archives_processed == 0
+
+
+@pytest.mark.asyncio
+async def test_429_without_retry_after_5xx_and_network_error_partial_preservation(
+    session_factory: sessionmaker[Session],
+    valid_settings: Settings,
+) -> None:
+    with session_factory() as db:
+        account = _create_linked_account(db)
+
+    base = "https://api.chess.com/pub/player/aliceplayer/games"
+    archive_oct = f"{base}/2025/10"
+    archive_dec = f"{base}/2025/12"
+    fixed_now = datetime(2025, 12, 5, 10, 0, 0, tzinfo=UTC)
+
+    # 1) 429 WITHOUT Retry-After -> exponential backoff [1.0, 2.0] and partial preservation
+    sleep_calls: list[float] = []
+
+    async def record_sleep(seconds: float) -> None:
+        sleep_calls.append(seconds)
+
+    def handler_429(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/games/archives"):
+            return httpx.Response(200, json={"archives": [archive_oct, archive_dec]})
+        if url == archive_dec:
+            return httpx.Response(
+                200,
+                headers={"ETag": '"etag-dec"'},
+                json={"games": [make_rapid_win_with_clocks(uuid="partial-dec-1")]},
+            )
+        return httpx.Response(429)  # No Retry-After header
+
+    manager_429 = SyncManager(
+        session_factory=session_factory,
+        adapter_factory=lambda: ChessComAdapter(
+            valid_settings,
+            transport=httpx.MockTransport(handler_429),
+            sleep_fn=record_sleep,
+            base_backoff_sec=1.0,
+        ),
+        now_fn=lambda: fixed_now,
+    )
+    with session_factory() as db:
+        run_429, _ = manager_429.start_sync(
+            db, user_id=account.user_id, linked_account_id=account.id
+        )
+    await manager_429.wait_for_account(account.id)
+    assert sleep_calls == [1.0, 2.0]
+    with session_factory() as db:
+        r_429 = db.get(SyncRun, run_429.id)
+        assert r_429 is not None
+        assert r_429.status == "partial"
+        assert r_429.archives_processed == 1
+        assert r_429.games_imported == 1
+
+    # 2) Persistent 503 on second archive -> partial preservation
+    archive_nov = f"{base}/2025/11"
+
+    def handler_5xx(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/games/archives"):
+            return httpx.Response(200, json={"archives": [archive_oct, archive_nov]})
+        if url == archive_nov:
+            return httpx.Response(
+                200,
+                headers={"ETag": '"etag-nov"'},
+                json={"games": [make_blitz_increment_loss(uuid="partial-nov-1")]},
+            )
+        return httpx.Response(503)
+
+    manager_5xx = SyncManager(
+        session_factory=session_factory,
+        adapter_factory=lambda: ChessComAdapter(
+            valid_settings,
+            transport=httpx.MockTransport(handler_5xx),
+            sleep_fn=_noop_sleep,
+        ),
+        now_fn=lambda: fixed_now,
+    )
+    with session_factory() as db:
+        run_5xx, _ = manager_5xx.start_sync(
+            db, user_id=account.user_id, linked_account_id=account.id
+        )
+    await manager_5xx.wait_for_account(account.id)
+    with session_factory() as db:
+        r_5xx = db.get(SyncRun, run_5xx.id)
+        assert r_5xx is not None
+        assert r_5xx.status == "partial"
+        assert r_5xx.archives_processed == 1
+        assert r_5xx.error_message is not None and "503" in r_5xx.error_message
+
+    # 3) Network httpx.RequestError on second archive -> partial preservation
+    archive_sep = f"{base}/2025/09"
+
+    def handler_net_err(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/games/archives"):
+            return httpx.Response(200, json={"archives": [archive_sep, archive_oct]})
+        if url == archive_oct:
+            return httpx.Response(
+                200,
+                headers={"ETag": '"etag-oct"'},
+                json={"games": [make_daily_game_with_multiday_clocks()]},
+            )
+        raise httpx.ConnectError("Connection reset by peer", request=request)
+
+    manager_net = SyncManager(
+        session_factory=session_factory,
+        adapter_factory=lambda: ChessComAdapter(
+            valid_settings,
+            transport=httpx.MockTransport(handler_net_err),
+            sleep_fn=_noop_sleep,
+        ),
+        now_fn=lambda: fixed_now,
+    )
+    with session_factory() as db:
+        run_net, _ = manager_net.start_sync(
+            db, user_id=account.user_id, linked_account_id=account.id
+        )
+    await manager_net.wait_for_account(account.id)
+    with session_factory() as db:
+        r_net = db.get(SyncRun, run_net.id)
+        assert r_net is not None
+        assert r_net.status == "partial"
+        assert r_net.archives_processed == 1
+        assert r_net.error_message is not None and "Network error" in r_net.error_message
+        assert db.scalar(select(func.count(Game.id))) == 3
+
+
+@pytest.mark.asyncio
+async def test_zero_game_account_completes_cleanly(
+    session_factory: sessionmaker[Session],
+    valid_settings: Settings,
+) -> None:
+    with session_factory() as db:
+        account = _create_linked_account(db)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"archives": []})
+
+    fixed_now = datetime(2025, 12, 5, 10, 0, 0, tzinfo=UTC)
+    sync_manager = SyncManager(
+        session_factory=session_factory,
+        adapter_factory=lambda: ChessComAdapter(
+            valid_settings,
+            transport=httpx.MockTransport(handler),
+            sleep_fn=_noop_sleep,
+        ),
+        now_fn=lambda: fixed_now,
+    )
+    with session_factory() as db:
+        run, _ = sync_manager.start_sync(db, user_id=account.user_id, linked_account_id=account.id)
+    await sync_manager.wait_for_account(account.id)
+
+    with session_factory() as db:
+        final_run = db.get(SyncRun, run.id)
+        assert final_run is not None
+        assert final_run.status == "completed"
+        assert final_run.archives_total == 0
+        assert final_run.archives_processed == 0
+        assert final_run.games_imported == 0
+        assert final_run.error_message is None
+        assert db.scalar(select(func.count(Game.id))) == 0
+
+
+@pytest.mark.asyncio
+async def test_adapter_non_json_upstream_raises_upstream_service_error_and_reuses_client(
+    valid_settings: Settings,
+) -> None:
+    def html_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html><body>Bad Gateway</body></html>")
+
+    adapter = ChessComAdapter(
+        valid_settings,
+        transport=httpx.MockTransport(html_handler),
+        sleep_fn=_noop_sleep,
+    )
+    async with adapter:
+        first_client = adapter._client
+        assert first_client is not None
+        with pytest.raises(UpstreamServiceError, match="Invalid JSON"):
+            await adapter.validate_player("aliceplayer")
+        with pytest.raises(UpstreamServiceError, match="Invalid JSON"):
+            await adapter.list_archives("aliceplayer")
+        with pytest.raises(UpstreamServiceError, match="Invalid JSON"):
+            await adapter.fetch_archive("https://api.chess.com/pub/player/aliceplayer/games/2025/12")
+        assert adapter._client is first_client
+    assert adapter._client is None
+
+
+def test_db_partial_unique_index_enforces_single_active_sync_run(
+    session_factory: sessionmaker[Session],
+) -> None:
+    with session_factory() as db:
+        account = _create_linked_account(db)
+        run1 = SyncRun(
+            user_id=account.user_id,
+            linked_account_id=account.id,
+            mode="incremental",
+            status="queued",
+        )
+        db.add(run1)
+        db.commit()
+
+        run2 = SyncRun(
+            user_id=account.user_id,
+            linked_account_id=account.id,
+            mode="incremental",
+            status="running",
+        )
+        db.add(run2)
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+        # Once the first run finishes, a new active run is allowed
+        run1_loaded = db.get(SyncRun, run1.id)
+        assert run1_loaded is not None
+        run1_loaded.status = "completed"
+        db.commit()
+
+        run3 = SyncRun(
+            user_id=account.user_id,
+            linked_account_id=account.id,
+            mode="incremental",
+            status="queued",
+        )
+        db.add(run3)
+        db.commit()
+        assert run3.id is not None

@@ -63,6 +63,17 @@ export function App() {
     processed: number;
   } | null>(null);
 
+  const fetchHealth = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const data = await getHealth(signal);
+      setHealth(data);
+      setHealthError(null);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      setHealthError(getErrorMessage(err, "Health check failed."));
+    }
+  }, []);
+
   const refreshAccounts = useCallback(async (signal?: AbortSignal) => {
     try {
       const accounts = await getAccounts(signal);
@@ -81,38 +92,30 @@ export function App() {
   useEffect(() => {
     const controller = new AbortController();
 
-    getHealth(controller.signal)
-      .then((data) => {
-        setHealth(data);
-        setHealthError(null);
-      })
-      .catch((err) => {
-        if (isAbortError(err)) return;
-        setHealthError(getErrorMessage(err, "Health check failed."));
-      });
-
+    void fetchHealth(controller.signal);
     void refreshAccounts(controller.signal);
 
     return () => controller.abort();
-  }, [refreshAccounts]);
+  }, [fetchHealth, refreshAccounts]);
 
+  const accountId = account?.id ?? null;
   const isSyncing = Boolean(
     account && (account.active_sync || isSyncStatusActive(latestSync?.status))
   );
 
   // Live sync progress polling (every 1.2s while queued/running)
   useEffect(() => {
-    if (!account || !isSyncing) {
+    if (accountId === null || !isSyncing) {
       return;
     }
 
-    const accountId = account.id;
+    const activeAccountId = accountId;
     let cancelled = false;
     let timeoutId: number | undefined;
 
     async function poll() {
       try {
-        const run = await getLatestSyncRun(accountId);
+        const run = await getLatestSyncRun(activeAccountId);
         if (cancelled) return;
 
         setLatestSync(run);
@@ -163,7 +166,7 @@ export function App() {
         window.clearTimeout(timeoutId);
       }
     };
-  }, [account, isSyncing, refreshAccounts]);
+  }, [accountId, isSyncing, refreshAccounts]);
 
   const dateRangeInvalid = isDateRangeInvalid(filters.dateFrom, filters.dateTo);
 
@@ -272,6 +275,14 @@ export function App() {
     setPage(1);
   }, []);
 
+  const handleRetryLoad = useCallback(() => {
+    if (health === null) {
+      void fetchHealth();
+    }
+    void refreshAccounts();
+    setGamesRefreshNonce((n) => n + 1);
+  }, [health, fetchHealth, refreshAccounts]);
+
   const activeFilterCount = countActiveFilters(filters);
   const userAgentConfigured =
     health === null ? true : health.chesscom_user_agent.configured;
@@ -299,12 +310,13 @@ export function App() {
             onUnlink={handleUnlink}
           />
 
-          <GameFilters
-            filters={filters}
-            onChange={handleFiltersChange}
-            onReset={handleResetFilters}
-            disabled={!account && (gamesData?.total ?? 0) === 0}
-          />
+          {account !== null && (
+            <GameFilters
+              filters={filters}
+              onChange={handleFiltersChange}
+              onReset={handleResetFilters}
+            />
+          )}
 
           <GameLibrary
             account={account}
@@ -320,7 +332,7 @@ export function App() {
             isSyncing={isSyncing}
             onPageChange={setPage}
             onResetFilters={handleResetFilters}
-            onRetryLoad={() => setGamesRefreshNonce((n) => n + 1)}
+            onRetryLoad={handleRetryLoad}
             onSyncNow={() => {
               void handleTriggerSync("incremental");
             }}

@@ -22,7 +22,8 @@ VALID_TIME_CLASSES = frozenset({"bullet", "blitz", "rapid", "daily"})
 
 _CLK_RE = re.compile(r"\[%clk\s+(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)\]")
 _ECO_CODE_RE = re.compile(r"^[A-Ea-e]\d{2}$")
-_MOVE_TOKEN_RE = re.compile(r"^\d+\.+")
+_SLUG_MOVE_TOKEN_RE = re.compile(r"^\d+\.+")
+_MOVETEXT_MOVE_PREFIX_RE = re.compile(r"^(?:\d+)?\.+")
 _NAG_RE = re.compile(r"\$\d+")
 _ANNOTATION_RE = re.compile(r"[!?]+")
 _BRACE_COMMENT_RE = re.compile(r"\{[^}]*\}")
@@ -64,12 +65,12 @@ def _find_unrecognized_movetext_tokens(raw_pgn: str) -> list[str]:
         if tok in _RESULT_TOKENS or tok == "e.p.":
             continue
         if (
-            _MOVE_TOKEN_RE.fullmatch(tok)
+            _MOVETEXT_MOVE_PREFIX_RE.fullmatch(tok)
             or _NAG_RE.fullmatch(tok)
             or _ANNOTATION_RE.fullmatch(tok)
         ):
             continue
-        candidate = _MOVE_TOKEN_RE.sub("", tok).rstrip("!?")
+        candidate = _MOVETEXT_MOVE_PREFIX_RE.sub("", tok).rstrip("!?")
         if not candidate or candidate in _RESULT_TOKENS or _SAN_TOKEN_RE.fullmatch(candidate):
             continue
         bad_tokens.append(tok)
@@ -165,7 +166,7 @@ def _extract_opening_from_url(url_or_slug: str | None) -> str | None:
     for token in tokens:
         if not token:
             continue
-        if _MOVE_TOKEN_RE.match(token):
+        if _SLUG_MOVE_TOKEN_RE.match(token):
             break
         name_tokens.append(token)
 
@@ -192,6 +193,11 @@ def _extract_eco_and_opening(
     else:
         eco_url = (headers.get("ECOUrl") or "").strip() or raw_eco
         opening_name = _extract_opening_from_url(eco_url)
+
+    if eco_code is not None:
+        eco_code = eco_code[:16]
+    if opening_name is not None:
+        opening_name = opening_name[:255]
 
     return eco_code, opening_name
 
@@ -271,7 +277,7 @@ def _compute_time_spent(
     prev_clk = clocks_by_ply.get(ply_number - 2)
     if prev_clk is None:
         return None
-    raw_delta = prev_clk + increment_sec - clock_remaining
+    raw_delta = round(prev_clk + increment_sec - clock_remaining, 6)
     if raw_delta >= 0.0:
         return round(raw_delta, 3)
     if raw_delta >= -1.0:
@@ -337,7 +343,9 @@ def parse_chesscom_game(
         except ValueError as exc:
             return ParseOutcome(status="failed", reason=f"Invalid initial_setup FEN: {exc}")
         if setup_board.fen() != chess.STARTING_FEN:
-            pgn_input = f'[SetUp "1"]\n[FEN "{setup_board.fen()}"]\n' + raw_pgn
+            stripped_pgn = raw_pgn.lstrip()
+            separator = "\n" if stripped_pgn.startswith("[") else "\n\n"
+            pgn_input = f'[SetUp "1"]\n[FEN "{setup_board.fen()}"]{separator}{stripped_pgn}'
 
     try:
         pgn_game = chess.pgn.read_game(io.StringIO(pgn_input))
@@ -354,8 +362,8 @@ def parse_chesscom_game(
     if not dict(headers) and not pgn_game.variations:
         return ParseOutcome(status="failed", reason="Malformed PGN with no headers or moves.")
 
-    # Normalize custom starting FEN
-    candidate_fen = raw_initial_setup or (headers.get("FEN") or "").strip()
+    # Normalize custom starting FEN, preferring the PGN [FEN] that read_game parsed against
+    candidate_fen = (headers.get("FEN") or "").strip() or raw_initial_setup
     if candidate_fen:
         try:
             board = chess.Board(candidate_fen)
@@ -370,7 +378,9 @@ def parse_chesscom_game(
     if played_at is None:
         return ParseOutcome(status="failed", reason="Missing valid completion timestamp.")
 
-    time_control = str(raw_game.get("time_control") or headers.get("TimeControl") or "").strip()
+    time_control = str(raw_game.get("time_control") or headers.get("TimeControl") or "").strip()[
+        :64
+    ]
     time_class = _infer_time_class(raw_game, time_control)
     increment_sec = parse_increment_seconds(time_control)
     rated = bool(raw_game.get("rated", True))
@@ -444,9 +454,9 @@ def parse_chesscom_game(
         rules="chess",
         initial_fen=initial_fen,
         player_color=player_color,
-        white_username=white_username,
+        white_username=white_username[:100],
         white_rating=_parse_rating(white_info.get("rating")),
-        black_username=black_username,
+        black_username=black_username[:100],
         black_rating=_parse_rating(black_info.get("rating")),
         player_result=player_result,
         termination=termination,

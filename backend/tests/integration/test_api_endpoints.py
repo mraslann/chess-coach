@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -128,6 +130,24 @@ def test_placeholder_user_agent_blocks_connect_and_sync(
         resp = client.post("/api/accounts/chesscom", json={"username": "AlicePlayer"})
         assert resp.status_code == 400
         assert "CHESSCOM_USER_AGENT" in resp.json()["detail"]
+        assert called is False
+
+        # Seed a linked account directly and verify POST /sync is also blocked with 400
+        with session_factory() as db:
+            user = ensure_default_local_user(db)
+            account = LinkedAccount(
+                user_id=user.id,
+                platform="chesscom",
+                normalized_username=TEST_USERNAME,
+                display_username=TEST_DISPLAY_USERNAME,
+            )
+            db.add(account)
+            db.commit()
+            account_id = account.id
+
+        resp_sync = client.post(f"/api/accounts/{account_id}/sync")
+        assert resp_sync.status_code == 400
+        assert "CHESSCOM_USER_AGENT" in resp_sync.json()["detail"]
         assert called is False
 
 
@@ -501,3 +521,191 @@ def test_games_filters_search_date_validation_detail_and_1000_game_performance(
 
         # Missing game -> 404
         assert client.get("/api/games/999999").status_code == 404
+
+
+def test_games_search_escapes_literal_underscore_and_percent_wildcards(
+    session_factory: sessionmaker[Session],
+    valid_settings: Settings,
+) -> None:
+    with session_factory() as db:
+        user = ensure_default_local_user(db)
+        account = LinkedAccount(
+            user_id=user.id,
+            platform="chesscom",
+            normalized_username=TEST_USERNAME,
+            display_username=TEST_DISPLAY_USERNAME,
+        )
+        db.add(account)
+        db.commit()
+        db.refresh(account)
+
+        base_dt = datetime(2025, 12, 1, 12, 0, 0, tzinfo=UTC)
+        db.add_all(
+            [
+                Game(
+                    user_id=user.id,
+                    linked_account_id=account.id,
+                    platform="chesscom",
+                    external_game_id="wild-1",
+                    external_url="https://www.chess.com/game/live/301",
+                    played_at=base_dt,
+                    time_class="rapid",
+                    time_control="600",
+                    rated=True,
+                    rules="chess",
+                    player_color="white",
+                    white_username="AlicePlayer",
+                    black_username="pro_player_1",
+                    player_result="win",
+                    termination="resigned",
+                    eco_code="C50",
+                    opening_name="100% Winning Gambit",
+                    ply_count=2,
+                    pgn='[Event "Live"]\n[Result "1-0"]\n\n1. e4 e5 1-0',
+                ),
+                Game(
+                    user_id=user.id,
+                    linked_account_id=account.id,
+                    platform="chesscom",
+                    external_game_id="wild-2",
+                    external_url="https://www.chess.com/game/live/302",
+                    played_at=base_dt + timedelta(minutes=1),
+                    time_class="rapid",
+                    time_control="600",
+                    rated=True,
+                    rules="chess",
+                    player_color="white",
+                    white_username="AlicePlayer",
+                    black_username="proXplayerX1",
+                    player_result="loss",
+                    termination="resigned",
+                    eco_code="C50",
+                    opening_name="100X Winning Gambit",
+                    ply_count=2,
+                    pgn='[Event "Live"]\n[Result "0-1"]\n\n1. e4 e5 0-1',
+                ),
+            ]
+        )
+        db.commit()
+
+    app = _build_test_app(settings=valid_settings, session_factory=session_factory)
+    with TestClient(app) as client:
+        # Literal '_' matches only pro_player_1, NOT proXplayerX1
+        resp_under = client.get("/api/games", params={"search": "pro_player"})
+        assert resp_under.status_code == 200
+        assert [g["external_game_id"] for g in resp_under.json()["items"]] == ["wild-1"]
+
+        # Literal '%' matches only '100% Winning Gambit', NOT '100X Winning Gambit'
+        resp_pct = client.get("/api/games", params={"search": "100%"})
+        assert resp_pct.status_code == 200
+        assert [g["external_game_id"] for g in resp_pct.json()["items"]] == ["wild-1"]
+
+        # Bare '%' must NOT act as wildcard matching all games
+        resp_bare_pct = client.get("/api/games", params={"search": "%"})
+        assert resp_bare_pct.status_code == 200
+        assert [g["external_game_id"] for g in resp_bare_pct.json()["items"]] == ["wild-1"]
+
+
+def test_connect_returns_502_on_non_json_upstream_response(
+    session_factory: sessionmaker[Session],
+    valid_settings: Settings,
+) -> None:
+    def html_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html>Not JSON</html>")
+
+    app = _build_test_app(
+        settings=valid_settings,
+        session_factory=session_factory,
+        transport=httpx.MockTransport(html_handler),
+    )
+    with TestClient(app) as client:
+        resp = client.post("/api/accounts/chesscom", json={"username": "AlicePlayer"})
+        assert resp.status_code == 502
+        assert "Invalid JSON" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_reads_stay_responsive_and_concurrent_sync_triggers_single_flight(
+    session_factory: sessionmaker[Session],
+    valid_settings: Settings,
+) -> None:
+    with session_factory() as db:
+        user = ensure_default_local_user(db)
+        account = LinkedAccount(
+            user_id=user.id,
+            platform="chesscom",
+            normalized_username=TEST_USERNAME,
+            display_username=TEST_DISPLAY_USERNAME,
+        )
+        db.add(account)
+        db.commit()
+        account_id = account.id
+
+    base = "https://api.chess.com/pub/player/aliceplayer/games"
+    archive_dec = f"{base}/2025/12"
+    archive_fetch_started = asyncio.Event()
+    allow_archive_finish = asyncio.Event()
+
+    async def slow_handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/games/archives"):
+            return httpx.Response(200, json={"archives": [archive_dec]})
+        if url == archive_dec:
+            archive_fetch_started.set()
+            await allow_archive_finish.wait()
+            return httpx.Response(
+                200,
+                headers={"ETag": '"etag-dec-live"'},
+                json={"games": [make_rapid_win_with_clocks()]},
+            )
+        return httpx.Response(404)
+
+    app = _build_test_app(
+        settings=valid_settings,
+        session_factory=session_factory,
+        transport=httpx.MockTransport(slow_handler),
+    )
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        # Fire 3 concurrent POST /sync requests -> exactly one 202, two 200 already_running=True
+        r1, r2, r3 = await asyncio.gather(
+            client.post(f"/api/accounts/{account_id}/sync"),
+            client.post(f"/api/accounts/{account_id}/sync"),
+            client.post(f"/api/accounts/{account_id}/sync"),
+        )
+        responses = [r1, r2, r3]
+        statuses = sorted(r.status_code for r in responses)
+        assert statuses == [200, 200, 202]
+        run_ids = {r.json()["id"] for r in responses}
+        assert len(run_ids) == 1
+        already_flags = sorted(r.json()["already_running"] for r in responses)
+        assert already_flags == [False, True, True]
+
+        # Wait until sync is actively awaiting upstream HTTP archive fetch
+        await asyncio.wait_for(archive_fetch_started.wait(), timeout=2.0)
+
+        # Read endpoints MUST stay responsive while sync is mid-flight (B1)
+        health_resp, latest_resp = await asyncio.wait_for(
+            asyncio.gather(
+                client.get("/api/health"),
+                client.get(f"/api/accounts/{account_id}/sync-runs/latest"),
+            ),
+            timeout=2.0,
+        )
+        assert health_resp.status_code == 200
+        assert health_resp.json()["status"] == "ok"
+        assert latest_resp.status_code == 200
+        assert latest_resp.json()["status"] == "running"
+
+        # Release archive fetch and wait for completion
+        allow_archive_finish.set()
+        await app.state.sync_manager.wait_for_account(account_id)
+
+        final_resp = await client.get(f"/api/accounts/{account_id}/sync-runs/latest")
+        assert final_resp.status_code == 200
+        assert final_resp.json()["status"] == "completed"
+        assert final_resp.json()["games_imported"] == 1
+
+    with session_factory() as db:
+        assert db.scalar(select(func.count(SyncRun.id))) == 1

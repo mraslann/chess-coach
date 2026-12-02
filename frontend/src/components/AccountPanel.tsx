@@ -358,6 +358,7 @@ function SyncStatusBanner({
           <div
             className="h-1.5 w-full rounded-full bg-hairline overflow-hidden"
             role="progressbar"
+            aria-label="Archive sync progress"
             aria-valuenow={progressPercent}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -522,24 +523,24 @@ export function AccountPanel({
       <div className="p-4 sm:px-5 sm:py-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            {account.platform_profile_url ? (
-              <a
-                href={account.platform_profile_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-serif text-[22px] font-medium text-ink-primary hover:text-accent-primary inline-flex items-center gap-1.5 min-w-0 break-all"
-              >
-                <span>{account.display_username}</span>
-                <ExternalLink
-                  className="w-3.5 h-3.5 text-ink-muted shrink-0"
-                  aria-hidden="true"
-                />
-              </a>
-            ) : (
-              <h1 className="font-serif text-[22px] font-medium text-ink-primary break-all">
-                {account.display_username}
-              </h1>
-            )}
+            <h1 className="font-serif text-[22px] font-medium text-ink-primary min-w-0 break-all">
+              {account.platform_profile_url ? (
+                <a
+                  href={account.platform_profile_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-accent-primary inline-flex items-center gap-1.5 min-w-0 break-all"
+                >
+                  <span>{account.display_username}</span>
+                  <ExternalLink
+                    className="w-3.5 h-3.5 text-ink-muted shrink-0"
+                    aria-hidden="true"
+                  />
+                </a>
+              ) : (
+                account.display_username
+              )}
+            </h1>
             <span className="inline-flex items-center rounded px-2 py-0.5 text-xs bg-subtle text-ink-muted border border-hairline">
               Chess.com
             </span>

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ingestion.base import ArchiveInfo, PlatformAdapter
@@ -18,6 +21,21 @@ from app.models import ArchiveSyncState, Game, GamePly, LinkedAccount, SyncRun, 
 logger = logging.getLogger(__name__)
 
 ACTIVE_SYNC_STATUSES = ("queued", "running")
+
+
+@dataclass(frozen=True)
+class _AccountSnapshot:
+    id: int
+    user_id: int
+    platform: str
+    normalized_username: str
+
+
+@dataclass(frozen=True)
+class ArchiveStateSnapshot:
+    etag: str | None
+    last_modified: str | None
+    last_synced_at: datetime | None
 
 
 def _extract_external_game_id(raw_game: dict[str, Any]) -> str:
@@ -74,11 +92,16 @@ class SyncManager:
         self._session_factory = session_factory
         self._adapter_factory = adapter_factory
         self._now_fn = now_fn
+        self._state_lock = threading.Lock()
         self._active_tasks: dict[int, asyncio.Task[None]] = {}
 
-    def has_active_task(self, linked_account_id: int) -> bool:
+    def _has_active_task_unlocked(self, linked_account_id: int) -> bool:
         task = self._active_tasks.get(linked_account_id)
         return task is not None and not task.done()
+
+    def has_active_task(self, linked_account_id: int) -> bool:
+        with self._state_lock:
+            return self._has_active_task_unlocked(linked_account_id)
 
     def get_active_sync_run(self, db: Session, linked_account_id: int) -> SyncRun | None:
         return db.scalar(
@@ -107,48 +130,75 @@ class SyncManager:
 
         Returns `(sync_run, already_running)`.
         """
-        existing = self.get_active_sync_run(db, linked_account_id)
-        if existing is not None:
-            return existing, True
+        with self._state_lock:
+            existing = self.get_active_sync_run(db, linked_account_id)
+            if existing is not None:
+                return existing, True
 
-        sync_run = SyncRun(
-            user_id=user_id,
-            linked_account_id=linked_account_id,
-            mode=mode,
-            status="queued",
-            started_at=self._now_fn(),
-        )
-        db.add(sync_run)
-        db.commit()
-        db.refresh(sync_run)
+            sync_run = SyncRun(
+                user_id=user_id,
+                linked_account_id=linked_account_id,
+                mode=mode,
+                status="queued",
+                started_at=self._now_fn(),
+            )
+            db.add(sync_run)
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                existing = self.get_active_sync_run(db, linked_account_id)
+                if existing is not None:
+                    return existing, True
+                if db.get(LinkedAccount, linked_account_id) is None:
+                    raise LookupError("Linked account not found.") from None
+                raise
+            db.refresh(sync_run)
 
-        task = asyncio.create_task(
-            self._run_background(sync_run.id, linked_account_id),
-            name=f"sync-account-{linked_account_id}-run-{sync_run.id}",
-        )
-        self._active_tasks[linked_account_id] = task
-        task.add_done_callback(lambda _t, acc_id=linked_account_id: self._cleanup_task(acc_id, _t))
-        return sync_run, False
+            task = asyncio.create_task(
+                self._run_background(sync_run.id, linked_account_id),
+                name=f"sync-account-{linked_account_id}-run-{sync_run.id}",
+            )
+            self._active_tasks[linked_account_id] = task
+            task.add_done_callback(
+                lambda _t, acc_id=linked_account_id: self._cleanup_task(acc_id, _t)
+            )
+            return sync_run, False
+
+    def delete_account_if_idle(self, db: Session, account: LinkedAccount) -> bool:
+        """Atomically verify account is not syncing and delete it under the state lock."""
+        with self._state_lock:
+            if self._has_active_task_unlocked(account.id) or (
+                self.get_active_sync_run(db, account.id) is not None
+            ):
+                return False
+            db.delete(account)
+            db.commit()
+            return True
 
     def _cleanup_task(self, linked_account_id: int, task: asyncio.Task[None]) -> None:
-        if self._active_tasks.get(linked_account_id) is task:
-            self._active_tasks.pop(linked_account_id, None)
+        with self._state_lock:
+            if self._active_tasks.get(linked_account_id) is task:
+                self._active_tasks.pop(linked_account_id, None)
 
     async def wait_for_account(self, linked_account_id: int) -> None:
         """Await any active background task for `linked_account_id` (useful in tests/shutdown)."""
-        task = self._active_tasks.get(linked_account_id)
+        with self._state_lock:
+            task = self._active_tasks.get(linked_account_id)
         if task is not None:
             await task
 
     async def cancel_all(self) -> None:
         """Cancel and await any active tasks during application shutdown."""
-        tasks = list(self._active_tasks.values())
+        with self._state_lock:
+            tasks = list(self._active_tasks.values())
         for task in tasks:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _run_background(self, sync_run_id: int, linked_account_id: int) -> None:
+        current = asyncio.current_task()
         try:
             await self.execute_sync_run(sync_run_id)
         except asyncio.CancelledError:
@@ -156,12 +206,125 @@ class SyncManager:
             raise
         except Exception:
             logger.exception("Unhandled error in sync run %s", sync_run_id)
+        finally:
+            if current is not None:
+                self._cleanup_task(linked_account_id, current)
+
+    def _load_sync_run(self, sync_run_id: int) -> SyncRun | None:
+        with self._session_factory() as db:
+            return db.get(SyncRun, sync_run_id)
+
+    def _begin_sync_run(
+        self, sync_run_id: int
+    ) -> tuple[_AccountSnapshot, str, dict[str, ArchiveStateSnapshot]] | None:
+        with self._session_factory() as db:
+            sync_run = db.get(SyncRun, sync_run_id)
+            if sync_run is None:
+                logger.warning("SyncRun %s no longer exists; aborting.", sync_run_id)
+                return None
+
+            account = db.get(LinkedAccount, sync_run.linked_account_id)
+            if account is None:
+                sync_run.status = "failed"
+                sync_run.finished_at = self._now_fn()
+                sync_run.error_message = "Linked account no longer exists."
+                db.commit()
+                return None
+
+            sync_run.status = "running"
+            db.commit()
+
+            account_snapshot = _AccountSnapshot(
+                id=account.id,
+                user_id=account.user_id,
+                platform=account.platform,
+                normalized_username=account.normalized_username,
+            )
+            states_by_url = {
+                state.archive_url: ArchiveStateSnapshot(
+                    etag=state.etag,
+                    last_modified=state.last_modified,
+                    last_synced_at=state.last_synced_at,
+                )
+                for state in db.scalars(
+                    select(ArchiveSyncState).where(ArchiveSyncState.linked_account_id == account.id)
+                ).all()
+            }
+            return account_snapshot, sync_run.mode, states_by_url
+
+    def _record_archives_total(self, sync_run_id: int, total: int) -> None:
+        with self._session_factory() as db:
+            sync_run = db.get(SyncRun, sync_run_id)
+            if sync_run is None:
+                return
+            sync_run.archives_total = total
+            db.commit()
+
+    def _increment_archives_unchanged(self, sync_run_id: int, delta: int) -> None:
+        if delta <= 0:
+            return
+        with self._session_factory() as db:
+            sync_run = db.get(SyncRun, sync_run_id)
+            if sync_run is None:
+                return
+            sync_run.archives_unchanged += delta
+            db.commit()
+
+    def _record_archive_not_modified(
+        self,
+        sync_run_id: int,
+        linked_account_id: int,
+        archive: ArchiveInfo,
+        etag: str | None,
+        last_modified: str | None,
+        checked_at: datetime,
+    ) -> ArchiveStateSnapshot:
+        with self._session_factory() as db:
+            sync_run = db.get(SyncRun, sync_run_id)
+            if sync_run is None or db.get(LinkedAccount, linked_account_id) is None:
+                return ArchiveStateSnapshot(
+                    etag=etag,
+                    last_modified=last_modified,
+                    last_synced_at=checked_at,
+                )
+
+            state = db.scalar(
+                select(ArchiveSyncState).where(
+                    ArchiveSyncState.linked_account_id == linked_account_id,
+                    ArchiveSyncState.archive_url == archive.archive_url,
+                )
+            )
+            if state is None:
+                state = ArchiveSyncState(
+                    linked_account_id=linked_account_id,
+                    archive_url=archive.archive_url,
+                    year=archive.year,
+                    month=archive.month,
+                    games_count=0,
+                )
+                db.add(state)
+
+            state.last_checked_at = checked_at
+            if etag is not None:
+                state.etag = etag
+            if last_modified is not None:
+                state.last_modified = last_modified
+            if state.last_synced_at is None:
+                state.last_synced_at = checked_at
+
+            sync_run.archives_unchanged += 1
+            db.commit()
+            return ArchiveStateSnapshot(
+                etag=state.etag,
+                last_modified=state.last_modified,
+                last_synced_at=state.last_synced_at,
+            )
 
     def _ingest_archive_games(
         self,
         db: Session,
         *,
-        account: LinkedAccount,
+        account: _AccountSnapshot,
         sync_run: SyncRun,
         archive_url: str,
         raw_games: list[dict[str, Any]],
@@ -214,9 +377,6 @@ class SyncManager:
                 normalized_username=account.normalized_username,
                 platform=account.platform,
             )
-            if outcome.status == "skipped_variant":
-                sync_run.games_skipped_variant += 1
-                continue
             if outcome.status == "failed" or outcome.game is None:
                 sync_run.games_failed += 1
                 logger.warning("Skipped failed game in %s: %s", archive_url, outcome.reason)
@@ -253,83 +413,154 @@ class SyncManager:
                 analysis_status="pending",
                 created_at=checked_at,
             )
-            db.add(game_row)
-            db.flush()
-
-            if parsed.plies:
-                db.add_all(
-                    [
-                        GamePly(
-                            game_id=game_row.id,
-                            ply_number=ply.ply_number,
-                            side_to_move=ply.side_to_move,
-                            san=ply.san,
-                            uci=ply.uci,
-                            fen=ply.fen,
-                            clock_remaining_sec=ply.clock_remaining_sec,
-                            time_spent_sec=ply.time_spent_sec,
-                        )
-                        for ply in parsed.plies
-                    ]
+            game_row.plies = [
+                GamePly(
+                    ply_number=ply.ply_number,
+                    side_to_move=ply.side_to_move,
+                    san=ply.san,
+                    uci=ply.uci,
+                    fen=ply.fen,
+                    clock_remaining_sec=ply.clock_remaining_sec,
+                    time_spent_sec=ply.time_spent_sec,
                 )
-
+                for ply in parsed.plies
+            ]
+            db.add(game_row)
             sync_run.games_imported += 1
 
         return standard_games_in_archive
 
-    async def execute_sync_run(self, sync_run_id: int) -> SyncRun:
-        """Execute a queued SyncRun end-to-end with per-archive commit checkpoints."""
+    def _parse_and_persist_archive(
+        self,
+        sync_run_id: int,
+        account: _AccountSnapshot,
+        archive: ArchiveInfo,
+        raw_games: list[dict[str, Any]],
+        etag: str | None,
+        last_modified: str | None,
+        checked_at: datetime,
+    ) -> ArchiveStateSnapshot:
+        with self._session_factory() as db:
+            sync_run = db.get(SyncRun, sync_run_id)
+            if sync_run is None or db.get(LinkedAccount, account.id) is None:
+                return ArchiveStateSnapshot(
+                    etag=etag,
+                    last_modified=last_modified,
+                    last_synced_at=checked_at,
+                )
+
+            state = db.scalar(
+                select(ArchiveSyncState).where(
+                    ArchiveSyncState.linked_account_id == account.id,
+                    ArchiveSyncState.archive_url == archive.archive_url,
+                )
+            )
+            if state is None:
+                state = ArchiveSyncState(
+                    linked_account_id=account.id,
+                    archive_url=archive.archive_url,
+                    year=archive.year,
+                    month=archive.month,
+                    games_count=0,
+                )
+                db.add(state)
+
+            state.last_checked_at = checked_at
+            if etag is not None:
+                state.etag = etag
+            if last_modified is not None:
+                state.last_modified = last_modified
+
+            standard_games_in_archive = self._ingest_archive_games(
+                db,
+                account=account,
+                sync_run=sync_run,
+                archive_url=archive.archive_url,
+                raw_games=raw_games,
+                checked_at=checked_at,
+            )
+
+            state.last_synced_at = checked_at
+            state.games_count = standard_games_in_archive
+            sync_run.archives_processed += 1
+            # Checkpoint commit per archive so mid-sync failures keep completed archives
+            db.commit()
+            return ArchiveStateSnapshot(
+                etag=state.etag,
+                last_modified=state.last_modified,
+                last_synced_at=state.last_synced_at,
+            )
+
+    def _finalize_sync_run_success(self, sync_run_id: int) -> SyncRun | None:
         with self._session_factory() as db:
             sync_run = db.get(SyncRun, sync_run_id)
             if sync_run is None:
-                raise ValueError(f"SyncRun {sync_run_id} not found.")
+                return None
 
             account = db.get(LinkedAccount, sync_run.linked_account_id)
-            if account is None:
-                sync_run.status = "failed"
-                sync_run.finished_at = self._now_fn()
-                sync_run.error_message = "Linked account no longer exists."
-                db.commit()
-                return sync_run
-
-            sync_run.status = "running"
+            finished_at = self._now_fn()
+            sync_run.status = "completed"
+            sync_run.finished_at = finished_at
+            if account is not None:
+                account.last_synced_at = finished_at
+                account.updated_at = finished_at
             db.commit()
+            db.refresh(sync_run)
+            return sync_run
 
-            adapter = self._adapter_factory()
-            now_at_start = self._now_fn()
+    def _finalize_sync_run_error(self, sync_run_id: int, error_message: str) -> SyncRun | None:
+        with self._session_factory() as db:
+            sync_run = db.get(SyncRun, sync_run_id)
+            if sync_run is None:
+                return None
 
-            try:
-                archives = await adapter.list_archives(account.normalized_username)
-                sync_run.archives_total = len(archives)
-                db.commit()
+            account = db.get(LinkedAccount, sync_run.linked_account_id)
+            finished_at = self._now_fn()
+            is_partial = sync_run.archives_processed > 0
+            sync_run.status = "partial" if is_partial else "failed"
+            sync_run.finished_at = finished_at
+            sync_run.error_message = error_message
+            if is_partial and account is not None:
+                account.last_synced_at = finished_at
+                account.updated_at = finished_at
+            db.commit()
+            db.refresh(sync_run)
+            return sync_run
 
-                states_by_url: dict[str, ArchiveSyncState] = {
-                    state.archive_url: state
-                    for state in db.scalars(
-                        select(ArchiveSyncState).where(
-                            ArchiveSyncState.linked_account_id == account.id
-                        )
-                    ).all()
-                }
+    async def execute_sync_run(self, sync_run_id: int) -> SyncRun | None:
+        """Execute a queued SyncRun end-to-end without holding DB sessions across awaits."""
+        begin_result = await asyncio.to_thread(self._begin_sync_run, sync_run_id)
+        if begin_result is None:
+            return await asyncio.to_thread(self._load_sync_run, sync_run_id)
 
-                pending_unchanged_commit = False
+        account_snapshot, mode, states_by_url = begin_result
+        adapter = self._adapter_factory()
+        now_at_start = self._now_fn()
+
+        try:
+            async with adapter:
+                archives = await adapter.list_archives(account_snapshot.normalized_username)
+                await asyncio.to_thread(self._record_archives_total, sync_run_id, len(archives))
+
+                pending_unchanged = 0
                 for archive in archives:
                     state = states_by_url.get(archive.archive_url)
 
                     # Routine incremental sync skips already-synced closed historical months
                     if (
-                        sync_run.mode == "incremental"
+                        mode == "incremental"
                         and state is not None
                         and state.last_synced_at is not None
                         and is_closed_historical_month(archive, now_at_start)
                     ):
-                        sync_run.archives_unchanged += 1
-                        pending_unchanged_commit = True
+                        pending_unchanged += 1
                         continue
 
-                    if pending_unchanged_commit:
-                        db.commit()
-                        pending_unchanged_commit = False
+                    if pending_unchanged > 0:
+                        await asyncio.to_thread(
+                            self._increment_archives_unchanged, sync_run_id, pending_unchanged
+                        )
+                        pending_unchanged = 0
 
                     fetch_result = await adapter.fetch_archive(
                         archive.archive_url,
@@ -338,72 +569,36 @@ class SyncManager:
                     )
 
                     checked_at = self._now_fn()
-                    if state is None:
-                        state = ArchiveSyncState(
-                            linked_account_id=account.id,
-                            archive_url=archive.archive_url,
-                            year=archive.year,
-                            month=archive.month,
-                            games_count=0,
-                        )
-                        db.add(state)
-                        states_by_url[archive.archive_url] = state
-
-                    state.last_checked_at = checked_at
-                    if fetch_result.etag is not None:
-                        state.etag = fetch_result.etag
-                    if fetch_result.last_modified is not None:
-                        state.last_modified = fetch_result.last_modified
-
                     if fetch_result.not_modified:
-                        if state.last_synced_at is None:
-                            state.last_synced_at = checked_at
-                        sync_run.archives_unchanged += 1
-                        db.commit()
+                        states_by_url[archive.archive_url] = await asyncio.to_thread(
+                            self._record_archive_not_modified,
+                            sync_run_id,
+                            account_snapshot.id,
+                            archive,
+                            fetch_result.etag,
+                            fetch_result.last_modified,
+                            checked_at,
+                        )
                         continue
 
-                    standard_games_in_archive = self._ingest_archive_games(
-                        db,
-                        account=account,
-                        sync_run=sync_run,
-                        archive_url=archive.archive_url,
-                        raw_games=fetch_result.raw_games,
-                        checked_at=checked_at,
+                    states_by_url[archive.archive_url] = await asyncio.to_thread(
+                        self._parse_and_persist_archive,
+                        sync_run_id,
+                        account_snapshot,
+                        archive,
+                        fetch_result.raw_games,
+                        fetch_result.etag,
+                        fetch_result.last_modified,
+                        checked_at,
                     )
 
-                    state.last_synced_at = checked_at
-                    state.games_count = standard_games_in_archive
-                    sync_run.archives_processed += 1
-                    # Checkpoint commit per archive so mid-sync failures keep completed archives
-                    db.commit()
+                if pending_unchanged > 0:
+                    await asyncio.to_thread(
+                        self._increment_archives_unchanged, sync_run_id, pending_unchanged
+                    )
 
-                finished_at = self._now_fn()
-                sync_run.status = "completed"
-                sync_run.finished_at = finished_at
-                account.last_synced_at = finished_at
-                account.updated_at = finished_at
-                db.commit()
-                db.refresh(sync_run)
-                return sync_run
-
-            except Exception as exc:
-                db.rollback()
-                sync_run = db.get(SyncRun, sync_run_id)
-                account = (
-                    db.get(LinkedAccount, sync_run.linked_account_id)
-                    if sync_run is not None
-                    else None
-                )
-                if sync_run is not None:
-                    finished_at = self._now_fn()
-                    is_partial = sync_run.archives_processed > 0
-                    sync_run.status = "partial" if is_partial else "failed"
-                    sync_run.finished_at = finished_at
-                    sync_run.error_message = str(exc)
-                    if is_partial and account is not None:
-                        account.last_synced_at = finished_at
-                        account.updated_at = finished_at
-                    db.commit()
-                    db.refresh(sync_run)
-                    return sync_run
-                raise
+            return await asyncio.to_thread(self._finalize_sync_run_success, sync_run_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            return await asyncio.to_thread(self._finalize_sync_run_error, sync_run_id, str(exc))

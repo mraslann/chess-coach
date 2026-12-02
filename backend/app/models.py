@@ -18,6 +18,7 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     desc,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -141,6 +142,13 @@ class ArchiveSyncState(Base):
 class SyncRun(Base):
     __tablename__ = "sync_runs"
     __table_args__ = (
+        Index(
+            "uq_sync_runs_one_active_per_account",
+            "linked_account_id",
+            unique=True,
+            sqlite_where=text("status IN ('queued', 'running')"),
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
         CheckConstraint("archives_total >= 0", name="ck_sync_runs_archives_total"),
         CheckConstraint("archives_processed >= 0", name="ck_sync_runs_archives_processed"),
         CheckConstraint("archives_unchanged >= 0", name="ck_sync_runs_archives_unchanged"),
@@ -200,7 +208,7 @@ class Game(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     linked_account_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("linked_accounts.id", ondelete="CASCADE"), nullable=False, index=True
@@ -209,17 +217,17 @@ class Game(Base):
     external_game_id: Mapped[str] = mapped_column(String(255), nullable=False)
     external_url: Mapped[str] = mapped_column(String(500), nullable=False)
     played_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, index=True)
-    time_class: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    time_class: Mapped[str] = mapped_column(String(16), nullable=False)
     time_control: Mapped[str] = mapped_column(String(64), nullable=False)
     rated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     rules: Mapped[str] = mapped_column(String(32), nullable=False, default="chess")
     initial_fen: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    player_color: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
+    player_color: Mapped[str] = mapped_column(String(8), nullable=False)
     white_username: Mapped[str] = mapped_column(String(100), nullable=False)
     white_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
     black_username: Mapped[str] = mapped_column(String(100), nullable=False)
     black_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    player_result: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
+    player_result: Mapped[str] = mapped_column(String(8), nullable=False)
     termination: Mapped[str] = mapped_column(String(32), nullable=False)
     eco_code: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     opening_name: Mapped[str | None] = mapped_column(String(255), nullable=True)

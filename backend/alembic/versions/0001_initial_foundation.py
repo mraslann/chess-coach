@@ -117,6 +117,14 @@ def upgrade() -> None:
     )
     op.create_index("ix_sync_runs_user_id", "sync_runs", ["user_id"])
     op.create_index("ix_sync_runs_linked_account_id", "sync_runs", ["linked_account_id"])
+    op.create_index(
+        "uq_sync_runs_one_active_per_account",
+        "sync_runs",
+        ["linked_account_id"],
+        unique=True,
+        sqlite_where=sa.text("status IN ('queued', 'running')"),
+        postgresql_where=sa.text("status IN ('queued', 'running')"),
+    )
 
     op.create_table(
         "games",
@@ -162,12 +170,8 @@ def upgrade() -> None:
             name="uq_games_user_platform_external_id",
         ),
     )
-    op.create_index("ix_games_user_id", "games", ["user_id"])
     op.create_index("ix_games_linked_account_id", "games", ["linked_account_id"])
     op.create_index("ix_games_played_at", "games", ["played_at"])
-    op.create_index("ix_games_time_class", "games", ["time_class"])
-    op.create_index("ix_games_player_color", "games", ["player_color"])
-    op.create_index("ix_games_player_result", "games", ["player_result"])
     op.create_index("ix_games_eco_code", "games", ["eco_code"])
     op.create_index(
         "ix_games_user_played_at_id_desc",
@@ -208,6 +212,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("game_plies")
     op.drop_table("games")
+    op.drop_index("uq_sync_runs_one_active_per_account", table_name="sync_runs")
     op.drop_table("sync_runs")
     op.drop_table("archive_sync_states")
     op.drop_table("linked_accounts")

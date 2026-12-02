@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.api import (
+    ensure_default_local_user,
     get_app_settings,
     get_db_session,
+    get_db_session_factory,
     get_local_user,
     get_platform_adapter,
     get_sync_manager,
@@ -123,8 +128,7 @@ def list_accounts(
 )
 async def connect_chesscom_account(
     payload: ConnectChessComRequest,
-    db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    session_factory: sessionmaker[Session] = Depends(get_db_session_factory),
     settings: Settings = Depends(get_app_settings),
     adapter: PlatformAdapter = Depends(get_platform_adapter),
     sync_manager: SyncManager = Depends(get_sync_manager),
@@ -136,17 +140,24 @@ async def connect_chesscom_account(
     except InvalidUsernameError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    existing_account = db.scalar(
-        select(LinkedAccount).where(LinkedAccount.user_id == user.id).limit(1)
-    )
-    if existing_account is not None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unlink the current account before connecting another.",
-        )
+    def _precheck_existing_account() -> int:
+        with session_factory() as db:
+            user = ensure_default_local_user(db)
+            existing_account = db.scalar(
+                select(LinkedAccount).where(LinkedAccount.user_id == user.id).limit(1)
+            )
+            if existing_account is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Unlink the current account before connecting another.",
+                )
+            return user.id
+
+    user_id = await asyncio.to_thread(_precheck_existing_account)
 
     try:
-        profile = await adapter.validate_player(payload.username)
+        async with adapter:
+            profile = await adapter.validate_player(payload.username)
     except (UserAgentNotConfiguredError, InvalidUsernameError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except PlayerNotFoundError as exc:
@@ -158,31 +169,48 @@ async def connect_chesscom_account(
     except UpstreamServiceError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
-    account = LinkedAccount(
-        user_id=user.id,
-        platform=profile.platform,
-        normalized_username=profile.normalized_username,
-        display_username=profile.display_username,
-        platform_profile_url=profile.profile_url,
-    )
-    db.add(account)
-    db.commit()
-    db.refresh(account)
+    with session_factory() as db:
+        existing_account = db.scalar(
+            select(LinkedAccount).where(LinkedAccount.user_id == user_id).limit(1)
+        )
+        if existing_account is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unlink the current account before connecting another.",
+            )
 
-    sync_run, _ = sync_manager.start_sync(
-        db,
-        user_id=user.id,
-        linked_account_id=account.id,
-        mode="incremental",
-    )
+        account = LinkedAccount(
+            user_id=user_id,
+            platform=profile.platform,
+            normalized_username=profile.normalized_username,
+            display_username=profile.display_username,
+            platform_profile_url=profile.profile_url,
+        )
+        db.add(account)
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unlink the current account before connecting another.",
+            ) from exc
+        db.refresh(account)
 
-    return _serialize_linked_account(
-        db,
-        account,
-        sync_manager,
-        latest_run=sync_run,
-        games_count=0,
-    )
+        sync_run, _ = sync_manager.start_sync(
+            db,
+            user_id=user_id,
+            linked_account_id=account.id,
+            mode="incremental",
+        )
+
+        return _serialize_linked_account(
+            db,
+            account,
+            sync_manager,
+            latest_run=sync_run,
+            games_count=0,
+        )
 
 
 @router.post(
@@ -204,12 +232,18 @@ async def trigger_account_sync(
     account = _get_user_account_or_404(db, user.id, account_id)
     mode = payload.mode if payload is not None else "incremental"
 
-    sync_run, already_running = sync_manager.start_sync(
-        db,
-        user_id=user.id,
-        linked_account_id=account.id,
-        mode=mode,
-    )
+    try:
+        sync_run, already_running = sync_manager.start_sync(
+            db,
+            user_id=user.id,
+            linked_account_id=account.id,
+            mode=mode,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Linked account not found.",
+        ) from exc
     response.status_code = status.HTTP_200_OK if already_running else status.HTTP_202_ACCEPTED
 
     base = SyncRunRead.model_validate(sync_run)
@@ -237,7 +271,7 @@ def delete_account(
     sync_manager: SyncManager = Depends(get_sync_manager),
 ) -> Response:
     account = _get_user_account_or_404(db, user.id, account_id)
-    if sync_manager.is_account_syncing(db, account.id):
+    if not sync_manager.delete_account_if_idle(db, account):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
@@ -245,7 +279,4 @@ def delete_account(
                 "Wait for the sync to finish and try again."
             ),
         )
-
-    db.delete(account)
-    db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
