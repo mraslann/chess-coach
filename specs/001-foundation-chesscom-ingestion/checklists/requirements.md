@@ -31,6 +31,14 @@
 
 ## Notes
 
-- **Validation Pass 1**: Caught minor implementation-tool mentions (`Docker Compose` in `NFR-001`; `Stockfish`, `chessground`, and `NDJSON` in `Out of Scope`) and tightened edge-case coverage for stable Chess.com game identifiers (`uuid` with canonical URL fallback), clock increment/negative-delta guards, default pagination size, and clicking the upcoming **Overview & Trends** navigation item.
-- **Validation Pass 2**: All 16 checklist items pass cleanly. External Chess.com Published-Data API requirements (`User-Agent`, `ETag`/`Last-Modified`, `304`, `429`, `Retry-After`, `[%clk]`) and chess domain notations (`PGN`, `SAN`, `UCI`, `FEN`, `ECO`) are retained as external platform compliance and domain data requirements rather than internal implementation choices. Approved architectural stack details remain cleanly delegated to `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, and the upcoming `/speckit-plan` phase.
-- **Clarification Status**: Zero `[NEEDS CLARIFICATION]` markers remain; reasonable defaults aligned with `constitution.md` and `docs/DECISIONS.md` are explicitly documented in `Assumptions` and flagged in the Gate 1 report for Judge/User sign-off.
+- **Validation Pass 1**: Removed minor implementation-tool mentions (`Docker Compose`, `Stockfish`, `chessground`, `NDJSON`) and tightened edge-case coverage.
+- **Validation Pass 2**: Verified all 16 checklist items prior to initial Gate 1 submission.
+- **Validation Pass 3 (Post-Judge Adversarial Review Revisions)**: Incorporated all 6 blocking fixes (`B1`–`B6`) and 5 simplicity/tightening revisions (`S1`–`S5`):
+  - `B1`: Added closed-month skipping for routine incremental syncs (re-checking only never-synced archives + current/previous UTC rollover buffer via conditional headers) plus separate Full Refresh mode, aligning `FR-013`, `NFR-002`, and `SC-003` (`< 5s`).
+  - `B2`: Replaced ambiguous clock-delta wording with exact deterministic `time_spent_sec` rules (daily always `null`, live Ply 1–2 `null`, live Ply `>= 3` using `prev_same_side_clk + increment_sec - curr_clk` with `[-1.0, 0) -> 0.0` and `< -1.0 -> null`, removing UI `"600|5"` notation).
+  - `B3`: Fixed Chess.com decisive-game termination extraction to read the losing player's result code, draw code on draws, and safe PGN `Result` / `"unknown"` fallback for unknown codes.
+  - `B4`: Reconciled `FR-006` and `Key Entities` (`LinkedAccount`, `Game`, `SyncRun` carry direct non-null `user_id` FK; strict child records `ArchiveSyncState` and `GamePly` scope via cascading parent FK).
+  - `B5`: Added nullable `initial_fen` on `Game` to support `rules == "chess"` games with custom starting setups.
+  - `B6`: Clarified out-of-the-box clean boot with `.env.example` (non-fatal `User-Agent` placeholder warning on health/UI while blocking outbound Chess.com requests) and rejected account unlink while a sync is `queued` or `running`.
+  - `S1`–`S5`: Cut throwaway US6 / Game Summary UI (preserving read-only single-game + plies data contract in `FR-010`), standardized `played_at` UTC completion timestamp + inclusive UTC calendar-date filter with `from > to` validation, clarified single-account v1 UI + in-archive deduplication + unmatched-username skipping, mandated newest-to-oldest initial sync order, and tightened `SC-001` (post-build/cached images) and `SC-002` (1,000-game verification scale, no import cap).
+- **Re-Audit Result**: Verified zero technology/framework leaks via grep scan and re-checked all 16 checklist items. All 16/16 pass cleanly with zero `[NEEDS CLARIFICATION]` markers remaining.
