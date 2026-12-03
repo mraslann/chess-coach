@@ -11,13 +11,13 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 - **Scope:** Docker Compose setup (Postgres 16 + FastAPI + native Stockfish 17.1 + Vite/React), Alembic migrations, canonical `user_id`-scoped game/ply schema, respectful Chess.com PubAPI incremental sync (`User-Agent`, closed-month skip, `ETag`/`Last-Modified`, deterministic clock/termination parsing, deduplication), and the ChessCoach Board-First Studio workspace (Sightline Knight brand mark, 52px Top Studio Bar, collapsible 2-line Game Rail with local-date filtering, Hero `chessground` final-position board + two-column scoresheet, and on-demand Account/Filter popovers).
 - **Exit Criteria:** User enters their Chess.com username, syncs their game history reliably without rate-limit errors, re-syncing fetches only new games, and games appear cleanly in the Board-First Studio workspace.
 
-### Spec 002 — Deterministic Stockfish Analysis Pipeline
-- **Status:** Planned (Next)
-- **Scope:** Postgres-backed background job queue, `python-chess` + native Stockfish UCI worker, per-ply evaluation + MultiPV lines, win-probability drop scoring, game phase segmentation (opening / middlegame / endgame), mistake/blunder/missed-opportunity classification, critical-moment selection, and time-trouble tagging.
-- **Exit Criteria:** Imported games analyze automatically in the background with visible progress, deterministic unit tests validate parsing/classification on golden PGNs, and re-runs are idempotent.
+### Spec 002 — Deterministic Stockfish Analysis Pipeline & Move-by-Move Replay
+- **Status:** Complete (Merged — `41d9ebd`)
+- **Scope:** Dedicated PostgreSQL-backed (`SKIP LOCKED`) background Stockfish worker (`worker` service), pluggable local UCI engine interface (`ADR-011`), configurable depth slider (`10–24`, default `14`), gentle recent-20 auto-queue + priority preemption + persistent Pause/Resume & opt-in batch triggers in Account popover, 100% deterministic per-ply MultiPV evaluations, win-probability drops, 6-rule move classification, monotonic phase segmentation, critical-moment flags, time-trouble tagging, persisted game summaries, and main-line move-by-move replay (`ply 0..N`) with slim Warm Study Room evaluation bar and best-move hints.
+- **Exit Criteria:** Imported games analyze cleanly in the background with user-controlled depth and pause/resume, 90 automated tests (including real Stockfish 17.1 UCI integration) pass, and users can step through every move with synchronized board, clocks, eval bar, and annotations.
 
 ### Spec 003 — Player Overview & Overall vs. Recent Trends (The Wedge)
-- **Status:** Planned
+- **Status:** Planned (Next)
 - **Scope:** The primary landing experience: statistically grounded comparison of **Overall / Baseline** vs. **Recent Window** (last $N$ games / $D$ days) across openings, colors, time controls, game phases, conversion/defense, and time management. Explicit sample-size & confidence guards, clean data visualization, deterministic rule-based insight highlights, and one-click drill-down to supporting games.
 - **Exit Criteria:** User immediately sees *where* their recent ~1500 play is improving or slipping compared to their baseline, with zero misleading low-N claims and direct links to the exact games behind every insight.
 
