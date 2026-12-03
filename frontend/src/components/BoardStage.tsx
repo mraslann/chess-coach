@@ -32,6 +32,7 @@ import {
   getClassificationMeta,
   isNoteworthyClassification,
 } from "../utils/format";
+import { AnalyzeGamePopover } from "./AnalyzeGamePopover";
 import { ChessBoard } from "./board/ChessBoard";
 import { EvalBar } from "./EvalBar";
 
@@ -43,7 +44,10 @@ interface BoardStageProps {
   detailLoading: boolean;
   detailError: string | null;
   isVisible: boolean;
+  engineName: string;
   defaultDepth: number;
+  minDepth: number;
+  maxDepth: number;
   deepDepth: number;
   analysisActionLoading: boolean;
   analysisActionError: string | null;
@@ -52,6 +56,7 @@ interface BoardStageProps {
     gameId: number,
     options?: { target_depth?: number; depth_preset?: DepthPreset; force?: boolean }
   ) => Promise<void>;
+  onSaveDefaultDepth: (depth: number) => Promise<void>;
   onBackToList?: () => void;
   emptyReason?: EmptyStageReason;
   className?: string;
@@ -137,12 +142,16 @@ export function BoardStage({
   detailLoading,
   detailError,
   isVisible,
+  engineName,
   defaultDepth,
+  minDepth,
+  maxDepth,
   deepDepth,
   analysisActionLoading,
   analysisActionError,
   onRetryDetail,
   onRequestAnalyze,
+  onSaveDefaultDepth,
   onBackToList,
   emptyReason = "unselected",
   className = "",
@@ -380,19 +389,6 @@ export function BoardStage({
     (game.ply_count >= 1 || totalPlies >= 1) &&
     analysisDepth !== null &&
     analysisDepth > 0;
-  const upgradeTargetDepth = !hasAnalyzedPlies
-    ? null
-    : defaultDepth > analysisDepth
-      ? defaultDepth
-      : analysisDepth < deepDepth
-        ? deepDepth
-        : null;
-  const upgradeButtonLabel =
-    upgradeTargetDepth === null
-      ? null
-      : defaultDepth > (analysisDepth ?? 0)
-        ? `Re-analyze (D${upgradeTargetDepth})`
-        : `Deep analyze (D${upgradeTargetDepth})`;
 
   const activeMoveNumber = activePly
     ? moveNumberByPly.get(activePly.ply_number) ??
@@ -758,16 +754,25 @@ export function BoardStage({
 
             <div className="flex items-center gap-2 shrink-0">
               {(analysisStatus === "pending" || analysisStatus === "failed") && (
-                <button
-                  type="button"
+                <AnalyzeGamePopover
+                  triggerLabel={
+                    analysisStatus === "failed" ? "Retry analysis" : "Analyze"
+                  }
+                  triggerVariant="button"
+                  engineName={engineName}
+                  defaultDepth={defaultDepth}
+                  minDepth={minDepth}
+                  maxDepth={maxDepth}
                   disabled={analysisActionLoading}
-                  onClick={() => {
-                    void onRequestAnalyze(game.id);
+                  onConfirm={async (chosenDepth, saveAsDefault) => {
+                    if (saveAsDefault) {
+                      await onSaveDefaultDepth(chosenDepth);
+                    }
+                    await onRequestAnalyze(game.id, {
+                      target_depth: chosenDepth,
+                    });
                   }}
-                  className="h-6 px-2 rounded-[3px] bg-[#211F1B] hover:bg-[#2A2722] border border-[#322E28] hover:border-[#C89B54]/60 text-[11px] font-semibold text-[#EFECE6] transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  {analysisStatus === "failed" ? "Retry analysis" : "Analyze"}
-                </button>
+                />
               )}
 
               {isQueuedOrRunning && (
@@ -810,19 +815,26 @@ export function BoardStage({
                       Depth {analysisDepth}
                     </span>
                   )}
-                  {upgradeTargetDepth !== null && upgradeButtonLabel && (
-                    <button
-                      type="button"
+                  {hasAnalyzedPlies && (
+                    <AnalyzeGamePopover
+                      triggerLabel="Re-analyze"
+                      triggerVariant="link"
+                      engineName={engineName}
+                      defaultDepth={defaultDepth}
+                      currentDepth={analysisDepth}
+                      minDepth={minDepth}
+                      maxDepth={maxDepth}
                       disabled={analysisActionLoading}
-                      onClick={() => {
-                        void onRequestAnalyze(game.id, {
-                          target_depth: upgradeTargetDepth,
+                      onConfirm={async (chosenDepth, saveAsDefault) => {
+                        if (saveAsDefault) {
+                          await onSaveDefaultDepth(chosenDepth);
+                        }
+                        await onRequestAnalyze(game.id, {
+                          target_depth: chosenDepth,
+                          force: true,
                         });
                       }}
-                      className="text-[11px] font-semibold text-[#C89B54] hover:text-[#E2BD7C] transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-                    >
-                      {upgradeButtonLabel}
-                    </button>
+                    />
                   )}
                 </div>
               )}

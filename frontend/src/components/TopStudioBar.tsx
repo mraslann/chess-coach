@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import type {
   AnalysisStatus,
@@ -35,13 +35,6 @@ interface TopStudioBarProps {
   }) => Promise<void>;
   onEnqueueBatchAnalysis: (scope: BatchAnalysisScope) => Promise<void>;
   onOpenAccountMenu?: () => void;
-}
-
-function getDepthHintLabel(depth: number): string {
-  if (depth <= 13) return "Fast";
-  if (depth <= 16) return "Balanced";
-  if (depth <= 20) return "Deep";
-  return "Maximum";
 }
 
 function getSyncDotClass(isSyncing: boolean, hasSyncProblem: boolean): string {
@@ -181,23 +174,6 @@ export function TopStudioBar({
     getEngineStatusDisplay(health, healthError);
 
   const syncDisabled = isSyncing || !userAgentConfigured;
-
-  const minDepth = analysisStatus?.min_depth ?? 10;
-  const maxDepth = analysisStatus?.max_depth ?? 24;
-  const persistedDepth = analysisStatus?.default_depth ?? 14;
-  const [draftDepth, setDraftDepth] = useState(persistedDepth);
-
-  useEffect(() => {
-    setDraftDepth(persistedDepth);
-  }, [persistedDepth]);
-
-  function commitDepthChange(nextDepth: number): void {
-    const clamped = Math.max(minDepth, Math.min(maxDepth, Math.round(nextDepth)));
-    setDraftDepth(clamped);
-    if (clamped !== persistedDepth && !analysisBusy) {
-      void onUpdateAnalysisSettings({ default_depth: clamped });
-    }
-  }
 
   const backgroundPaused = analysisStatus?.background_paused ?? false;
   const analyzedCount = analysisStatus?.analyzed_games ?? 0;
@@ -434,59 +410,6 @@ export function TopStudioBar({
                           <span>{analysisSubLine}</span>
                         </div>
                       )}
-                    </div>
-
-                    {/* Configurable local analysis depth slider */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                        <label
-                          htmlFor="analysis-depth-slider"
-                          className="text-[#9A948A]"
-                        >
-                          Analysis depth
-                        </label>
-                        <span className="font-semibold text-[#EFECE6] tabular">
-                          Depth {draftDepth} ·{" "}
-                          <span className="text-[#C89B54]">
-                            {getDepthHintLabel(draftDepth)}
-                          </span>
-                        </span>
-                      </div>
-                      <input
-                        id="analysis-depth-slider"
-                        type="range"
-                        min={minDepth}
-                        max={maxDepth}
-                        step={1}
-                        disabled={analysisBusy}
-                        value={draftDepth}
-                        aria-label="Default analysis depth"
-                        aria-valuetext={`Depth ${draftDepth}, ${getDepthHintLabel(draftDepth)}`}
-                        onChange={(e) => {
-                          setDraftDepth(Number(e.target.value));
-                        }}
-                        onPointerUp={() => commitDepthChange(draftDepth)}
-                        onKeyUp={(e) => {
-                          if (
-                            e.key === "ArrowLeft" ||
-                            e.key === "ArrowRight" ||
-                            e.key === "ArrowUp" ||
-                            e.key === "ArrowDown" ||
-                            e.key === "Home" ||
-                            e.key === "End" ||
-                            e.key === "PageUp" ||
-                            e.key === "PageDown"
-                          ) {
-                            commitDepthChange(draftDepth);
-                          }
-                        }}
-                        onBlur={() => commitDepthChange(draftDepth)}
-                        className="w-full h-1.5 rounded-full bg-[#272420] accent-[#C89B54] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      />
-                      <div className="flex items-center justify-between text-[10px] text-[#68635B] tabular select-none">
-                        <span>{minDepth}</span>
-                        <span>{maxDepth}</span>
-                      </div>
                     </div>
 
                     {/* Pause/Resume & opt-in batch actions */}

@@ -998,12 +998,18 @@ export function App() {
             detailLoading={detailLoading}
             detailError={detailError}
             isVisible={isDesktop || mobileView === "board"}
+            engineName={health?.engine.name?.trim() || "Stockfish 17.1"}
             defaultDepth={analysisStatus?.default_depth ?? 14}
+            minDepth={analysisStatus?.min_depth ?? 10}
+            maxDepth={analysisStatus?.max_depth ?? 24}
             deepDepth={analysisStatus?.deep_depth ?? 20}
             analysisActionLoading={stageAnalyzeBusy}
             analysisActionError={stageAnalyzeError}
             onRetryDetail={handleRetryDetail}
             onRequestAnalyze={handleRequestAnalyze}
+            onSaveDefaultDepth={async (depth) => {
+              await handleUpdateAnalysisSettings({ default_depth: depth });
+            }}
             onBackToList={() => setMobileView("list")}
             emptyReason={emptyStageReason}
             className={stageVisibilityClass}
