@@ -210,3 +210,40 @@ def test_real_stockfish_repetition_custom_fen_multipv_and_reproducibility() -> N
         analyzer2.close()
 
     assert ev1 == ev2
+
+
+def test_uci_analyzer_reaps_subprocess_if_configure_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """B3: Ensure SimpleEngine subprocess is cleanly quit/closed when configure() raises."""
+    import chess.engine
+
+    from app.engine.uci_analyzer import EngineAnalysisError
+
+    closed = {"quit": 0, "close": 0}
+
+    class BrokenConfigureEngine:
+        options = {"Threads": object(), "Hash": object()}
+        id = {"name": "BrokenEngine"}
+
+        def configure(self, _options: dict[str, object]) -> None:
+            raise chess.engine.EngineError("Unsupported option value")
+
+        def quit(self) -> None:
+            closed["quit"] += 1
+
+        def close(self) -> None:
+            closed["close"] += 1
+
+    monkeypatch.setattr(
+        "app.engine.uci_analyzer.resolve_stockfish_path", lambda _p: "/fake/uci-engine"
+    )
+    monkeypatch.setattr(
+        "app.engine.uci_analyzer.chess.engine.SimpleEngine.popen_uci",
+        lambda _path, timeout=10.0: BrokenConfigureEngine(),
+    )
+
+    analyzer = UCIEngineAnalyzer(binary_path="/fake/uci-engine", threads=2, hash_mb=128)
+    with pytest.raises(EngineAnalysisError, match="Failed to launch UCI engine"):
+        analyzer.evaluate_position(chess.Board(), depth=6, multipv=1, timeout_sec=5.0)
+
+    assert closed["quit"] == 1
+    assert analyzer._engine is None

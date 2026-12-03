@@ -31,6 +31,10 @@ from app.models import utc_now
 logger = logging.getLogger(__name__)
 
 
+class _JobAbortedError(RuntimeError):
+    """Internal signal raised when a running job/game is deleted mid-analysis."""
+
+
 class AnalysisWorker:
     """Sequential DB-backed Stockfish worker with lease recovery & heartbeat support."""
 
@@ -66,7 +70,11 @@ class AnalysisWorker:
 
     def _send_heartbeat(self, job_id: int) -> None:
         with self._session_factory() as db:
-            refresh_job_heartbeat(db, job_id, now_fn=self._now_fn)
+            alive = refresh_job_heartbeat(db, job_id, now_fn=self._now_fn)
+        if not alive:
+            raise _JobAbortedError(
+                f"Job {job_id} is no longer running (deleted or unlinked mid-analysis)."
+            )
 
     def process_once(self) -> bool:
         """Recover stale leases, claim at most one job, run Stockfish, and commit atomically.
@@ -110,6 +118,14 @@ class AnalysisWorker:
                 timeout_sec=timeout_sec,
                 heartbeat_callback=partial(self._send_heartbeat, snapshot.job_id),
             )
+        except _JobAbortedError as exc:
+            logger.info(
+                "Aborted analysis early for game_id=%s job_id=%s: %s",
+                snapshot.game_id,
+                snapshot.job_id,
+                exc,
+            )
+            return True
         except Exception as exc:
             logger.exception(
                 "Analysis failed for game_id=%s job_id=%s: %s",

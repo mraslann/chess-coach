@@ -628,3 +628,196 @@ async def test_sync_completion_and_partial_sync_auto_enqueue_imported_games(
             db, game_id=snap.game_id, job_id=snap.job_id, output=out
         )
         assert committed is True
+
+
+def test_failed_deep_upgrade_preserves_prior_analyzed_status_and_summary(
+    session_factory: sessionmaker[Session],
+    valid_settings: Settings,
+) -> None:
+    """B1: Both engine-failure and stale-lease exhaustion keep Game.analysis_status='analyzed'
+    when a valid prior GameAnalysisSummary already exists."""
+    low_retry_settings = valid_settings.model_copy(update={"analysis_max_attempts": 1})
+    with session_factory() as db:
+        user_id, _account, games = _seed_account_and_games(db, count=2)
+        g1_id, g2_id = games[0].id, games[1].id
+
+    # Analyze both games at Standard D14 first
+    with session_factory() as db:
+        enqueue_game_analysis(
+            db, user_id, g1_id, settings=low_retry_settings, depth_preset="standard"
+        )
+        enqueue_game_analysis(
+            db, user_id, g2_id, settings=low_retry_settings, depth_preset="standard"
+        )
+
+    ok_worker = AnalysisWorker(
+        session_factory=session_factory,
+        settings=low_retry_settings,
+        analyzer=FakeEngineAnalyzer(),
+    )
+    assert ok_worker.process_once() is True
+    assert ok_worker.process_once() is True
+
+    # 1. Enqueue Deep upgrade for g1 and force terminal engine failure
+    with session_factory() as db:
+        up1 = enqueue_game_analysis(
+            db, user_id, g1_id, settings=low_retry_settings, depth_preset="deep"
+        )
+        assert up1.action == "enqueued"
+        assert up1.job_id is not None
+        up1_job_id = up1.job_id
+
+    crashing_worker = AnalysisWorker(
+        session_factory=session_factory,
+        settings=low_retry_settings,
+        analyzer=FakeEngineAnalyzer(fail_on_call=1),
+    )
+    assert crashing_worker.process_once() is True
+
+    with session_factory() as db:
+        job1 = db.get(AnalysisJob, up1_job_id)
+        game1 = db.get(Game, g1_id)
+        summary1 = db.scalar(
+            select(GameAnalysisSummary).where(GameAnalysisSummary.game_id == g1_id)
+        )
+        assert job1 is not None and job1.status == "failed"
+        assert job1.finished_at is not None and job1.error_message
+        assert game1 is not None and game1.analysis_status == "analyzed"
+        assert summary1 is not None
+        assert summary1.analysis_depth == low_retry_settings.stockfish_standard_depth
+
+    # 2. Enqueue Deep upgrade for g2, claim it, and exhaust via stale-lease recovery
+    base_time = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+    with session_factory() as db:
+        up2 = enqueue_game_analysis(
+            db,
+            user_id,
+            g2_id,
+            settings=low_retry_settings,
+            depth_preset="deep",
+            now_fn=lambda: base_time,
+        )
+        assert up2.job_id is not None
+        up2_job_id = up2.job_id
+        snap2 = claim_next_analysis_job(db, now_fn=lambda: base_time)
+        assert snap2 is not None and snap2.job_id == up2_job_id
+
+    with session_factory() as db:
+        requeued, failed = recover_stale_analysis_jobs(
+            db,
+            lease_timeout_sec=180,
+            now_fn=lambda: base_time + timedelta(seconds=200),
+        )
+        assert (requeued, failed) == (0, 1)
+
+    with session_factory() as db:
+        job2 = db.get(AnalysisJob, up2_job_id)
+        game2 = db.get(Game, g2_id)
+        summary2 = db.scalar(
+            select(GameAnalysisSummary).where(GameAnalysisSummary.game_id == g2_id)
+        )
+        assert job2 is not None and job2.status == "failed"
+        assert game2 is not None and game2.analysis_status == "analyzed"
+        assert summary2 is not None
+        assert summary2.analysis_depth == low_retry_settings.stockfish_standard_depth
+
+
+def test_commit_and_failure_abort_cleanly_on_concurrent_deletion_commit_errors(
+    session_factory: sessionmaker[Session],
+    valid_settings: Settings,
+) -> None:
+    """B2: IntegrityError / StaleDataError during commit after concurrent unlink aborts cleanly."""
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm.exc import StaleDataError
+
+    from app.analysis.queue import record_job_failure
+
+    with session_factory() as db:
+        user_id, _account, games = _seed_account_and_games(db, count=2)
+        g1_id, g2_id = games[0].id, games[1].id
+        enqueue_game_analysis(db, user_id, g1_id, settings=valid_settings)
+        enqueue_game_analysis(db, user_id, g2_id, settings=valid_settings)
+        snap1 = claim_next_analysis_job(db)
+        snap2 = claim_next_analysis_job(db)
+        assert snap1 is not None and snap2 is not None
+
+    out1 = analyze_game_snapshot(snap1, analyzer=FakeEngineAnalyzer(), multipv=3, timeout_sec=5.0)
+
+    # Simulate concurrent unlink deleting g1 right as db.commit() fires IntegrityError
+    with session_factory() as db:
+        real_commit = db.commit
+
+        def failing_commit() -> None:
+            with session_factory() as other_db:
+                g = other_db.get(Game, g1_id)
+                if g is not None:
+                    other_db.delete(g)
+                    other_db.commit()
+            raise IntegrityError("DELETE cascade race", {}, Exception("fk violation"))
+
+        db.commit = failing_commit  # type: ignore[method-assign]
+        try:
+            committed = commit_game_analysis(
+                db, game_id=snap1.game_id, job_id=snap1.job_id, output=out1
+            )
+            assert committed is False
+        finally:
+            db.commit = real_commit  # type: ignore[method-assign]
+
+    # Simulate concurrent unlink deleting g2 when record_job_failure commits (StaleDataError)
+    with session_factory() as db:
+        real_commit = db.commit
+
+        def stale_commit() -> None:
+            with session_factory() as other_db:
+                g = other_db.get(Game, g2_id)
+                if g is not None:
+                    other_db.delete(g)
+                    other_db.commit()
+            raise StaleDataError("Row already deleted concurrently")
+
+        db.commit = stale_commit  # type: ignore[method-assign]
+        try:
+            outcome = record_job_failure(
+                db,
+                game_id=snap2.game_id,
+                job_id=snap2.job_id,
+                error_message="engine crash",
+            )
+            assert outcome == "deleted"
+        finally:
+            db.commit = real_commit  # type: ignore[method-assign]
+
+
+def test_worker_aborts_remaining_plies_early_when_heartbeat_detects_deletion(
+    session_factory: sessionmaker[Session],
+    valid_settings: Settings,
+) -> None:
+    """Worker aborts immediately when heartbeat returns False on a long unlinked game."""
+    long_moves = [
+        "e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7",
+        "Re1", "b5", "Bb3", "d6", "c3", "O-O", "h3", "Na5", "Bc2", "c5",
+        "d4", "Qc7", "Nbd2", "cxd4", "cxd4", "Nc6", "Nb3", "a5",
+    ]
+    with session_factory() as db:
+        user_id, account, games = _seed_account_and_games(db, count=1, moves_san=long_moves)
+        enqueue_game_analysis(db, user_id, games[0].id, settings=valid_settings)
+        account_id = account.id
+
+    def delete_after_few_plies(call_num: int, _board: chess.Board) -> None:
+        if call_num == 5:
+            with session_factory() as other_db:
+                acc = other_db.get(LinkedAccount, account_id)
+                if acc is not None:
+                    other_db.delete(acc)
+                    other_db.commit()
+
+    analyzer = FakeEngineAnalyzer(on_evaluate=delete_after_few_plies)
+    worker = AnalysisWorker(
+        session_factory=session_factory,
+        settings=valid_settings,
+        analyzer=analyzer,
+    )
+    assert worker.process_once() is True
+    # 28 plies + B_0 = 29 evals if uninterrupted; heartbeat fires at ply 15 and aborts early!
+    assert len(analyzer.calls) < 20

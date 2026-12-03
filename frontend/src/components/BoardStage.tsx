@@ -250,7 +250,7 @@ export function BoardStage({
     const maxPly = totalPlies;
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.altKey || event.ctrlKey || event.metaKey) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
         return;
       }
 
@@ -392,9 +392,7 @@ export function BoardStage({
     } else if (activePlyIndex === totalPlies) {
       positionReadout = "Final";
     } else if (activePly && activeMoveNumber !== null) {
-      positionReadout = `Move ${activeMoveNumber} · ${
-        activePly.side_to_move === "white" ? "White" : "Black"
-      }`;
+      positionReadout = `Move ${activeMoveNumber}`;
     }
   }
 
@@ -759,22 +757,36 @@ export function BoardStage({
               )}
 
               {isQueuedOrRunning && (
-                <span
-                  aria-live="polite"
-                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#C89B54] tabular whitespace-nowrap"
-                >
+                <div className="flex items-center gap-2">
                   <span
-                    className="w-1.5 h-1.5 rounded-full bg-[#C89B54] motion-safe:animate-pulse shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {formatActiveAnalysisLabel(
-                      analysisStatus,
-                      targetDepth,
-                      deepDepth
-                    )}
+                    aria-live="polite"
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#C89B54] tabular whitespace-nowrap"
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-[#C89B54] motion-safe:animate-pulse shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {formatActiveAnalysisLabel(
+                        analysisStatus,
+                        targetDepth,
+                        deepDepth
+                      )}
+                    </span>
                   </span>
-                </span>
+                  {analysisStatus === "queued" && (
+                    <button
+                      type="button"
+                      disabled={analysisActionLoading}
+                      onClick={() => {
+                        void onRequestAnalyze(game.id);
+                      }}
+                      className="text-[11px] font-semibold text-[#9A948A] hover:text-[#EFECE6] transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                    >
+                      Analyze now
+                    </button>
+                  )}
+                </div>
               )}
 
               {isAnalyzed && (

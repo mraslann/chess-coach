@@ -10,7 +10,9 @@ from typing import Any
 
 import chess
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.analysis.scoring import (
     GamePhase,
@@ -282,6 +284,7 @@ def commit_game_analysis(
         select(Game)
         .options(selectinload(Game.plies), selectinload(Game.analysis_summary))
         .where(Game.id == game_id)
+        .with_for_update()
     )
     job = db.get(AnalysisJob, job_id)
     if game is None or job is None:
@@ -361,5 +364,16 @@ def commit_game_analysis(
     job.locked_at = None
     job.error_message = None
 
-    db.commit()
+    try:
+        db.commit()
+    except (IntegrityError, StaleDataError):
+        db.rollback()
+        if db.get(Game, game_id) is None or db.get(AnalysisJob, job_id) is None:
+            logger.info(
+                "Aborting analysis commit for game %s / job %s: deleted concurrently.",
+                game_id,
+                job_id,
+            )
+            return False
+        raise
     return True

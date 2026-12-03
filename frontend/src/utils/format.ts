@@ -46,12 +46,6 @@ const TIME_CLASS_LABELS: Record<string, string> = {
   daily: "Daily",
 };
 
-export interface MovePair {
-  moveNumber: number;
-  white: string | null;
-  black: string | null;
-}
-
 export function formatNumber(value: number): string {
   return integerFormatter.format(value);
 }
@@ -339,14 +333,6 @@ export function buildMovePairRows(
   return rows;
 }
 
-export function buildMovePairs(plies: GamePly[]): MovePair[] {
-  return buildMovePairRows(plies).map((row) => ({
-    moveNumber: row.moveNumber,
-    white: row.white?.san ?? null,
-    black: row.black?.san ?? null,
-  }));
-}
-
 export function extractClocksAtPly(
   detail: GameDetail,
   plyIndex: number
@@ -380,13 +366,6 @@ export function extractClocksAtPly(
   return { whiteClock, blackClock };
 }
 
-export function extractFinalClocks(detail: GameDetail): {
-  whiteClock: number | null;
-  blackClock: number | null;
-} {
-  return extractClocksAtPly(detail, detail.plies?.length ?? 0);
-}
-
 export function extractPositionAtPly(
   detail: GameDetail,
   plyIndex: number
@@ -413,13 +392,6 @@ export function extractPositionAtPly(
   };
 }
 
-export function extractFinalPosition(detail: GameDetail): {
-  fen: string;
-  lastMove?: [string, string];
-} {
-  return extractPositionAtPly(detail, detail.plies?.length ?? 0);
-}
-
 export function formatEvalReadout(
   evalCp: number | null | undefined,
   evalMate: number | null | undefined
@@ -438,11 +410,17 @@ export function formatEvalReadout(
     if (evalCp === 0) {
       return "0.0";
     }
-    const formatted = (Math.abs(evalCp) / 100).toFixed(1);
+    const sign = evalCp > 0 ? "+" : "-";
+    const absCp = Math.abs(evalCp);
+    if (absCp >= 1000) {
+      const wholePawns = Math.min(99, Math.round(absCp / 100));
+      return `${sign}${wholePawns}`;
+    }
+    const formatted = (absCp / 100).toFixed(1);
     if (formatted === "0.0") {
       return "0.0";
     }
-    return `${evalCp > 0 ? "+" : "-"}${formatted}`;
+    return `${sign}${formatted}`;
   }
 
   return null;

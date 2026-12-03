@@ -9,10 +9,11 @@ from typing import Literal
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.analysis.pipeline import GameAnalysisSnapshot, PlySnapshot
 from app.config import Settings
-from app.models import AnalysisJob, AnalysisSettings, Game, utc_now
+from app.models import AnalysisJob, AnalysisSettings, Game, GameAnalysisSummary, utc_now
 from app.schemas import (
     AnalysisStatusResponse,
     BatchEnqueueResponse,
@@ -209,6 +210,7 @@ def _resolve_active_job_response(
 
 
 def _apply_failure_transition(
+    db: Session,
     job: AnalysisJob,
     game: Game | None,
     *,
@@ -229,7 +231,14 @@ def _apply_failure_transition(
     job.finished_at = now_fn()
     job.error_message = failed_error
     if game is not None:
-        game.analysis_status = "failed"
+        # Preserve valid prior analysis if a Deep upgrade / forced re-analysis fails
+        has_prior_summary = (
+            db.scalar(
+                select(GameAnalysisSummary.id).where(GameAnalysisSummary.game_id == game.id)
+            )
+            is not None
+        )
+        game.analysis_status = "analyzed" if has_prior_summary else "failed"
     return "failed"
 
 
@@ -372,18 +381,25 @@ def enqueue_batch_analysis(
         if game.id in active_game_ids:
             already_queued_count += 1
             continue
-        db.add(
-            _build_queued_job(
-                user_id=user_id,
-                game_id=game.id,
-                priority=NORMAL_PRIORITY,
-                depth_preset=resolved_preset,
-                target_depth=target_depth,
-                max_attempts=settings.analysis_max_attempts,
-                created_at=now,
-            )
-        )
-        game.analysis_status = "queued"
+        try:
+            with db.begin_nested():
+                db.add(
+                    _build_queued_job(
+                        user_id=user_id,
+                        game_id=game.id,
+                        priority=NORMAL_PRIORITY,
+                        depth_preset=resolved_preset,
+                        target_depth=target_depth,
+                        max_attempts=settings.analysis_max_attempts,
+                        created_at=now,
+                    )
+                )
+                game.analysis_status = "queued"
+                db.flush()
+        except IntegrityError:
+            already_queued_count += 1
+            active_game_ids.add(game.id)
+            continue
         active_game_ids.add(game.id)
         enqueued_count += 1
 
@@ -446,18 +462,24 @@ def auto_enqueue_imported_games(
     for game in candidates:
         if game.id in active_game_ids:
             continue
-        db.add(
-            _build_queued_job(
-                user_id=user_id,
-                game_id=game.id,
-                priority=NORMAL_PRIORITY,
-                depth_preset=resolved_preset,
-                target_depth=target_depth,
-                max_attempts=settings.analysis_max_attempts,
-                created_at=now,
-            )
-        )
-        game.analysis_status = "queued"
+        try:
+            with db.begin_nested():
+                db.add(
+                    _build_queued_job(
+                        user_id=user_id,
+                        game_id=game.id,
+                        priority=NORMAL_PRIORITY,
+                        depth_preset=resolved_preset,
+                        target_depth=target_depth,
+                        max_attempts=settings.analysis_max_attempts,
+                        created_at=now,
+                    )
+                )
+                game.analysis_status = "queued"
+                db.flush()
+        except IntegrityError:
+            active_game_ids.add(game.id)
+            continue
         active_game_ids.add(game.id)
         enqueued += 1
 
@@ -496,6 +518,7 @@ def recover_stale_analysis_jobs(
     for job in stale_jobs:
         game = db.get(Game, job.game_id)
         outcome = _apply_failure_transition(
+            db,
             job,
             game,
             requeued_error=(
@@ -623,18 +646,25 @@ def record_job_failure(
 ) -> Literal["requeued", "failed", "deleted"]:
     """Record a bounded retry or terminal failure for an errored running job."""
     job = db.get(AnalysisJob, job_id)
-    game = db.get(Game, game_id)
-    if job is None:
+    game = db.scalar(select(Game).where(Game.id == game_id).with_for_update())
+    if job is None or game is None:
         db.rollback()
         return "deleted"
 
     concise = (error_message or "Unexpected analysis error.").strip()[:_MAX_ERROR_MESSAGE_LEN]
     outcome = _apply_failure_transition(
+        db,
         job,
         game,
         requeued_error=concise,
         failed_error=concise,
         now_fn=now_fn,
     )
-    db.commit()
+    try:
+        db.commit()
+    except (IntegrityError, StaleDataError):
+        db.rollback()
+        if db.get(Game, game_id) is None or db.get(AnalysisJob, job_id) is None:
+            return "deleted"
+        raise
     return outcome

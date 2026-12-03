@@ -187,6 +187,8 @@ class UCIEngineAnalyzer:
             engine = chess.engine.SimpleEngine.popen_uci(
                 resolved, timeout=self._startup_timeout_sec
             )
+            # Track subprocess immediately so any configure() failure cleanly terminates/reaps it.
+            self._engine = engine
             options: dict[str, Any] = {}
             if "Threads" in engine.options:
                 options["Threads"] = self._threads
@@ -195,7 +197,6 @@ class UCIEngineAnalyzer:
             if options:
                 engine.configure(options)
 
-            self._engine = engine
             self._engine_name = (engine.id.get("name") or "Stockfish").strip()[:120]
             return engine
         except Exception as exc:
