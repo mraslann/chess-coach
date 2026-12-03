@@ -88,10 +88,12 @@ class SyncManager:
         session_factory: sessionmaker[Session],
         adapter_factory: Callable[[], PlatformAdapter],
         now_fn: Callable[[], datetime] = utc_now,
+        on_games_imported: Callable[[Session, int, list[int]], int] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._adapter_factory = adapter_factory
         self._now_fn = now_fn
+        self._on_games_imported = on_games_imported
         self._state_lock = threading.Lock()
         self._active_tasks: dict[int, asyncio.Task[None]] = {}
 
@@ -329,10 +331,10 @@ class SyncManager:
         archive_url: str,
         raw_games: list[dict[str, Any]],
         checked_at: datetime,
-    ) -> int:
+    ) -> tuple[int, list[int]]:
         """Parse, deduplicate, and persist games for a single archive.
 
-        Returns the count of unique standard games present in the archive.
+        Returns `(unique_standard_games_in_archive, newly_imported_game_ids)`.
         """
         non_empty_ids = [
             ext_id
@@ -353,6 +355,7 @@ class SyncManager:
 
         seen_in_batch: set[str] = set()
         standard_games_in_archive = 0
+        new_game_rows: list[Game] = []
 
         for raw_game in raw_games:
             if not isinstance(raw_game, dict):
@@ -426,9 +429,13 @@ class SyncManager:
                 for ply in parsed.plies
             ]
             db.add(game_row)
+            new_game_rows.append(game_row)
             sync_run.games_imported += 1
 
-        return standard_games_in_archive
+        if new_game_rows:
+            db.flush()
+
+        return standard_games_in_archive, [row.id for row in new_game_rows]
 
     def _parse_and_persist_archive(
         self,
@@ -439,14 +446,17 @@ class SyncManager:
         etag: str | None,
         last_modified: str | None,
         checked_at: datetime,
-    ) -> ArchiveStateSnapshot:
+    ) -> tuple[ArchiveStateSnapshot, list[int]]:
         with self._session_factory() as db:
             sync_run = db.get(SyncRun, sync_run_id)
             if sync_run is None or db.get(LinkedAccount, account.id) is None:
-                return ArchiveStateSnapshot(
-                    etag=etag,
-                    last_modified=last_modified,
-                    last_synced_at=checked_at,
+                return (
+                    ArchiveStateSnapshot(
+                        etag=etag,
+                        last_modified=last_modified,
+                        last_synced_at=checked_at,
+                    ),
+                    [],
                 )
 
             state = db.scalar(
@@ -471,7 +481,7 @@ class SyncManager:
             if last_modified is not None:
                 state.last_modified = last_modified
 
-            standard_games_in_archive = self._ingest_archive_games(
+            standard_games_in_archive, newly_imported_ids = self._ingest_archive_games(
                 db,
                 account=account,
                 sync_run=sync_run,
@@ -485,13 +495,38 @@ class SyncManager:
             sync_run.archives_processed += 1
             # Checkpoint commit per archive so mid-sync failures keep completed archives
             db.commit()
-            return ArchiveStateSnapshot(
-                etag=state.etag,
-                last_modified=state.last_modified,
-                last_synced_at=state.last_synced_at,
+            return (
+                ArchiveStateSnapshot(
+                    etag=state.etag,
+                    last_modified=state.last_modified,
+                    last_synced_at=state.last_synced_at,
+                ),
+                newly_imported_ids,
             )
 
-    def _finalize_sync_run_success(self, sync_run_id: int) -> SyncRun | None:
+    def _run_auto_enqueue_hook(
+        self, db: Session, user_id: int, imported_game_ids: list[int]
+    ) -> None:
+        if self._on_games_imported is None or not imported_game_ids:
+            return
+        try:
+            enqueued = self._on_games_imported(db, user_id, imported_game_ids)
+            logger.info(
+                "Auto-enqueued %s of %s newly imported game(s) for user %s.",
+                enqueued,
+                len(imported_game_ids),
+                user_id,
+            )
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Auto-enqueue hook failed for user %s after sync; games remain pending.",
+                user_id,
+            )
+
+    def _finalize_sync_run_success(
+        self, sync_run_id: int, imported_game_ids: list[int]
+    ) -> SyncRun | None:
         with self._session_factory() as db:
             sync_run = db.get(SyncRun, sync_run_id)
             if sync_run is None:
@@ -505,10 +540,14 @@ class SyncManager:
                 account.last_synced_at = finished_at
                 account.updated_at = finished_at
             db.commit()
+            user_id = sync_run.user_id
+            self._run_auto_enqueue_hook(db, user_id, imported_game_ids)
             db.refresh(sync_run)
             return sync_run
 
-    def _finalize_sync_run_error(self, sync_run_id: int, error_message: str) -> SyncRun | None:
+    def _finalize_sync_run_error(
+        self, sync_run_id: int, error_message: str, imported_game_ids: list[int]
+    ) -> SyncRun | None:
         with self._session_factory() as db:
             sync_run = db.get(SyncRun, sync_run_id)
             if sync_run is None:
@@ -524,6 +563,9 @@ class SyncManager:
                 account.last_synced_at = finished_at
                 account.updated_at = finished_at
             db.commit()
+            user_id = sync_run.user_id
+            if is_partial:
+                self._run_auto_enqueue_hook(db, user_id, imported_game_ids)
             db.refresh(sync_run)
             return sync_run
 
@@ -536,6 +578,7 @@ class SyncManager:
         account_snapshot, mode, states_by_url = begin_result
         adapter = self._adapter_factory()
         now_at_start = self._now_fn()
+        imported_game_ids: list[int] = []
 
         try:
             async with adapter:
@@ -581,7 +624,7 @@ class SyncManager:
                         )
                         continue
 
-                    states_by_url[archive.archive_url] = await asyncio.to_thread(
+                    state_snapshot, archive_new_ids = await asyncio.to_thread(
                         self._parse_and_persist_archive,
                         sync_run_id,
                         account_snapshot,
@@ -591,14 +634,20 @@ class SyncManager:
                         fetch_result.last_modified,
                         checked_at,
                     )
+                    states_by_url[archive.archive_url] = state_snapshot
+                    imported_game_ids.extend(archive_new_ids)
 
                 if pending_unchanged > 0:
                     await asyncio.to_thread(
                         self._increment_archives_unchanged, sync_run_id, pending_unchanged
                     )
 
-            return await asyncio.to_thread(self._finalize_sync_run_success, sync_run_id)
+            return await asyncio.to_thread(
+                self._finalize_sync_run_success, sync_run_id, imported_game_ids
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            return await asyncio.to_thread(self._finalize_sync_run_error, sync_run_id, str(exc))
+            return await asyncio.to_thread(
+                self._finalize_sync_run_error, sync_run_id, str(exc), imported_game_ids
+            )

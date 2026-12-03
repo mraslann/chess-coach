@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, RefreshCw, X } from "lucide-react";
 import {
   connectChessCom,
+  enqueueBatchAnalysis,
+  enqueueGameAnalysis,
   getAccounts,
+  getAnalysisStatus,
   getErrorMessage,
   getGameDetail,
   getGames,
@@ -11,9 +14,13 @@ import {
   isAbortError,
   triggerSync,
   unlinkAccount,
+  updateAnalysisSettings,
 } from "./api/client";
 import {
   EMPTY_GAME_FILTERS,
+  type AnalysisStatus,
+  type BatchAnalysisScope,
+  type DepthPreset,
   type GameDetail,
   type GameFiltersState,
   type GameListItem,
@@ -36,6 +43,43 @@ import {
 
 const PAGE_SIZE = 25;
 const SYNC_POLL_INTERVAL_MS = 1200;
+const ANALYSIS_POLL_INTERVAL_MS = 1800;
+
+function getRailVisibilityClass(
+  mobileView: "list" | "board",
+  railOpen: boolean
+): string {
+  if (mobileView === "list") {
+    return railOpen ? "flex" : "flex min-[900px]:hidden";
+  }
+  return railOpen ? "hidden min-[900px]:flex" : "hidden";
+}
+
+function getEmptyStageReason(
+  activeFilterCount: number,
+  totalGames: number
+): "empty-archive" | "no-matches" | "unselected" {
+  if (activeFilterCount > 0) {
+    return "no-matches";
+  }
+  if (totalGames === 0) {
+    return "empty-archive";
+  }
+  return "unselected";
+}
+
+function getSyncBannerMessage(
+  syncError: string | null,
+  syncRunIssue: SyncRun | null
+): string {
+  if (syncError) {
+    return syncError;
+  }
+  if (syncRunIssue?.status === "partial") {
+    return `Sync completed partially. ${syncRunIssue.error_message || "Already-completed archives were saved; retry to resume remaining months."}`;
+  }
+  return `Sync failed. ${syncRunIssue?.error_message || "Please try syncing again."}`;
+}
 
 export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -46,6 +90,18 @@ export function App() {
   const [latestSync, setLatestSync] = useState<SyncRun | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [dismissedSyncRunId, setDismissedSyncRunId] = useState<number | null>(
+    null
+  );
+
+  const [analysisStatus, setAnalysisStatus] = useState<AnalysisStatus | null>(
+    null
+  );
+  const [analysisPopoverBusy, setAnalysisPopoverBusy] = useState(false);
+  const [analysisPopoverError, setAnalysisPopoverError] = useState<
+    string | null
+  >(null);
+  const [stageAnalyzeBusy, setStageAnalyzeBusy] = useState(false);
+  const [stageAnalyzeError, setStageAnalyzeError] = useState<string | null>(
     null
   );
 
@@ -82,6 +138,98 @@ export function App() {
     imported: number;
     processed: number;
   } | null>(null);
+  const prevAnalysisRef = useRef<{
+    analyzed: number;
+    failed: number;
+    activeGameId: number | null;
+  } | null>(null);
+  const selectedGameIdRef = useRef<number | null>(null);
+  const selectedDetailIdRef = useRef<number | null>(null);
+  const selectedGameStatusRef = useRef<string | null>(null);
+
+  const invalidateStaleDetailCache = useCallback(
+    (extraGameIds?: (number | null | undefined)[]) => {
+      for (const [id, cached] of detailCacheRef.current.entries()) {
+        if (cached.analysis_status !== "analyzed") {
+          detailCacheRef.current.delete(id);
+        }
+      }
+      if (extraGameIds) {
+        for (const id of extraGameIds) {
+          if (typeof id === "number") {
+            detailCacheRef.current.delete(id);
+          }
+        }
+      }
+    },
+    []
+  );
+
+  const applyAnalysisStatus = useCallback(
+    (next: AnalysisStatus) => {
+      const prev = prevAnalysisRef.current;
+      prevAnalysisRef.current = {
+        analyzed: next.analyzed_games,
+        failed: next.failed_games,
+        activeGameId: next.active_game_id,
+      };
+      setAnalysisStatus(next);
+
+      const countChanged =
+        prev !== null &&
+        (next.analyzed_games !== prev.analyzed ||
+          next.failed_games !== prev.failed);
+      const activeChanged =
+        prev !== null && prev.activeGameId !== next.active_game_id;
+
+      const selectedId = selectedGameIdRef.current;
+      const selectedStatus = selectedGameStatusRef.current;
+      const selectedIsActive =
+        selectedStatus === "queued" || selectedStatus === "running";
+      const selectedTransitioned =
+        selectedId !== null &&
+        selectedIsActive &&
+        (countChanged ||
+          (prev?.activeGameId === selectedId &&
+            next.active_game_id !== selectedId) ||
+          (next.active_game_id === selectedId && selectedStatus === "queued") ||
+          (next.queued_games === 0 && next.running_games === 0));
+
+      if (countChanged || activeChanged || selectedTransitioned) {
+        invalidateStaleDetailCache([
+          prev?.activeGameId,
+          next.active_game_id,
+          selectedId,
+        ]);
+
+        if (countChanged || selectedTransitioned) {
+          setGamesRefreshNonce((n) => n + 1);
+        }
+
+        if (
+          selectedTransitioned ||
+          (selectedId !== null &&
+            (prev?.activeGameId === selectedId ||
+              next.active_game_id === selectedId))
+        ) {
+          setDetailRetryNonce((n) => n + 1);
+        }
+      }
+    },
+    [invalidateStaleDetailCache]
+  );
+
+  const refreshAnalysisStatus = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const next = await getAnalysisStatus(signal);
+        applyAnalysisStatus(next);
+      } catch (err) {
+        if (isAbortError(err)) return;
+      }
+    },
+    [applyAnalysisStatus]
+  );
 
   const fetchHealth = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -174,6 +322,7 @@ export function App() {
           if (!isSyncStatusActive(run.status)) {
             detailCacheRef.current.clear();
             await refreshAccounts();
+            await refreshAnalysisStatus();
             setGamesRefreshNonce((n) => n + 1);
             return;
           }
@@ -199,7 +348,19 @@ export function App() {
         window.clearTimeout(timeoutId);
       }
     };
-  }, [accountId, isSyncing, refreshAccounts]);
+  }, [accountId, isSyncing, refreshAccounts, refreshAnalysisStatus]);
+
+  // Fetch initial analysis status whenever an account is linked
+  useEffect(() => {
+    if (accountId === null) {
+      setAnalysisStatus(null);
+      prevAnalysisRef.current = null;
+      return;
+    }
+    const controller = new AbortController();
+    void refreshAnalysisStatus(controller.signal);
+    return () => controller.abort();
+  }, [accountId, refreshAnalysisStatus]);
 
   const dateRangeInvalid = isDateRangeInvalid(filters.dateFrom, filters.dateTo);
 
@@ -265,6 +426,68 @@ export function App() {
     [games, selectedGameId]
   );
 
+  const selectedGameStatus =
+    (selectedDetail && selectedDetail.id === selectedGameId
+      ? selectedDetail.analysis_status
+      : selectedGame?.analysis_status) ?? null;
+
+  selectedGameIdRef.current = selectedGameId;
+  selectedDetailIdRef.current = selectedDetail?.id ?? null;
+  selectedGameStatusRef.current = selectedGameStatus;
+
+  // Clear stage-level analyze error when switching games
+  useEffect(() => {
+    setStageAnalyzeError(null);
+  }, [selectedGameId]);
+
+  // Live analysis status polling (every 1.8s while work is active)
+  const hasActiveBackgroundWork = Boolean(
+    analysisStatus &&
+      (analysisStatus.running_games > 0 ||
+        (!analysisStatus.background_paused && analysisStatus.queued_games > 0))
+  );
+  const selectedGameActive =
+    selectedGameStatus === "queued" || selectedGameStatus === "running";
+  const shouldPollAnalysis = Boolean(
+    accountId !== null && (hasActiveBackgroundWork || selectedGameActive)
+  );
+
+  useEffect(() => {
+    if (!shouldPollAnalysis) {
+      return;
+    }
+
+    let cancelled = false;
+    let timeoutId: number | undefined;
+
+    async function poll() {
+      try {
+        const next = await getAnalysisStatus();
+        if (cancelled) return;
+        applyAnalysisStatus(next);
+      } catch {
+        // Keep polling gracefully on transient hiccups.
+      }
+
+      if (!cancelled) {
+        timeoutId = window.setTimeout(() => {
+          void poll();
+        }, ANALYSIS_POLL_INTERVAL_MS);
+      }
+    }
+
+    timeoutId = window.setTimeout(() => {
+      void poll();
+    }, ANALYSIS_POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+      }
+    };
+  }, [shouldPollAnalysis, applyAnalysisStatus]);
+
   // Fetch canonical game detail for selectedGameId with in-memory cache + AbortController
   useEffect(() => {
     if (selectedGameId === null) {
@@ -283,7 +506,10 @@ export function App() {
     }
 
     const controller = new AbortController();
-    setDetailLoading(true);
+    const isSilentRefresh = selectedDetailIdRef.current === selectedGameId;
+    if (!isSilentRefresh) {
+      setDetailLoading(true);
+    }
     setDetailError(null);
 
     getGameDetail(selectedGameId, controller.signal)
@@ -329,6 +555,13 @@ export function App() {
         }
       }
 
+      if (
+        document.querySelector('[role="dialog"]') ||
+        document.querySelector("[data-radix-popper-content-wrapper]")
+      ) {
+        return;
+      }
+
       if (event.key === "l" || event.key === "L") {
         event.preventDefault();
         setRailOpen((prev) => !prev);
@@ -372,15 +605,19 @@ export function App() {
       setLatestSync(created.latest_sync_run);
       setSyncError(null);
       setDismissedSyncRunId(null);
+      setAnalysisPopoverError(null);
+      setStageAnalyzeError(null);
       setFilters(EMPTY_GAME_FILTERS);
       setPage(1);
       setRailOpen(true);
       setMobileView("list");
       lastSyncProgressRef.current = null;
+      prevAnalysisRef.current = null;
       await refreshAccounts();
+      await refreshAnalysisStatus();
       setGamesRefreshNonce((n) => n + 1);
     },
-    [refreshAccounts]
+    [refreshAccounts, refreshAnalysisStatus]
   );
 
   const handleTriggerSync = useCallback(
@@ -415,7 +652,11 @@ export function App() {
     setLatestSync(null);
     setSyncError(null);
     setDismissedSyncRunId(null);
+    setAnalysisStatus(null);
+    setAnalysisPopoverError(null);
+    setStageAnalyzeError(null);
     lastSyncProgressRef.current = null;
+    prevAnalysisRef.current = null;
     setFilters(EMPTY_GAME_FILTERS);
     setPage(1);
     setSelectedGameId(null);
@@ -431,6 +672,93 @@ export function App() {
     });
     setGamesError(null);
   }, [account]);
+
+  const handleRequestAnalyze = useCallback(
+    async (
+      gameId: number,
+      options?: { target_depth?: number; depth_preset?: DepthPreset; force?: boolean }
+    ) => {
+      setStageAnalyzeBusy(true);
+      setStageAnalyzeError(null);
+      try {
+        const res = await enqueueGameAnalysis(gameId, options);
+        detailCacheRef.current.delete(gameId);
+
+        setSelectedDetail((prev) =>
+          prev && prev.id === gameId
+            ? {
+                ...prev,
+                analysis_status: res.analysis_status,
+                analysis_target_depth: res.target_depth,
+                analysis_error: null,
+              }
+            : prev
+        );
+
+        await refreshAnalysisStatus();
+        setGamesRefreshNonce((n) => n + 1);
+        if (res.action === "already_analyzed") {
+          setDetailRetryNonce((n) => n + 1);
+        }
+      } catch (err) {
+        setStageAnalyzeError(
+          getErrorMessage(err, "Unable to queue game analysis.")
+        );
+      } finally {
+        setStageAnalyzeBusy(false);
+      }
+    },
+    [refreshAnalysisStatus]
+  );
+
+  const handleUpdateAnalysisSettings = useCallback(
+    async (payload: {
+      background_paused?: boolean;
+      default_depth?: number;
+      default_depth_preset?: DepthPreset;
+    }) => {
+      setAnalysisPopoverBusy(true);
+      setAnalysisPopoverError(null);
+      try {
+        const next = await updateAnalysisSettings(payload);
+        applyAnalysisStatus(next);
+      } catch (err) {
+        setAnalysisPopoverError(
+          getErrorMessage(err, "Unable to update analysis settings.")
+        );
+      } finally {
+        setAnalysisPopoverBusy(false);
+      }
+    },
+    [applyAnalysisStatus]
+  );
+
+  const handleEnqueueBatchAnalysis = useCallback(
+    async (scope: BatchAnalysisScope) => {
+      setAnalysisPopoverBusy(true);
+      setAnalysisPopoverError(null);
+      try {
+        const res = await enqueueBatchAnalysis({ scope });
+        invalidateStaleDetailCache([selectedGameIdRef.current]);
+        applyAnalysisStatus(res.status);
+        setGamesRefreshNonce((n) => n + 1);
+        const currentStatus = selectedGameStatusRef.current;
+        if (
+          selectedGameIdRef.current !== null &&
+          (currentStatus === "pending" || currentStatus === "failed")
+        ) {
+          setDetailRetryNonce((n) => n + 1);
+        }
+      } catch (err) {
+        setAnalysisPopoverError(
+          getErrorMessage(err, "Unable to queue batch analysis.")
+        );
+      } finally {
+        setAnalysisPopoverBusy(false);
+      }
+    },
+    [applyAnalysisStatus, invalidateStaleDetailCache]
+  );
 
   const handleFiltersChange = useCallback((next: GameFiltersState) => {
     setFilters(next);
@@ -498,25 +826,19 @@ export function App() {
       : null;
 
   const showSyncBanner = Boolean(syncError || syncRunIssue);
+  const syncBannerMessage = showSyncBanner
+    ? getSyncBannerMessage(syncError, syncRunIssue)
+    : "";
 
-  const railVisibilityClass =
-    mobileView === "list"
-      ? railOpen
-        ? "flex"
-        : "flex min-[900px]:hidden"
-      : railOpen
-        ? "hidden min-[900px]:flex"
-        : "hidden";
+  const railVisibilityClass = getRailVisibilityClass(mobileView, railOpen);
 
   const stageVisibilityClass =
     mobileView === "board" ? "flex" : "hidden min-[900px]:flex";
 
-  const emptyStageReason =
-    activeFilterCount > 0
-      ? "no-matches"
-      : (gamesData?.total ?? 0) === 0
-        ? "empty-archive"
-        : "unselected";
+  const emptyStageReason = getEmptyStageReason(
+    activeFilterCount,
+    gamesData?.total ?? 0
+  );
 
   return (
     <div className="h-screen overflow-hidden flex flex-col bg-[#121110] text-[#EFECE6] text-sm">
@@ -567,10 +889,18 @@ export function App() {
         healthError={healthError}
         userAgentConfigured={userAgentConfigured}
         railOpen={isDesktop ? railOpen : mobileView === "list"}
+        analysisStatus={analysisStatus}
+        analysisBusy={analysisPopoverBusy}
+        analysisError={analysisPopoverError}
         onBrandClick={handleBrandClick}
         onToggleRail={handleToggleRail}
         onTriggerSync={handleTriggerSync}
         onRequestUnlink={() => setUnlinkOpen(true)}
+        onUpdateAnalysisSettings={handleUpdateAnalysisSettings}
+        onEnqueueBatchAnalysis={handleEnqueueBatchAnalysis}
+        onOpenAccountMenu={() => {
+          void refreshAnalysisStatus();
+        }}
       />
 
       {/* Non-fatal transient inline sync warning/error banner (never hidden inside closed popover) */}
@@ -589,11 +919,7 @@ export function App() {
               aria-hidden="true"
             />
             <span className="min-w-0 leading-snug truncate">
-              {syncError
-                ? syncError
-                : syncRunIssue?.status === "partial"
-                  ? `Sync completed partially. ${syncRunIssue.error_message || "Already-completed archives were saved; retry to resume remaining months."}`
-                  : `Sync failed. ${syncRunIssue?.error_message || "Please try syncing again."}`}
+              {syncBannerMessage}
             </span>
           </div>
 
@@ -671,7 +997,13 @@ export function App() {
             detail={selectedDetail}
             detailLoading={detailLoading}
             detailError={detailError}
+            isVisible={isDesktop || mobileView === "board"}
+            defaultDepth={analysisStatus?.default_depth ?? 14}
+            deepDepth={analysisStatus?.deep_depth ?? 20}
+            analysisActionLoading={stageAnalyzeBusy}
+            analysisActionError={stageAnalyzeError}
             onRetryDetail={handleRetryDetail}
+            onRequestAnalyze={handleRequestAnalyze}
             onBackToList={() => setMobileView("list")}
             emptyReason={emptyStageReason}
             className={stageVisibilityClass}

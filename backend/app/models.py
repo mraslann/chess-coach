@@ -1,4 +1,4 @@
-"""Canonical user_id-scoped ORM models for Chess Coach Spec 001."""
+"""Canonical user_id-scoped ORM models for Chess Coach (Specs 001 & 002)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -70,6 +71,12 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     games: Mapped[list[Game]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    analysis_settings: Mapped[AnalysisSettings | None] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+    analysis_jobs: Mapped[list[AnalysisJob]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class LinkedAccount(Base):
@@ -197,6 +204,7 @@ class Game(Base):
         Index("ix_games_user_time_class", "user_id", "time_class"),
         Index("ix_games_user_player_color", "user_id", "player_color"),
         Index("ix_games_user_player_result", "user_id", "player_result"),
+        Index("ix_games_user_analysis_status", "user_id", "analysis_status"),
         CheckConstraint("ply_count >= 0", name="ck_games_ply_count"),
         CheckConstraint(
             "white_rating IS NULL OR white_rating >= 0", name="ck_games_white_rating"
@@ -243,6 +251,15 @@ class Game(Base):
         cascade="all, delete-orphan",
         order_by="GamePly.ply_number",
     )
+    analysis_summary: Mapped[GameAnalysisSummary | None] = relationship(
+        back_populates="game",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    analysis_jobs: Mapped[list[AnalysisJob]] = relationship(
+        back_populates="game",
+        cascade="all, delete-orphan",
+    )
 
 
 class GamePly(Base):
@@ -258,6 +275,25 @@ class GamePly(Base):
             "time_spent_sec IS NULL OR time_spent_sec >= 0.0",
             name="ck_game_plies_time_spent_sec",
         ),
+        CheckConstraint(
+            "eval_win_prob_white IS NULL OR (eval_win_prob_white >= 0.0 "
+            "AND eval_win_prob_white <= 100.0)",
+            name="ck_game_plies_eval_win_prob_white",
+        ),
+        CheckConstraint(
+            "win_prob_loss IS NULL OR (win_prob_loss >= 0.0 AND win_prob_loss <= 100.0)",
+            name="ck_game_plies_win_prob_loss",
+        ),
+        CheckConstraint("cpl IS NULL OR cpl >= 0", name="ck_game_plies_cpl"),
+        CheckConstraint(
+            "phase IS NULL OR phase IN ('opening', 'middlegame', 'endgame')",
+            name="ck_game_plies_phase",
+        ),
+        CheckConstraint(
+            "classification IS NULL OR classification IN "
+            "('best', 'good', 'inaccuracy', 'mistake', 'blunder', 'missed_opportunity')",
+            name="ck_game_plies_classification",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -272,4 +308,201 @@ class GamePly(Base):
     clock_remaining_sec: Mapped[float | None] = mapped_column(Float, nullable=True)
     time_spent_sec: Mapped[float | None] = mapped_column(Float, nullable=True)
 
+    # Spec 002 deterministic analysis columns (all nullable until game is analyzed)
+    eval_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    eval_mate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    eval_win_prob_white: Mapped[float | None] = mapped_column(Float, nullable=True)
+    win_prob_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cpl: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    best_move_uci: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    best_move_san: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    top_pvs: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    phase: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    classification: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    is_critical: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    is_time_trouble: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
     game: Mapped[Game] = relationship(back_populates="plies")
+
+
+class AnalysisSettings(Base):
+    __tablename__ = "analysis_settings"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_analysis_settings_user_id"),
+        CheckConstraint(
+            "default_depth >= 8 AND default_depth <= 26",
+            name="ck_analysis_settings_default_depth",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    background_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    default_depth: Mapped[int] = mapped_column(Integer, nullable=False, default=14)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="analysis_settings")
+
+
+class AnalysisJob(Base):
+    __tablename__ = "analysis_jobs"
+    __table_args__ = (
+        Index(
+            "uq_analysis_jobs_one_active_per_game",
+            "game_id",
+            unique=True,
+            sqlite_where=text("status IN ('queued', 'running')"),
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
+        Index("ix_analysis_jobs_claim_order", "status", desc("priority"), "created_at", "id"),
+        Index("ix_analysis_jobs_user_status", "user_id", "status"),
+        CheckConstraint(
+            "depth_preset IN ('standard', 'deep')",
+            name="ck_analysis_jobs_depth_preset",
+        ),
+        CheckConstraint("target_depth >= 1", name="ck_analysis_jobs_target_depth"),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', 'failed')",
+            name="ck_analysis_jobs_status",
+        ),
+        CheckConstraint("attempts >= 0", name="ck_analysis_jobs_attempts"),
+        CheckConstraint("max_attempts >= 1", name="ck_analysis_jobs_max_attempts"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    game_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    depth_preset: Mapped[str] = mapped_column(String(16), nullable=False, default="standard")
+    target_depth: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    locked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+    user: Mapped[User] = relationship(back_populates="analysis_jobs")
+    game: Mapped[Game] = relationship(back_populates="analysis_jobs")
+
+
+class GameAnalysisSummary(Base):
+    __tablename__ = "game_analysis_summaries"
+    __table_args__ = (
+        UniqueConstraint("game_id", name="uq_game_analysis_summaries_game_id"),
+        CheckConstraint("analysis_depth >= 0", name="ck_game_analysis_summaries_analysis_depth"),
+        CheckConstraint("multipv_count >= 1", name="ck_game_analysis_summaries_multipv_count"),
+        CheckConstraint(
+            "initial_eval_win_prob_white IS NULL OR "
+            "(initial_eval_win_prob_white >= 0.0 AND initial_eval_win_prob_white <= 100.0)",
+            name="ck_game_analysis_summaries_initial_wp",
+        ),
+        CheckConstraint(
+            "player_accuracy IS NULL OR (player_accuracy >= 0.0 AND player_accuracy <= 100.0)",
+            name="ck_game_analysis_summaries_player_accuracy",
+        ),
+        CheckConstraint(
+            "opponent_accuracy IS NULL OR "
+            "(opponent_accuracy >= 0.0 AND opponent_accuracy <= 100.0)",
+            name="ck_game_analysis_summaries_opponent_accuracy",
+        ),
+        CheckConstraint(
+            "opening_accuracy IS NULL OR (opening_accuracy >= 0.0 AND opening_accuracy <= 100.0)",
+            name="ck_game_analysis_summaries_opening_accuracy",
+        ),
+        CheckConstraint(
+            "middlegame_accuracy IS NULL OR "
+            "(middlegame_accuracy >= 0.0 AND middlegame_accuracy <= 100.0)",
+            name="ck_game_analysis_summaries_middlegame_accuracy",
+        ),
+        CheckConstraint(
+            "endgame_accuracy IS NULL OR (endgame_accuracy >= 0.0 AND endgame_accuracy <= 100.0)",
+            name="ck_game_analysis_summaries_endgame_accuracy",
+        ),
+        CheckConstraint(
+            "player_acpl IS NULL OR player_acpl >= 0.0",
+            name="ck_game_analysis_summaries_player_acpl",
+        ),
+        CheckConstraint("best_count >= 0", name="ck_game_analysis_summaries_best_count"),
+        CheckConstraint("good_count >= 0", name="ck_game_analysis_summaries_good_count"),
+        CheckConstraint(
+            "inaccuracy_count >= 0", name="ck_game_analysis_summaries_inaccuracy_count"
+        ),
+        CheckConstraint("mistake_count >= 0", name="ck_game_analysis_summaries_mistake_count"),
+        CheckConstraint("blunder_count >= 0", name="ck_game_analysis_summaries_blunder_count"),
+        CheckConstraint(
+            "missed_opportunity_count >= 0",
+            name="ck_game_analysis_summaries_missed_opportunity_count",
+        ),
+        CheckConstraint(
+            "critical_moments_count >= 0",
+            name="ck_game_analysis_summaries_critical_moments_count",
+        ),
+        CheckConstraint(
+            "time_trouble_moves_count IS NULL OR time_trouble_moves_count >= 0",
+            name="ck_game_analysis_summaries_time_trouble_moves_count",
+        ),
+        CheckConstraint(
+            "peak_win_prob IS NULL OR (peak_win_prob >= 0.0 AND peak_win_prob <= 100.0)",
+            name="ck_game_analysis_summaries_peak_win_prob",
+        ),
+        CheckConstraint(
+            "worst_win_prob IS NULL OR (worst_win_prob >= 0.0 AND worst_win_prob <= 100.0)",
+            name="ck_game_analysis_summaries_worst_win_prob",
+        ),
+        CheckConstraint(
+            "peak_advantage_cp IS NULL OR "
+            "(peak_advantage_cp >= -1000 AND peak_advantage_cp <= 1000)",
+            name="ck_game_analysis_summaries_peak_advantage_cp",
+        ),
+        CheckConstraint(
+            "worst_deficit_cp IS NULL OR (worst_deficit_cp >= -1000 AND worst_deficit_cp <= 1000)",
+            name="ck_game_analysis_summaries_worst_deficit_cp",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    game_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False
+    )
+    engine_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    analysis_depth: Mapped[int] = mapped_column(Integer, nullable=False)
+    multipv_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    analyzed_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+    initial_eval_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    initial_eval_mate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    initial_eval_win_prob_white: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    player_accuracy: Mapped[float | None] = mapped_column(Float, nullable=True)
+    opponent_accuracy: Mapped[float | None] = mapped_column(Float, nullable=True)
+    opening_accuracy: Mapped[float | None] = mapped_column(Float, nullable=True)
+    middlegame_accuracy: Mapped[float | None] = mapped_column(Float, nullable=True)
+    endgame_accuracy: Mapped[float | None] = mapped_column(Float, nullable=True)
+    player_acpl: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    best_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    good_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    inaccuracy_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    mistake_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    blunder_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    missed_opportunity_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    critical_moments_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    time_trouble_moves_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    peak_win_prob: Mapped[float | None] = mapped_column(Float, nullable=True)
+    worst_win_prob: Mapped[float | None] = mapped_column(Float, nullable=True)
+    peak_advantage_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    worst_deficit_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    game: Mapped[Game] = relationship(back_populates="analysis_summary")

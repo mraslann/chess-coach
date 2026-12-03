@@ -1,4 +1,4 @@
-"""Pydantic v2 request/response schemas matching specs/001/contracts/api.md."""
+"""Pydantic v2 request/response schemas matching Specs 001 & 002 API contracts."""
 
 from __future__ import annotations
 
@@ -6,6 +6,17 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+DepthPreset = Literal["standard", "deep"]
+MoveClassification = Literal[
+    "best",
+    "good",
+    "inaccuracy",
+    "mistake",
+    "blunder",
+    "missed_opportunity",
+]
+GamePhase = Literal["opening", "middlegame", "endgame"]
 
 
 class DatabaseHealth(BaseModel):
@@ -105,6 +116,8 @@ class GameSummary(BaseModel):
     ply_count: int
     move_count: int
     analysis_status: str
+    player_accuracy: float | None = None
+    analysis_depth: int | None = None
 
 
 class GameListResponse(BaseModel):
@@ -113,6 +126,46 @@ class GameListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class TopPvLineRead(BaseModel):
+    rank: int
+    move_uci: str
+    move_san: str
+    san_line: list[str]
+    eval_cp: int | None = None
+    eval_mate: int | None = None
+    eval_win_prob_white: float
+
+
+class GameAnalysisSummaryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    engine_name: str
+    analysis_depth: int
+    multipv_count: int
+    analyzed_at: datetime
+    initial_eval_cp: int | None = None
+    initial_eval_mate: int | None = None
+    initial_eval_win_prob_white: float | None = None
+    player_accuracy: float | None = None
+    opponent_accuracy: float | None = None
+    opening_accuracy: float | None = None
+    middlegame_accuracy: float | None = None
+    endgame_accuracy: float | None = None
+    player_acpl: float | None = None
+    best_count: int = 0
+    good_count: int = 0
+    inaccuracy_count: int = 0
+    mistake_count: int = 0
+    blunder_count: int = 0
+    missed_opportunity_count: int = 0
+    critical_moments_count: int = 0
+    time_trouble_moves_count: int | None = None
+    peak_win_prob: float | None = None
+    worst_win_prob: float | None = None
+    peak_advantage_cp: int | None = None
+    worst_deficit_cp: int | None = None
 
 
 class GamePlyRead(BaseModel):
@@ -125,8 +178,76 @@ class GamePlyRead(BaseModel):
     fen: str
     clock_remaining_sec: float | None = None
     time_spent_sec: float | None = None
+    eval_cp: int | None = None
+    eval_mate: int | None = None
+    eval_win_prob_white: float | None = None
+    win_prob_loss: float | None = None
+    cpl: int | None = None
+    best_move_uci: str | None = None
+    best_move_san: str | None = None
+    top_pvs: list[TopPvLineRead] | None = None
+    phase: GamePhase | None = None
+    classification: MoveClassification | None = None
+    is_critical: bool | None = None
+    is_time_trouble: bool | None = None
 
 
 class GameDetail(GameSummary):
     pgn: str
     plies: list[GamePlyRead]
+    analysis_summary: GameAnalysisSummaryRead | None = None
+    analysis_error: str | None = None
+    analysis_target_depth: int | None = None
+
+
+class AnalysisStatusResponse(BaseModel):
+    total_games: int
+    analyzed_games: int
+    queued_games: int
+    running_games: int
+    pending_games: int
+    failed_games: int
+    background_paused: bool
+    default_depth: int
+    min_depth: int
+    max_depth: int
+    default_depth_preset: DepthPreset
+    standard_depth: int
+    deep_depth: int
+    active_game_id: int | None = None
+
+
+class AnalysisSettingsUpdateRequest(BaseModel):
+    background_paused: bool | None = None
+    default_depth: int | None = Field(default=None, ge=8, le=26)
+    default_depth_preset: DepthPreset | None = None
+
+
+class EnqueueGameAnalysisRequest(BaseModel):
+    target_depth: int | None = Field(default=None, ge=8, le=26)
+    depth_preset: DepthPreset | None = None
+    force: bool = False
+
+
+class EnqueueGameAnalysisResponse(BaseModel):
+    game_id: int
+    analysis_status: str
+    job_id: int | None = None
+    priority: int | None = None
+    depth_preset: DepthPreset | None = None
+    target_depth: int | None = None
+    action: Literal["enqueued", "promoted", "already_analyzed", "already_running"]
+
+
+class BatchEnqueueRequest(BaseModel):
+    scope: Literal["latest_50", "all_remaining"]
+    target_depth: int | None = Field(default=None, ge=8, le=26)
+    depth_preset: DepthPreset | None = None
+
+
+class BatchEnqueueResponse(BaseModel):
+    enqueued_count: int
+    already_queued_count: int
+    depth_preset: DepthPreset
+    target_depth: int
+    status: AnalysisStatusResponse

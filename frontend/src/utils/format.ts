@@ -3,6 +3,8 @@ import type {
   GameFiltersState,
   GameListItem,
   GamePly,
+  MoveClassification,
+  PlayerColor,
   SyncStatus,
 } from "../api/types";
 
@@ -43,12 +45,6 @@ const TIME_CLASS_LABELS: Record<string, string> = {
   rapid: "Rapid",
   daily: "Daily",
 };
-
-export interface MovePair {
-  moveNumber: number;
-  white: string | null;
-  black: string | null;
-}
 
 export function formatNumber(value: number): string {
   return integerFormatter.format(value);
@@ -274,39 +270,85 @@ export function isDateRangeInvalid(dateFrom: string, dateTo: string): boolean {
   return Boolean(dateFrom && dateTo && dateFrom > dateTo);
 }
 
-export function buildMovePairs(plies: GamePly[]): MovePair[] {
-  const pairs: MovePair[] = [];
-  let moveNumber = 1;
+export interface MovePairRow {
+  moveNumber: number;
+  white: GamePly | null;
+  black: GamePly | null;
+}
+
+export interface ClassificationMeta {
+  symbol: string;
+  label: string;
+  ink: string;
+}
+
+const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta> = {
+  inaccuracy: { symbol: "?!", label: "Inaccuracy", ink: "#C89B54" },
+  mistake: { symbol: "?", label: "Mistake", ink: "#D48A4B" },
+  blunder: { symbol: "??", label: "Blunder", ink: "#CA6C6C" },
+  missed_opportunity: { symbol: "◇", label: "Missed chance", ink: "#C89B54" },
+  best: { symbol: "", label: "Best", ink: "#68A27E" },
+  good: { symbol: "", label: "Good", ink: "#9A948A" },
+};
+
+function parseInitialMoveNumber(initialFen?: string | null): number {
+  if (!initialFen) {
+    return 1;
+  }
+  const parts = initialFen.trim().split(/\s+/);
+  if (parts.length >= 6) {
+    const parsed = Number.parseInt(parts[5], 10);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      return parsed;
+    }
+  }
+  return 1;
+}
+
+export function buildMovePairRows(
+  plies: GamePly[],
+  initialFen?: string | null
+): MovePairRow[] {
+  const rows: MovePairRow[] = [];
+  let moveNumber = parseInitialMoveNumber(initialFen);
 
   for (const ply of plies) {
     if (ply.side_to_move === "white") {
-      const last = pairs[pairs.length - 1];
+      const last = rows[rows.length - 1];
       if (last && last.black === null) {
         moveNumber += 1;
       }
-      pairs.push({ moveNumber, white: ply.san, black: null });
+      rows.push({ moveNumber, white: ply, black: null });
     } else {
-      const last = pairs[pairs.length - 1];
+      const last = rows[rows.length - 1];
       if (last && last.black === null && last.white !== null) {
-        last.black = ply.san;
+        last.black = ply;
       } else {
-        pairs.push({ moveNumber, white: null, black: ply.san });
+        rows.push({ moveNumber, white: null, black: ply });
       }
       moveNumber += 1;
     }
   }
 
-  return pairs;
+  return rows;
 }
 
-export function extractFinalClocks(detail: GameDetail): {
+export function extractClocksAtPly(
+  detail: GameDetail,
+  plyIndex: number
+): {
   whiteClock: number | null;
   blackClock: number | null;
 } {
   let whiteClock: number | null = null;
   let blackClock: number | null = null;
 
-  for (let i = detail.plies.length - 1; i >= 0; i -= 1) {
+  if (!detail.plies || detail.plies.length === 0 || plyIndex <= 0) {
+    return { whiteClock, blackClock };
+  }
+
+  const endIndex = Math.min(plyIndex, detail.plies.length) - 1;
+  for (let i = endIndex; i >= 0; i -= 1) {
     const ply = detail.plies[i];
     if (ply.clock_remaining_sec === null) {
       continue;
@@ -324,24 +366,127 @@ export function extractFinalClocks(detail: GameDetail): {
   return { whiteClock, blackClock };
 }
 
-export function extractFinalPosition(detail: GameDetail): {
+export function extractPositionAtPly(
+  detail: GameDetail,
+  plyIndex: number
+): {
   fen: string;
   lastMove?: [string, string];
 } {
-  if (!detail.plies || detail.plies.length === 0) {
+  if (!detail.plies || detail.plies.length === 0 || plyIndex <= 0) {
     return {
       fen: detail.initial_fen || STANDARD_START_FEN,
       lastMove: undefined,
     };
   }
 
-  const lastPly = detail.plies[detail.plies.length - 1];
-  const uci = lastPly.uci?.trim() ?? "";
+  const idx = Math.min(plyIndex, detail.plies.length) - 1;
+  const targetPly = detail.plies[idx];
+  const uci = targetPly.uci?.trim() ?? "";
   const lastMove: [string, string] | undefined =
     uci.length >= 4 ? [uci.slice(0, 2), uci.slice(2, 4)] : undefined;
 
   return {
-    fen: lastPly.fen || detail.initial_fen || STANDARD_START_FEN,
+    fen: targetPly.fen || detail.initial_fen || STANDARD_START_FEN,
     lastMove,
   };
+}
+
+export function formatEvalReadout(
+  evalCp: number | null | undefined,
+  evalMate: number | null | undefined
+): string | null {
+  if (evalMate !== null && evalMate !== undefined) {
+    if (evalMate === 0) {
+      return "#";
+    }
+    if (evalMate > 0) {
+      return `+M${evalMate}`;
+    }
+    return `-M${Math.abs(evalMate)}`;
+  }
+
+  if (evalCp !== null && evalCp !== undefined && Number.isFinite(evalCp)) {
+    if (evalCp === 0) {
+      return "0.0";
+    }
+    const sign = evalCp > 0 ? "+" : "-";
+    const absCp = Math.abs(evalCp);
+    if (absCp >= 1000) {
+      const wholePawns = Math.min(99, Math.round(absCp / 100));
+      return `${sign}${wholePawns}`;
+    }
+    const formatted = (absCp / 100).toFixed(1);
+    if (formatted === "0.0") {
+      return "0.0";
+    }
+    return `${sign}${formatted}`;
+  }
+
+  return null;
+}
+
+export function formatPvLine(
+  sanLine: string[],
+  plyNumber: number,
+  sideToMove: PlayerColor,
+  moveNumberOverride?: number,
+  maxPlies = 5
+): string {
+  if (!sanLine || sanLine.length === 0) {
+    return "";
+  }
+
+  const tokens: string[] = [];
+  let moveNumber =
+    moveNumberOverride !== undefined && moveNumberOverride >= 1
+      ? moveNumberOverride
+      : Math.max(1, Math.ceil(plyNumber / 2));
+  let side: PlayerColor = sideToMove;
+
+  const limit = Math.min(sanLine.length, maxPlies);
+  for (let i = 0; i < limit; i += 1) {
+    const san = sanLine[i];
+    if (side === "white") {
+      tokens.push(`${moveNumber}. ${san}`);
+      side = "black";
+    } else {
+      if (i === 0) {
+        tokens.push(`${moveNumber}… ${san}`);
+      } else {
+        tokens.push(san);
+      }
+      side = "white";
+      moveNumber += 1;
+    }
+  }
+
+  return tokens.join(" ");
+}
+
+export function getClassificationMeta(
+  classification: MoveClassification | null | undefined
+): ClassificationMeta | null {
+  if (!classification) {
+    return null;
+  }
+  return CLASSIFICATION_META[classification] ?? null;
+}
+
+export function isNoteworthyClassification(
+  classification: MoveClassification | null | undefined
+): boolean {
+  return (
+    classification === "inaccuracy" ||
+    classification === "mistake" ||
+    classification === "blunder" ||
+    classification === "missed_opportunity"
+  );
+}
+
+export function formatAccuracy(value: number | null | undefined): string | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return null;
+  }
+  return `${value.toFixed(1)}%`;
 }

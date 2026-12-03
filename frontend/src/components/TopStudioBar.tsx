@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import type {
+  AnalysisStatus,
+  BatchAnalysisScope,
   HealthResponse,
   LinkedAccountSummary,
   SyncMode,
@@ -20,10 +22,104 @@ interface TopStudioBarProps {
   healthError: string | null;
   userAgentConfigured: boolean;
   railOpen: boolean;
+  analysisStatus: AnalysisStatus | null;
+  analysisBusy: boolean;
+  analysisError: string | null;
   onBrandClick: () => void;
   onToggleRail: () => void;
   onTriggerSync: (mode: SyncMode) => Promise<void>;
   onRequestUnlink: () => void;
+  onUpdateAnalysisSettings: (payload: {
+    background_paused?: boolean;
+    default_depth?: number;
+  }) => Promise<void>;
+  onEnqueueBatchAnalysis: (scope: BatchAnalysisScope) => Promise<void>;
+  onOpenAccountMenu?: () => void;
+}
+
+function getDepthHintLabel(depth: number): string {
+  if (depth <= 13) return "Fast";
+  if (depth <= 16) return "Balanced";
+  if (depth <= 20) return "Deep";
+  return "Maximum";
+}
+
+function getSyncDotClass(isSyncing: boolean, hasSyncProblem: boolean): string {
+  if (isSyncing) {
+    return "bg-[#C89B54] motion-safe:animate-pulse";
+  }
+  if (hasSyncProblem) {
+    return "bg-[#CA6C6C]";
+  }
+  return "bg-[#68A27E]";
+}
+
+function getSyncButtonTitle(
+  userAgentConfigured: boolean,
+  isSyncing: boolean
+): string {
+  if (!userAgentConfigured) {
+    return "Configure CHESSCOM_USER_AGENT before syncing";
+  }
+  if (isSyncing) {
+    return "Archive sync in progress";
+  }
+  return "Sync latest games";
+}
+
+function getSyncMetaText(
+  account: LinkedAccountSummary | null,
+  latestSync: SyncRun | null,
+  isSyncing: boolean,
+  hasSyncProblem: boolean
+): string {
+  if (!account) {
+    return "";
+  }
+  if (isSyncing) {
+    if (latestSync && latestSync.archives_total > 0) {
+      return `Syncing ${formatNumber(latestSync.archives_processed)}/${formatNumber(latestSync.archives_total)} archives · ${formatNumber(latestSync.games_imported)} imported`;
+    }
+    return "Starting archive sync…";
+  }
+  if (hasSyncProblem && latestSync) {
+    const prefix =
+      latestSync.status === "partial" ? "Partial sync" : "Sync failed";
+    const detail = latestSync.error_message
+      ? ` · ${latestSync.error_message}`
+      : ` · ${formatNumber(account.games_count)} ${account.games_count === 1 ? "game" : "games"}`;
+    return `${prefix}${detail}`;
+  }
+  const parts = [
+    formatRelativeSyncTime(account.last_synced_at),
+    `${formatNumber(account.games_count)} ${account.games_count === 1 ? "game" : "games"}`,
+  ];
+  if (latestSync && latestSync.games_skipped_variant > 0) {
+    parts.push(
+      `${formatNumber(latestSync.games_skipped_variant)} ${latestSync.games_skipped_variant === 1 ? "variant" : "variants"} skipped`
+    );
+  }
+  return parts.join(" · ");
+}
+
+function getEngineStatusDisplay(
+  health: HealthResponse | null,
+  healthError: string | null
+): { label: string; colorClass: string } {
+  if (health) {
+    if (health.engine.ok) {
+      const engineName = health.engine.name?.trim() || "Stockfish";
+      return {
+        label: `${engineName} · Ready`,
+        colorClass: "text-[#68A27E]",
+      };
+    }
+    return { label: "Unavailable", colorClass: "text-[#CA6C6C]" };
+  }
+  if (healthError) {
+    return { label: "Unavailable", colorClass: "text-[#CA6C6C]" };
+  }
+  return { label: "Checking…", colorClass: "text-[#8E887E]" };
 }
 
 export function TopStudioBar({
@@ -33,10 +129,16 @@ export function TopStudioBar({
   healthError,
   userAgentConfigured,
   railOpen,
+  analysisStatus,
+  analysisBusy,
+  analysisError,
   onBrandClick,
   onToggleRail,
   onTriggerSync,
   onRequestUnlink,
+  onUpdateAnalysisSettings,
+  onEnqueueBatchAnalysis,
+  onOpenAccountMenu,
 }: TopStudioBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -60,11 +162,8 @@ export function TopStudioBar({
         )
       : null;
 
-  const syncDotClass = isSyncing
-    ? "bg-[#C89B54] motion-safe:animate-pulse"
-    : hasSyncProblem
-      ? "bg-[#CA6C6C]"
-      : "bg-[#68A27E]";
+  const syncDotClass = getSyncDotClass(isSyncing, hasSyncProblem);
+  const syncButtonTitle = getSyncButtonTitle(userAgentConfigured, isSyncing);
 
   const profileUrl =
     account?.platform_profile_url ||
@@ -72,51 +171,56 @@ export function TopStudioBar({
       ? `https://www.chess.com/member/${encodeURIComponent(account.display_username)}`
       : null);
 
-  let syncMetaText = "";
-  if (account) {
-    if (isSyncing) {
-      if (latestSync && latestSync.archives_total > 0) {
-        syncMetaText = `Syncing ${formatNumber(latestSync.archives_processed)}/${formatNumber(latestSync.archives_total)} archives · ${formatNumber(latestSync.games_imported)} imported`;
-      } else {
-        syncMetaText = "Starting archive sync…";
-      }
-    } else if (hasSyncProblem && latestSync) {
-      const prefix = syncStatus === "partial" ? "Partial sync" : "Sync failed";
-      const detail = latestSync.error_message
-        ? ` · ${latestSync.error_message}`
-        : ` · ${formatNumber(account.games_count)} ${account.games_count === 1 ? "game" : "games"}`;
-      syncMetaText = `${prefix}${detail}`;
-    } else {
-      const parts = [
-        formatRelativeSyncTime(account.last_synced_at),
-        `${formatNumber(account.games_count)} ${account.games_count === 1 ? "game" : "games"}`,
-      ];
-      if (latestSync && latestSync.games_skipped_variant > 0) {
-        parts.push(
-          `${formatNumber(latestSync.games_skipped_variant)} ${latestSync.games_skipped_variant === 1 ? "variant" : "variants"} skipped`
-        );
-      }
-      syncMetaText = parts.join(" · ");
-    }
-  }
-
-  let engineLabel = "Checking…";
-  let engineColorClass = "text-[#8E887E]";
-  if (health) {
-    if (health.engine.ok) {
-      const engineName = health.engine.name?.trim() || "Stockfish";
-      engineLabel = `${engineName} · Ready`;
-      engineColorClass = "text-[#68A27E]";
-    } else {
-      engineLabel = "Unavailable";
-      engineColorClass = "text-[#CA6C6C]";
-    }
-  } else if (healthError) {
-    engineLabel = "Unavailable";
-    engineColorClass = "text-[#CA6C6C]";
-  }
+  const syncMetaText = getSyncMetaText(
+    account,
+    latestSync,
+    isSyncing,
+    hasSyncProblem
+  );
+  const { label: engineLabel, colorClass: engineColorClass } =
+    getEngineStatusDisplay(health, healthError);
 
   const syncDisabled = isSyncing || !userAgentConfigured;
+
+  const minDepth = analysisStatus?.min_depth ?? 10;
+  const maxDepth = analysisStatus?.max_depth ?? 24;
+  const persistedDepth = analysisStatus?.default_depth ?? 14;
+  const [draftDepth, setDraftDepth] = useState(persistedDepth);
+
+  useEffect(() => {
+    setDraftDepth(persistedDepth);
+  }, [persistedDepth]);
+
+  function commitDepthChange(nextDepth: number): void {
+    const clamped = Math.max(minDepth, Math.min(maxDepth, Math.round(nextDepth)));
+    setDraftDepth(clamped);
+    if (clamped !== persistedDepth && !analysisBusy) {
+      void onUpdateAnalysisSettings({ default_depth: clamped });
+    }
+  }
+
+  const backgroundPaused = analysisStatus?.background_paused ?? false;
+  const analyzedCount = analysisStatus?.analyzed_games ?? 0;
+  const totalCount = analysisStatus?.total_games ?? account?.games_count ?? 0;
+  const queuedCount = analysisStatus?.queued_games ?? 0;
+  const runningCount = analysisStatus?.running_games ?? 0;
+  const remainingCount =
+    (analysisStatus?.pending_games ?? 0) + (analysisStatus?.failed_games ?? 0);
+
+  const analysisSubParts: string[] = [];
+  if (runningCount > 0) {
+    analysisSubParts.push("Analyzing…");
+  }
+  if (queuedCount > 0) {
+    analysisSubParts.push(`${formatNumber(queuedCount)} queued`);
+  }
+  if (backgroundPaused) {
+    analysisSubParts.push("Paused");
+  }
+  if (analysisStatus && analysisStatus.failed_games > 0) {
+    analysisSubParts.push(`${formatNumber(analysisStatus.failed_games)} failed`);
+  }
+  const analysisSubLine = analysisSubParts.join(" · ");
 
   return (
     <>
@@ -178,13 +282,7 @@ export function TopStudioBar({
             <button
               type="button"
               disabled={syncDisabled}
-              title={
-                !userAgentConfigured
-                  ? "Configure CHESSCOM_USER_AGENT before syncing"
-                  : isSyncing
-                    ? "Archive sync in progress"
-                    : "Sync latest games"
-              }
+              title={syncButtonTitle}
               onClick={() => {
                 void onTriggerSync("incremental");
               }}
@@ -197,7 +295,15 @@ export function TopStudioBar({
               <span>{isSyncing ? "Syncing…" : "Sync"}</span>
             </button>
 
-            <Popover.Root open={accountOpen} onOpenChange={setAccountOpen}>
+            <Popover.Root
+              open={accountOpen}
+              onOpenChange={(nextOpen) => {
+                setAccountOpen(nextOpen);
+                if (nextOpen) {
+                  onOpenAccountMenu?.();
+                }
+              }}
+            >
               <Popover.Trigger asChild>
                 <button
                   type="button"
@@ -303,6 +409,132 @@ export function TopStudioBar({
                         </p>
                       )}
                     </div>
+                  </div>
+
+                  {/* Quiet local analysis controls (zero canvas banners) */}
+                  <div className="p-3 border-b border-[#272420] space-y-2.5">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#EFECE6]">
+                          Analysis
+                        </span>
+                        <span className="text-xs text-[#9A948A] tabular">
+                          Analyzed {formatNumber(analyzedCount)} of{" "}
+                          {formatNumber(totalCount)}
+                        </span>
+                      </div>
+                      {analysisSubLine && (
+                        <div className="flex items-center gap-1.5 text-[11px] text-[#7D776E] tabular">
+                          {runningCount > 0 && (
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-[#C89B54] motion-safe:animate-pulse shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{analysisSubLine}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Configurable local analysis depth slider */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                        <label
+                          htmlFor="analysis-depth-slider"
+                          className="text-[#9A948A]"
+                        >
+                          Analysis depth
+                        </label>
+                        <span className="font-semibold text-[#EFECE6] tabular">
+                          Depth {draftDepth} ·{" "}
+                          <span className="text-[#C89B54]">
+                            {getDepthHintLabel(draftDepth)}
+                          </span>
+                        </span>
+                      </div>
+                      <input
+                        id="analysis-depth-slider"
+                        type="range"
+                        min={minDepth}
+                        max={maxDepth}
+                        step={1}
+                        disabled={analysisBusy}
+                        value={draftDepth}
+                        aria-label="Default analysis depth"
+                        aria-valuetext={`Depth ${draftDepth}, ${getDepthHintLabel(draftDepth)}`}
+                        onChange={(e) => {
+                          setDraftDepth(Number(e.target.value));
+                        }}
+                        onPointerUp={() => commitDepthChange(draftDepth)}
+                        onKeyUp={(e) => {
+                          if (
+                            e.key === "ArrowLeft" ||
+                            e.key === "ArrowRight" ||
+                            e.key === "ArrowUp" ||
+                            e.key === "ArrowDown" ||
+                            e.key === "Home" ||
+                            e.key === "End" ||
+                            e.key === "PageUp" ||
+                            e.key === "PageDown"
+                          ) {
+                            commitDepthChange(draftDepth);
+                          }
+                        }}
+                        onBlur={() => commitDepthChange(draftDepth)}
+                        className="w-full h-1.5 rounded-full bg-[#272420] accent-[#C89B54] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      />
+                      <div className="flex items-center justify-between text-[10px] text-[#68635B] tabular select-none">
+                        <span>{minDepth}</span>
+                        <span>{maxDepth}</span>
+                      </div>
+                    </div>
+
+                    {/* Pause/Resume & opt-in batch actions */}
+                    <div className="-mx-1.5 space-y-0.5">
+                      <button
+                        type="button"
+                        disabled={analysisBusy}
+                        onClick={() => {
+                          void onUpdateAnalysisSettings({
+                            background_paused: !backgroundPaused,
+                          });
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#EFECE6] hover:bg-[#24221E] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+                      >
+                        {backgroundPaused
+                          ? "Resume background analysis"
+                          : "Pause background analysis"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={remainingCount === 0 || analysisBusy}
+                        onClick={() => {
+                          void onEnqueueBatchAnalysis("latest_50");
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs text-[#B6B0A6] hover:bg-[#24221E] hover:text-[#EFECE6] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+                      >
+                        Analyze latest 50
+                      </button>
+                      <button
+                        type="button"
+                        disabled={remainingCount === 0 || analysisBusy}
+                        onClick={() => {
+                          void onEnqueueBatchAnalysis("all_remaining");
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs text-[#B6B0A6] hover:bg-[#24221E] hover:text-[#EFECE6] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+                      >
+                        Analyze all remaining
+                      </button>
+                    </div>
+
+                    {analysisError && (
+                      <p
+                        role="alert"
+                        className="text-[11px] leading-snug text-[#E39A9A]"
+                      >
+                        {analysisError}
+                      </p>
+                    )}
                   </div>
 
                   {/* System status & non-affiliation notice */}

@@ -1,0 +1,218 @@
+"""Standalone low-impact Stockfish background worker (`python -m app.worker`).
+
+Strictly isolates CPU-bound UCI searches from the FastAPI web process and holds zero
+SQLAlchemy sessions open while Stockfish searches or while sleeping between polls.
+"""
+
+from __future__ import annotations
+
+import logging
+import signal
+import threading
+from collections.abc import Callable
+from datetime import datetime
+from functools import partial
+from types import FrameType
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.analysis.pipeline import analyze_game_snapshot, commit_game_analysis
+from app.analysis.queue import (
+    claim_next_analysis_job,
+    record_job_failure,
+    recover_stale_analysis_jobs,
+    refresh_job_heartbeat,
+)
+from app.config import Settings, get_settings
+from app.db import get_session_factory
+from app.engine.uci_analyzer import EngineAnalyzer, UCIEngineAnalyzer
+from app.models import utc_now
+
+logger = logging.getLogger(__name__)
+
+
+class _JobAbortedError(RuntimeError):
+    """Internal signal raised when a running job/game is deleted mid-analysis."""
+
+
+class AnalysisWorker:
+    """Sequential DB-backed Stockfish worker with lease recovery & heartbeat support."""
+
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        settings: Settings,
+        analyzer: EngineAnalyzer | None = None,
+        now_fn: Callable[[], datetime] = utc_now,
+    ) -> None:
+        self._session_factory = session_factory
+        self._settings = settings
+        self._analyzer = analyzer
+        self._now_fn = now_fn
+        self._stop_event = threading.Event()
+
+    def _get_analyzer(self) -> EngineAnalyzer:
+        if self._analyzer is None:
+            self._analyzer = UCIEngineAnalyzer(
+                binary_path=self._settings.stockfish_path,
+                threads=self._settings.stockfish_threads,
+                hash_mb=self._settings.stockfish_hash_mb,
+            )
+        return self._analyzer
+
+    def request_stop(self) -> None:
+        self._stop_event.set()
+
+    def close(self) -> None:
+        if self._analyzer is not None:
+            self._analyzer.close()
+
+    def _send_heartbeat(self, job_id: int) -> None:
+        with self._session_factory() as db:
+            alive = refresh_job_heartbeat(db, job_id, now_fn=self._now_fn)
+        if not alive:
+            raise _JobAbortedError(
+                f"Job {job_id} is no longer running (deleted or unlinked mid-analysis)."
+            )
+
+    def process_once(self) -> bool:
+        """Recover stale leases, claim at most one job, run Stockfish, and commit atomically.
+
+        Returns True if a job was claimed and processed, False if the queue was idle.
+        """
+        # Phase 1: Short transaction to recover stale leases and claim next job
+        with self._session_factory() as db:
+            requeued, failed = recover_stale_analysis_jobs(
+                db,
+                lease_timeout_sec=self._settings.analysis_lease_timeout_sec,
+                now_fn=self._now_fn,
+            )
+            if requeued or failed:
+                logger.info(
+                    "Recovered stale analysis jobs: requeued=%s failed=%s",
+                    requeued,
+                    failed,
+                )
+            snapshot = claim_next_analysis_job(db, now_fn=self._now_fn)
+
+        if snapshot is None:
+            return False
+
+        logger.info(
+            "Analyzing game_id=%s job_id=%s preset=%s depth=%s plies=%s",
+            snapshot.game_id,
+            snapshot.job_id,
+            snapshot.depth_preset,
+            snapshot.target_depth,
+            len(snapshot.plies),
+        )
+
+        # Phase 2: Run Stockfish & pure scoring strictly outside ANY database session
+        try:
+            timeout_sec = self._settings.timeout_sec_for_depth(snapshot.target_depth)
+            output = analyze_game_snapshot(
+                snapshot,
+                analyzer=self._get_analyzer(),
+                multipv=self._settings.stockfish_multipv,
+                timeout_sec=timeout_sec,
+                heartbeat_callback=partial(self._send_heartbeat, snapshot.job_id),
+            )
+        except _JobAbortedError as exc:
+            logger.info(
+                "Aborted analysis early for game_id=%s job_id=%s: %s",
+                snapshot.game_id,
+                snapshot.job_id,
+                exc,
+            )
+            return True
+        except Exception as exc:
+            logger.exception(
+                "Analysis failed for game_id=%s job_id=%s: %s",
+                snapshot.game_id,
+                snapshot.job_id,
+                exc,
+            )
+            with self._session_factory() as db:
+                outcome = record_job_failure(
+                    db,
+                    game_id=snapshot.game_id,
+                    job_id=snapshot.job_id,
+                    error_message=str(exc),
+                    now_fn=self._now_fn,
+                )
+            logger.info(
+                "Recorded failure for game_id=%s job_id=%s -> %s",
+                snapshot.game_id,
+                snapshot.job_id,
+                outcome,
+            )
+            return True
+
+        # Phase 3: Atomic commit transaction with concurrent unlink/deletion verification
+        with self._session_factory() as db:
+            committed = commit_game_analysis(
+                db,
+                game_id=snapshot.game_id,
+                job_id=snapshot.job_id,
+                output=output,
+                now_fn=self._now_fn,
+            )
+        if committed:
+            logger.info(
+                "Completed analysis for game_id=%s job_id=%s depth=%s",
+                snapshot.game_id,
+                snapshot.job_id,
+                output.summary.analysis_depth,
+            )
+        return True
+
+    def run_forever(self) -> None:
+        """Poll and process analysis jobs until stopped by SIGINT/SIGTERM."""
+        logger.info(
+            "Chess Coach analysis worker started (threads=%s hash_mb=%s multipv=%s "
+            "standard_depth=%s deep_depth=%s poll_sec=%.2f).",
+            self._settings.stockfish_threads,
+            self._settings.stockfish_hash_mb,
+            self._settings.stockfish_multipv,
+            self._settings.stockfish_standard_depth,
+            self._settings.stockfish_deep_depth,
+            self._settings.analysis_worker_poll_interval_sec,
+        )
+        try:
+            while not self._stop_event.is_set():
+                try:
+                    did_work = self.process_once()
+                except Exception:
+                    logger.exception("Unexpected worker loop error; backing off before retry.")
+                    did_work = False
+
+                if not did_work:
+                    self._stop_event.wait(self._settings.analysis_worker_poll_interval_sec)
+        finally:
+            self.close()
+            logger.info("Chess Coach analysis worker stopped cleanly.")
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    )
+    settings = get_settings()
+    worker = AnalysisWorker(
+        session_factory=get_session_factory(),
+        settings=settings,
+    )
+
+    def _handle_signal(signum: int, _frame: FrameType | None) -> None:
+        logger.info("Received signal %s; shutting down worker gracefully.", signum)
+        worker.request_stop()
+
+    signal.signal(signal.SIGINT, _handle_signal)
+    signal.signal(signal.SIGTERM, _handle_signal)
+    worker.run_forever()
+
+
+if __name__ == "__main__":
+    main()

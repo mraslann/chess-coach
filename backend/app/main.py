@@ -9,8 +9,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.analysis.queue import auto_enqueue_imported_games
 from app.api import ensure_default_local_user
 from app.api.accounts import router as accounts_router
+from app.api.analysis import router as analysis_router
 from app.api.games import router as games_router
 from app.api.health import router as health_router
 from app.config import Settings, get_settings
@@ -36,6 +38,9 @@ def create_app(
     resolved_sync_manager = sync_manager or SyncManager(
         session_factory=resolved_session_factory,
         adapter_factory=resolved_adapter_factory,
+        on_games_imported=lambda db, uid, gids: auto_enqueue_imported_games(
+            db, uid, gids, settings=resolved_settings
+        ),
     )
     resolved_engine_health_fn = engine_health_fn or (
         lambda: check_stockfish_health(resolved_settings.stockfish_path)
@@ -74,6 +79,7 @@ def create_app(
     application.include_router(health_router)
     application.include_router(accounts_router)
     application.include_router(games_router)
+    application.include_router(analysis_router)
 
     return application
 
