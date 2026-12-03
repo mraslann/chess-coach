@@ -27,12 +27,24 @@ A personalized, engine-grounded chess coaching workbench that combines **deep ga
 This project is built feature-by-feature using **Spec Kit** under a 3-tier `Judge → Spec Session → Subagents` workflow:
 
 - [Constitution](.specify/memory/constitution.md) — Binding engineering, engine-truth, statistical-honesty, UX/craft, and workflow rules
+- [Brand](docs/BRAND.md) — Visual identity, Sightline Knight emblem, typography, palette, and layout hierarchy
 - [Vision](docs/VISION.md) — Product purpose, target audience, pillars, and v1 non-goals
 - [Architecture](docs/ARCHITECTURE.md) — System design, data model, AI tool boundary, and local-to-cloud hosting path
 - [Decisions (ADRs)](docs/DECISIONS.md) — Approved product, technical, and process decisions
 - [Research](docs/RESEARCH.md) — Validated competitive, API, Amazon Ergo, and hosting findings
 - [Roadmap](docs/ROADMAP.md) — Phased Spec Kit roadmap (`Spec 001` → `Spec 008`)
 
+## Quick Start (Local Docker)
+
+```bash
+cp .env.example .env
+# Edit CHESSCOM_USER_AGENT in .env with your real contact email/URL
+docker compose up --build
+```
+
+Open `http://localhost:5173` (no AI API keys required).
+
 ## Status
 
-**Active Phase:** Foundation & Spec 001 (`Project Foundation & Chess.com Ingestion`) — currently in specification.
+- **Completed:** Spec 001 (`Project Foundation, Chess.com Ingestion & Board-First Studio`)
+- **Next:** Spec 002 (`Deterministic Stockfish Analysis Pipeline`)

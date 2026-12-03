@@ -7,12 +7,12 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 ## Phase 1: Core Personal Workbench & Trend Wedge (v1)
 
 ### Spec 001 — Project Foundation & Chess.com Ingestion
-- **Status:** Planned (Next)
-- **Scope:** Docker Compose setup (Postgres + FastAPI + Stockfish binary + Vite/React shell), Alembic migrations, canonical game/ply schema (`user_id`-scoped), respectful Chess.com PubAPI incremental sync (`User-Agent`, `ETag`/`Last-Modified`, clock parsing, deduplication), sync status UI, and filterable game list.
-- **Exit Criteria:** User enters their Chess.com username, syncs their game history reliably without rate-limit errors, re-syncing fetches only new games, and games appear cleanly in the web UI.
+- **Status:** Complete (Merged — `bb69468`)
+- **Scope:** Docker Compose setup (Postgres 16 + FastAPI + native Stockfish 17.1 + Vite/React), Alembic migrations, canonical `user_id`-scoped game/ply schema, respectful Chess.com PubAPI incremental sync (`User-Agent`, closed-month skip, `ETag`/`Last-Modified`, deterministic clock/termination parsing, deduplication), and the ChessCoach Board-First Studio workspace (Sightline Knight brand mark, 52px Top Studio Bar, collapsible 2-line Game Rail with local-date filtering, Hero `chessground` final-position board + two-column scoresheet, and on-demand Account/Filter popovers).
+- **Exit Criteria:** User enters their Chess.com username, syncs their game history reliably without rate-limit errors, re-syncing fetches only new games, and games appear cleanly in the Board-First Studio workspace.
 
 ### Spec 002 — Deterministic Stockfish Analysis Pipeline
-- **Status:** Planned
+- **Status:** Planned (Next)
 - **Scope:** Postgres-backed background job queue, `python-chess` + native Stockfish UCI worker, per-ply evaluation + MultiPV lines, win-probability drop scoring, game phase segmentation (opening / middlegame / endgame), mistake/blunder/missed-opportunity classification, critical-moment selection, and time-trouble tagging.
 - **Exit Criteria:** Imported games analyze automatically in the background with visible progress, deterministic unit tests validate parsing/classification on golden PGNs, and re-runs are idempotent.
 
