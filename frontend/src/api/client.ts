@@ -1,5 +1,6 @@
 import type {
   AccountsResponse,
+  GameDetail,
   GameFiltersState,
   HealthResponse,
   LinkedAccountSummary,
@@ -221,4 +222,11 @@ export async function getGames({
     `/api/games?${params.toString()}`,
     { signal }
   );
+}
+
+export async function getGameDetail(
+  gameId: number,
+  signal?: AbortSignal
+): Promise<GameDetail> {
+  return requestJson<GameDetail>(`/api/games/${gameId}`, { signal });
 }

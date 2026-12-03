@@ -14,7 +14,7 @@ Establish the local-first, cloud-portable Modular Monolith foundation for Chess 
 
 **Primary Dependencies**:
 - Backend: FastAPI, Uvicorn, SQLAlchemy 2.0, Alembic, `psycopg[binary]` (v3), Pydantic v2 + `pydantic-settings`, `httpx`, `python-chess`, native Debian `stockfish` binary (`/usr/games/stockfish`)
-- Frontend: React 18, Vite 6, Tailwind CSS 3.4, `@radix-ui/react-dialog`, `lucide-react`
+- Frontend: React 18, Vite 6, Tailwind CSS 3.4, `chessground` (isolated inside `src/components/board/ChessBoard.tsx` per ADR-006), `@fontsource/figtree` (self-hosted offline), `@radix-ui/react-dialog`, `@radix-ui/react-popover`, `lucide-react`
 
 **Storage**: PostgreSQL 16 (`postgres:16-alpine` with named volume `pgdata`) managed via Alembic migrations
 
@@ -47,7 +47,7 @@ Establish the local-first, cloud-portable Modular Monolith foundation for Chess 
 | **II. Statistical Honesty** | PASS | PASS | Sync summaries report exact counts (`imported`, `skipped_duplicate`, `skipped_variant`, `failed`, `unchanged`). Overview & Trends tab honestly states upcoming Spec 003 scope with zero fabricated metrics. |
 | **III. Provider-Independent AI & Zero-Key Baseline** | PASS | PASS | Zero LLM dependencies or keys required; `/api/health` explicitly reports `ai_configured: false` while infrastructure status is `ok`. |
 | **IV. Simplicity First & Modular Monolith** | PASS | PASS | Clean 3-container Compose (`db`, `backend`, `frontend`), in-process asyncio `SyncManager` backed by Postgres `sync_runs` (no Redis/Celery), single-account Spec 001 UI, throwaway US6 Game Summary UI removed, minimal dependency footprint. |
-| **V. Design & Craft First-Class** | PASS | PASS | Deliberate Slate & Ivory Chess-Ledger editorial design (`Newsreader` serif + `IBM Plex Sans` tabular sans, `#F7F6F2` linen canvas, `#24476B` Prussian blue accent, muted semantic inks), responsive 1280px/768px/375px layouts, complete honest states. |
+| **V. Design & Craft First-Class** | PASS | PASS | Approved Dark Study Room Workbench (ADR-010): Oiled Walnut & Matte Charcoal (`#141311`/`#181714`/`#2C2924`), muted tournament brass `#C49A5C`, self-hosted `Figtree` with `tabular-nums` (zero monospace), full-viewport 3-pane master-detail + isolated `chessground` board stage (ADR-006), responsive drawer/sheet at 768px & 375px, complete honest states. |
 | **VI. Test-First & Verification Evidence** | PASS | PASS | TDD unit/integration suite covering every `SC-005` deterministic fixture + API contracts + Docker Compose boot + Playwright E2E/visual verification. |
 | **VII. Platform Compliance & IP Hygiene** | PASS | PASS | Non-placeholder `User-Agent` enforcement, serial pacing `< 60 req/min`, closed-month skipping + conditional `304`, `429` backoff, zero HTML scraping, visible *"not affiliated with Chess.com"* disclaimer, zero copied Chess.com branding/terms. |
 
@@ -129,38 +129,41 @@ frontend/
 ├── index.html
 └── src/
     ├── main.tsx
-    ├── index.css                  # Editorial design tokens & typography
-    ├── App.tsx                    # Top-level state, data fetching, active view switcher
+    ├── index.css                      # Self-hosted Figtree + Dark Study Room base tokens
+    ├── App.tsx                        # Full-viewport 3-pane workbench state, sync polling, ↑/↓ keyboard nav, mobile sheet
     ├── api/
-    │   ├── types.ts               # Strict TypeScript interfaces mirroring backend OpenAPI
-    │   └── client.ts              # Fetch client with typed error handling
+    │   ├── types.ts                   # Strict TypeScript interfaces mirroring backend OpenAPI (incl. GameDetail + GamePly)
+    │   └── client.ts                  # Typed fetch client (incl. getGameDetail)
     ├── components/
-    │   ├── LayoutShell.tsx        # Masthead, Games / Overview & Trends nav, User-Agent banner, disclaimer footer
-    │   ├── AccountPanel.tsx       # Connect Chess.com form, Sync Now / Full Refresh, live progress, Radix unlink dialog
-    │   ├── GameFilters.tsx        # Time class, color, result, inclusive UTC dates (from > to validation), search, reset
-    │   ├── GameLibrary.tsx        # Editorial game ledger (desktop table + mobile cards), pagination, all honest states
-    │   └── UpcomingOverview.tsx   # Honest upcoming Spec 003 notice (zero fake charts)
+    │   ├── board/
+    │   │   ├── ChessBoard.tsx         # Strictly isolated chessground wrapper (ADR-006)
+    │   │   └── chessboard.css         # Bespoke warm birch/walnut squares, last-move highlight, self-hosted SVG pieces
+    │   ├── SidebarRail.tsx            # Slim left rail: wordmark, Games/Overview nav, bottom-docked account/sync & Radix menu, Stockfish status, disclaimer
+    │   ├── OnboardingView.tsx         # Focused Dark Study Room Chess.com connect view when unlinked
+    │   ├── GameFilters.tsx            # Flat 48px inline filter strip (search, speed, side, result, Radix UTC date popover with from > to validation, reset)
+    │   ├── GameLibrary.tsx            # Edge-to-edge game rows (2px outcome bar + W/L/D, ↑/↓ selection), flush bottom pagination, honest states
+    │   ├── BoardStage.tsx             # Right Stage Pane (and mobile slide-over dialog): opening header, player bars + final clocks, <ChessBoard />, 2-col scoresheet
+    │   ├── UnlinkAccountDialog.tsx    # Radix UI confirmed Unlink modal (guarded during active sync)
+    │   └── UpcomingOverview.tsx       # Honest upcoming Overview & Trends notice (zero fake charts)
     └── utils/
-        └── format.ts              # UTC date, rating, time control, termination formatting
+        └── format.ts                  # UTC date, relative sync time, clock (MM:SS), move-pair builder, termination formatting
 ```
 
-**Structure Decision**: Two-directory web application (`backend/` + `frontend/`) orchestrated at repository root by `docker-compose.yml` and `.env.example`, matching `docs/ARCHITECTURE.md` cleanly. Backend modules (`app/engine/`, `app/ingestion/`, `app/api/`) isolate domain seams for Spec 002 (`engine`) and Spec 007 (`ingestion/base.py`) without over-abstraction.
+**Structure Decision**: Two-directory web application (`backend/` + `frontend/`) orchestrated at repository root by `docker-compose.yml` and `.env.example`, matching `docs/ARCHITECTURE.md` cleanly. Backend modules (`app/engine/`, `app/ingestion/`, `app/api/`) isolate domain seams for Spec 002 (`engine`) and Spec 007 (`ingestion/base.py`), and `frontend/src/components/board/ChessBoard.tsx` strictly isolates `chessground` (ADR-006).
 
-## Editorial Frontend Design Plan
+## Visual Design Plan (ADR-010 — Dark Study Room Workbench)
 
-Following Constitution Principle V and `frontend-design` discipline (intentionally rejecting terracotta/cream AI defaults, ALL-CAPS eyebrows, SaaS shadow-card grids, and Chess.com green):
+Following Constitution Principle V and ADR-010 (approved prototype `chess-coach-dark-study-preview.html`):
 
-- **Palette (Tournament Ledger — Slate & Ivory)**:
-  - `--bg-canvas`: `#F7F6F2` (linen paper canvas)
-  - `--bg-surface`: `#FFFFFF` (archival ledger surface)
-  - `--bg-subtle`: `#EFECE5` (stone inset control bar)
-  - `--ink-primary`: `#1C2127` (deep slate ink)
-  - `--ink-muted`: `#57606A` (graphite secondary text)
-  - `--border-hairline`: `#DDD8CE` (ruled ledger hairline)
-  - `--accent-primary`: `#24476B` (Prussian tournament blue — buttons, active nav rule, focus rings)
-  - Semantic outcome badges (muted ink on tinted wash, WCAG AA): Win `#1F5E3B`/`#EBF5EE`, Loss `#8E2B2B`/`#FAECEC`, Draw `#5C5447`/`#F1EFEA`, Warning `#8A5311`/`#FDF4E3`.
-- **Typography**: `Newsreader` (serif display for brand wordmark and section titles, sentence case) paired with `IBM Plex Sans` (crisp UI & data ledger with `tabular-nums` for ratings, dates, move counts, pagination, and sync counters).
-- **Layout**: Left-aligned single-column centered workbook (`max-w-6xl`), quiet top masthead with underline-active tabs (**Games**, **Overview & Trends (Upcoming)**), compact horizontal account/sync bar above a ruled filter strip and clean tabular Game Library (responsive stacked ledger rows below `768px`), anchored by a restrained non-affiliation footer.
+- **Palette (Oiled Walnut & Matte Charcoal — zero pure `#000`, zero neon, zero gradients, zero stacked shadow cards)**:
+  - Canvas: `#141311`; Rail & right board stage: `#181714`; Active row / subtle controls: `#22201C` / `#25231F`
+  - Architectural `1px` hairlines: `#2C2924` (splits), `#22201C` (row dividers)
+  - Primary / secondary / muted ink: `#EAE6DF` / `#918B81` / `#6B655D`
+  - Single disciplined accent: `#C49A5C` (muted tournament brass)
+  - Outcomes: thin `2px` left edge bar + bold letter (`W` `#6BA583`, `L` `#C86A6A`, `D` `#918B81`) — zero pastel pill badges
+  - Board squares (`chessground`): warm birch `#D8CEBE` & muted walnut `#8B6F56`, last-move highlight `#D2C38E` / `#9C854F` (zero Chess.com visual overlap)
+- **Typography**: Self-hosted `@fontsource/figtree` (weights 400, 600, 700) with OpenType `tabular-nums` for ratings, clocks, ECO codes, move numbers, dates, and pagination counts. Zero monospace fonts anywhere; zero developer micro-jargon in copy.
+- **Layout**: Full-viewport `h-screen` 3-pane desktop workbench (`>= 1024px`: slim left rail `196px–216px`, center inline filter bar + edge-to-edge game stream + flush bottom pagination, right board & scoresheet stage `360px–436px`). Below `1024px`: compact top bar + slide-over navigation/account drawer + full-width game stream + responsive slide-over board sheet on game selection (zero horizontal overflow at `768px` and `375px`).
 
 ## Complexity Tracking
 

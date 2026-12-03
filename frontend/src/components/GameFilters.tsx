@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { RotateCcw, Search, X } from "lucide-react";
+import * as Popover from "@radix-ui/react-popover";
+import { Calendar, Search, X } from "lucide-react";
 import type {
   GameFiltersState,
   PlayerColor,
@@ -15,9 +16,8 @@ interface GameFiltersProps {
   disabled?: boolean;
 }
 
-const LABEL_CLASS = "block text-xs font-medium text-ink-muted mb-1";
-const INPUT_BASE =
-  "h-9 w-full rounded border border-hairline bg-surface px-2.5 text-sm text-ink-primary placeholder:text-ink-muted/70 disabled:opacity-60 disabled:bg-subtle/60";
+const SELECT_CLASS =
+  "h-7 bg-transparent hover:bg-[#1E1D19] rounded-[3px] pl-2 text-xs font-semibold text-[#B5AFA5] focus:outline-none cursor-pointer disabled:opacity-50";
 
 export function GameFilters({
   filters,
@@ -26,81 +26,81 @@ export function GameFilters({
   disabled = false,
 }: GameFiltersProps) {
   const [searchInput, setSearchInput] = useState(filters.search);
+  const [datesOpen, setDatesOpen] = useState(false);
 
-  // Sync local search input when filters are reset externally
   useEffect(() => {
     setSearchInput(filters.search);
   }, [filters.search]);
 
-  // Debounce search text propagation
   useEffect(() => {
     if (searchInput === filters.search) {
       return;
     }
     const timer = window.setTimeout(() => {
       onChange({ ...filters, search: searchInput });
-    }, 280);
+    }, 250);
     return () => window.clearTimeout(timer);
   }, [searchInput, filters, onChange]);
 
   const dateInvalid = isDateRangeInvalid(filters.dateFrom, filters.dateTo);
+  const hasDateFilter = Boolean(filters.dateFrom || filters.dateTo);
   const activeCount = countActiveFilters({
     ...filters,
     search: searchInput,
   });
 
-  const dateInputClass = `${INPUT_BASE} tabular-nums ${
-    dateInvalid ? "border-outcome-lossInk" : ""
-  }`;
+  function handleClearDates() {
+    onChange({ ...filters, dateFrom: "", dateTo: "" });
+  }
 
   return (
-    <section
-      aria-label="Filter games"
-      className="bg-surface border border-hairline rounded-md p-4"
-    >
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-[minmax(200px,1.8fr)_minmax(118px,1fr)_minmax(100px,0.85fr)_minmax(100px,0.85fr)_minmax(140px,1.15fr)_minmax(140px,1.15fr)] gap-3">
-        {/* Search */}
-        <div className="sm:col-span-2 md:col-span-3 lg:col-span-1">
-          <label htmlFor="filter-search" className={LABEL_CLASS}>
-            Search
-          </label>
-          <div className="relative">
-            <Search
-              className="w-4 h-4 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              id="filter-search"
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              disabled={disabled}
-              placeholder="Opening, ECO, or opponent"
-              className={`${INPUT_BASE} pl-8 pr-8`}
-            />
-            {searchInput && !disabled && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchInput("");
-                  onChange({ ...filters, search: "" });
-                }}
-                aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-ink-muted hover:text-ink-primary rounded"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
+    <div className="shrink-0 border-b border-[#2C2924] bg-[#141311]">
+      <div
+        role="search"
+        aria-label="Filter games"
+        className="min-h-[48px] px-4 py-2 sm:py-0 flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-2"
+      >
+        {/* Borderless inline search */}
+        <div className="relative flex-1 min-w-[160px] flex items-center">
+          <Search
+            className="w-3.5 h-3.5 text-[#6B655D] shrink-0 mr-2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            id="filter-search"
+            type="text"
+            aria-label="Search opening, ECO, or opponent"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            disabled={disabled}
+            placeholder="Search opening, ECO, or opponent…"
+            className="w-full h-7 bg-transparent text-[13.5px] text-[#EAE6DF] placeholder-[#6B655D] focus:outline-none pr-6"
+          />
+          {searchInput && !disabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchInput("");
+                onChange({ ...filters, search: "" });
+              }}
+              aria-label="Clear search"
+              className="absolute right-0 p-1 text-[#918B81] hover:text-[#EAE6DF] rounded-[2px]"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
-        {/* Time control */}
-        <div>
-          <label htmlFor="filter-time-class" className={LABEL_CLASS}>
-            Time control
-          </label>
+        <div
+          className="hidden sm:block h-4 w-px bg-[#2C2924] shrink-0"
+          aria-hidden="true"
+        />
+
+        {/* Compact inline controls */}
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0">
           <select
             id="filter-time-class"
+            aria-label="Time control"
             value={filters.timeClass}
             onChange={(e) =>
               onChange({
@@ -109,23 +109,18 @@ export function GameFilters({
               })
             }
             disabled={disabled}
-            className={INPUT_BASE}
+            className={SELECT_CLASS}
           >
-            <option value="">All</option>
-            <option value="bullet">Bullet</option>
-            <option value="blitz">Blitz</option>
+            <option value="">All speeds</option>
             <option value="rapid">Rapid</option>
+            <option value="blitz">Blitz</option>
+            <option value="bullet">Bullet</option>
             <option value="daily">Daily</option>
           </select>
-        </div>
 
-        {/* Color */}
-        <div>
-          <label htmlFor="filter-color" className={LABEL_CLASS}>
-            Color
-          </label>
           <select
             id="filter-color"
+            aria-label="Color"
             value={filters.color}
             onChange={(e) =>
               onChange({
@@ -134,21 +129,16 @@ export function GameFilters({
               })
             }
             disabled={disabled}
-            className={INPUT_BASE}
+            className={SELECT_CLASS}
           >
-            <option value="">All</option>
+            <option value="">Both sides</option>
             <option value="white">White</option>
             <option value="black">Black</option>
           </select>
-        </div>
 
-        {/* Result */}
-        <div>
-          <label htmlFor="filter-result" className={LABEL_CLASS}>
-            Result
-          </label>
           <select
             id="filter-result"
+            aria-label="Result"
             value={filters.result}
             onChange={(e) =>
               onChange({
@@ -157,71 +147,130 @@ export function GameFilters({
               })
             }
             disabled={disabled}
-            className={INPUT_BASE}
+            className={SELECT_CLASS}
           >
-            <option value="">All</option>
-            <option value="win">Win</option>
-            <option value="loss">Loss</option>
-            <option value="draw">Draw</option>
+            <option value="">Any result</option>
+            <option value="win">Wins</option>
+            <option value="loss">Losses</option>
+            <option value="draw">Draws</option>
           </select>
-        </div>
 
-        {/* Date From (UTC) */}
-        <div>
-          <label htmlFor="filter-date-from" className={LABEL_CLASS}>
-            From (UTC)
-          </label>
-          <input
-            id="filter-date-from"
-            type="date"
-            value={filters.dateFrom}
-            onChange={(e) =>
-              onChange({ ...filters, dateFrom: e.target.value })
-            }
-            disabled={disabled}
-            aria-invalid={dateInvalid || undefined}
-            aria-describedby={dateInvalid ? "date-range-error" : undefined}
-            className={dateInputClass}
-          />
-        </div>
-
-        {/* Date To (UTC) */}
-        <div>
-          <label htmlFor="filter-date-to" className={LABEL_CLASS}>
-            To (UTC)
-          </label>
-          <input
-            id="filter-date-to"
-            type="date"
-            value={filters.dateTo}
-            onChange={(e) => onChange({ ...filters, dateTo: e.target.value })}
-            disabled={disabled}
-            aria-invalid={dateInvalid || undefined}
-            aria-describedby={dateInvalid ? "date-range-error" : undefined}
-            className={dateInputClass}
-          />
-        </div>
-      </div>
-
-      {(dateInvalid || activeCount > 0) && (
-        <div className="mt-3 pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div>
-            {dateInvalid ? (
-              <p
-                id="date-range-error"
-                role="alert"
-                className="text-outcome-lossInk font-medium"
+          {/* Dates Popover */}
+          <Popover.Root open={datesOpen} onOpenChange={setDatesOpen}>
+            <Popover.Trigger asChild>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label="Filter by UTC date range"
+                className={`h-7 px-2 rounded-[3px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
+                  dateInvalid
+                    ? "bg-[#281919] text-[#E39A9A]"
+                    : hasDateFilter
+                      ? "bg-[#25231F] text-[#EAE6DF]"
+                      : "bg-transparent hover:bg-[#1E1D19] text-[#B5AFA5]"
+                }`}
               >
-                Start date must be on or before end date.
-              </p>
-            ) : (
-              <p className="text-ink-muted tabular-nums">
-                {activeCount === 1
-                  ? "1 filter active"
-                  : `${activeCount} filters active`}
-              </p>
-            )}
-          </div>
+                <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Dates</span>
+                {hasDateFilter && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      dateInvalid ? "bg-[#C86A6A]" : "bg-[#C49A5C]"
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </Popover.Trigger>
+
+            <Popover.Portal>
+              <Popover.Content
+                side="bottom"
+                align="end"
+                sideOffset={8}
+                className="z-50 w-[276px] bg-[#1B1A17] border border-[#34302A] rounded-[4px] p-3.5 text-[#EAE6DF]"
+              >
+                <div className="flex items-center justify-between mb-2.5">
+                  <span className="text-xs font-semibold text-[#EAE6DF]">
+                    Date range (UTC)
+                  </span>
+                  {hasDateFilter && (
+                    <button
+                      type="button"
+                      onClick={handleClearDates}
+                      className="text-xs font-semibold text-[#C49A5C] hover:text-[#D0A86C]"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-2.5">
+                  <div>
+                    <label
+                      htmlFor="filter-date-from"
+                      className="block text-[11px] font-semibold text-[#918B81] mb-1"
+                    >
+                      From (UTC)
+                    </label>
+                    <input
+                      id="filter-date-from"
+                      type="date"
+                      value={filters.dateFrom}
+                      onChange={(e) =>
+                        onChange({ ...filters, dateFrom: e.target.value })
+                      }
+                      aria-invalid={dateInvalid || undefined}
+                      aria-describedby={
+                        dateInvalid ? "date-range-error-popover" : undefined
+                      }
+                      className={`w-full h-8 px-2.5 bg-[#141311] border rounded-[3px] text-xs text-[#EAE6DF] tabular focus:outline-none ${
+                        dateInvalid
+                          ? "border-[#C86A6A]"
+                          : "border-[#34302A] focus:border-[#C49A5C]"
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="filter-date-to"
+                      className="block text-[11px] font-semibold text-[#918B81] mb-1"
+                    >
+                      To (UTC)
+                    </label>
+                    <input
+                      id="filter-date-to"
+                      type="date"
+                      value={filters.dateTo}
+                      onChange={(e) =>
+                        onChange({ ...filters, dateTo: e.target.value })
+                      }
+                      aria-invalid={dateInvalid || undefined}
+                      aria-describedby={
+                        dateInvalid ? "date-range-error-popover" : undefined
+                      }
+                      className={`w-full h-8 px-2.5 bg-[#141311] border rounded-[3px] text-xs text-[#EAE6DF] tabular focus:outline-none ${
+                        dateInvalid
+                          ? "border-[#C86A6A]"
+                          : "border-[#34302A] focus:border-[#C49A5C]"
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                {dateInvalid && (
+                  <p
+                    id="date-range-error-popover"
+                    role="alert"
+                    className="mt-2.5 text-xs font-semibold text-[#E39A9A]"
+                  >
+                    Start date must be on or before end date.
+                  </p>
+                )}
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
 
           {activeCount > 0 && (
             <button
@@ -230,14 +279,30 @@ export function GameFilters({
                 setSearchInput("");
                 onReset();
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-hairline bg-surface text-ink-primary font-medium hover:bg-subtle transition-colors"
+              className="h-7 px-2 rounded-[3px] text-xs font-semibold text-[#C49A5C] hover:bg-[#25231F] shrink-0 transition-colors"
             >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Reset filters</span>
+              Reset
             </button>
           )}
         </div>
+      </div>
+
+      {/* Persistent inline validation banner if dates are invalid while popover is closed */}
+      {dateInvalid && !datesOpen && (
+        <div
+          role="alert"
+          className="px-4 py-2 border-t border-[#5A2B2B] bg-[#281919] flex items-center justify-between gap-3 text-xs text-[#E39A9A]"
+        >
+          <span>Start date must be on or before end date.</span>
+          <button
+            type="button"
+            onClick={handleClearDates}
+            className="font-semibold text-[#FAF7F2] hover:text-[#C49A5C] shrink-0"
+          >
+            Clear dates
+          </button>
+        </div>
       )}
-    </section>
+    </div>
   );
 }

@@ -91,6 +91,21 @@ export interface GameListItem {
   analysis_status: string;
 }
 
+export interface GamePly {
+  ply_number: number;
+  side_to_move: PlayerColor;
+  san: string;
+  uci: string;
+  fen: string;
+  clock_remaining_sec: number | null;
+  time_spent_sec: number | null;
+}
+
+export interface GameDetail extends GameListItem {
+  pgn: string;
+  plies: GamePly[];
+}
+
 export interface PaginatedGamesResponse {
   items: GameListItem[];
   total: number;

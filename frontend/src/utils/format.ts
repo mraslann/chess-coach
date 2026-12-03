@@ -1,7 +1,21 @@
-import type { GameFiltersState, SyncStatus } from "../api/types";
+import type {
+  GameDetail,
+  GameFiltersState,
+  GamePly,
+  SyncStatus,
+} from "../api/types";
+
+export const STANDARD_START_FEN =
+  "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 const utcDateFormatter = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+const utcShortDateFormatter = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
   timeZone: "UTC",
@@ -22,7 +36,7 @@ const TERMINATION_LABELS: Record<string, string> = {
   timeout: "Timeout",
   abandoned: "Abandoned",
   lose: "Loss",
-  agreed: "Draw agreed",
+  agreed: "Agreement",
   stalemate: "Stalemate",
   repetition: "Repetition",
   insufficient: "Insufficient material",
@@ -38,6 +52,12 @@ const TIME_CLASS_LABELS: Record<string, string> = {
   daily: "Daily",
 };
 
+export interface MovePair {
+  moveNumber: number;
+  white: string | null;
+  black: string | null;
+}
+
 export function formatNumber(value: number): string {
   return integerFormatter.format(value);
 }
@@ -48,6 +68,14 @@ export function formatUtcDate(iso: string): string {
     return iso;
   }
   return utcDateFormatter.format(date);
+}
+
+export function formatShortDateUtc(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return utcShortDateFormatter.format(date);
 }
 
 export function formatUtcTime(iso: string): string {
@@ -67,6 +95,45 @@ export function formatUtcDateTime(iso: string | null | undefined): string {
     return iso;
   }
   return `${utcDateFormatter.format(date)}, ${utcTimeFormatter.format(date)} UTC`;
+}
+
+export function formatRelativeSyncTime(iso: string | null | undefined): string {
+  if (!iso) {
+    return "Not synced yet";
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return "Synced";
+  }
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (diffSec < 60) {
+    return "Synced just now";
+  }
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) {
+    return `Synced ${diffMin}m ago`;
+  }
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) {
+    return `Synced ${diffHours}h ago`;
+  }
+  return `Synced ${utcShortDateFormatter.format(date)}`;
+}
+
+export function formatClockSeconds(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
+    return "—";
+  }
+  const totalSec = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const mm = String(mins).padStart(2, "0");
+  const ss = String(secs).padStart(2, "0");
+  if (hours > 0) {
+    return `${hours}:${mm}:${ss}`;
+  }
+  return `${mm}:${ss}`;
 }
 
 function lookupLabel(
@@ -129,7 +196,7 @@ export function formatTimeControl(raw: string | null | undefined): string {
   if (/^\d+$/.test(trimmed)) {
     const baseSec = Number(trimmed);
     if (baseSec >= 60 && baseSec % 60 === 0) {
-      return `${baseSec / 60} min`;
+      return `${baseSec / 60}+0`;
     }
     if (baseSec >= 60) {
       const mins = Math.floor(baseSec / 60);
@@ -146,6 +213,11 @@ export function formatResultLabel(result: "win" | "loss" | "draw"): string {
   if (result === "win") return "Win";
   if (result === "loss") return "Loss";
   return "Draw";
+}
+
+export function formatMoveCount(moveCount: number): string {
+  if (moveCount === 1) return "1 move";
+  return `${formatNumber(moveCount)} moves`;
 }
 
 export function isSyncStatusActive(
@@ -167,4 +239,76 @@ export function countActiveFilters(filters: GameFiltersState): number {
 
 export function isDateRangeInvalid(dateFrom: string, dateTo: string): boolean {
   return Boolean(dateFrom && dateTo && dateFrom > dateTo);
+}
+
+export function buildMovePairs(plies: GamePly[]): MovePair[] {
+  const pairs: MovePair[] = [];
+  let moveNumber = 1;
+
+  for (const ply of plies) {
+    if (ply.side_to_move === "white") {
+      const last = pairs[pairs.length - 1];
+      if (last && last.black === null) {
+        moveNumber += 1;
+      }
+      pairs.push({ moveNumber, white: ply.san, black: null });
+    } else {
+      const last = pairs[pairs.length - 1];
+      if (last && last.black === null && last.white !== null) {
+        last.black = ply.san;
+      } else {
+        pairs.push({ moveNumber, white: null, black: ply.san });
+      }
+      moveNumber += 1;
+    }
+  }
+
+  return pairs;
+}
+
+export function extractFinalClocks(detail: GameDetail): {
+  whiteClock: number | null;
+  blackClock: number | null;
+} {
+  let whiteClock: number | null = null;
+  let blackClock: number | null = null;
+
+  for (let i = detail.plies.length - 1; i >= 0; i -= 1) {
+    const ply = detail.plies[i];
+    if (ply.clock_remaining_sec === null) {
+      continue;
+    }
+    if (ply.side_to_move === "white" && whiteClock === null) {
+      whiteClock = ply.clock_remaining_sec;
+    } else if (ply.side_to_move === "black" && blackClock === null) {
+      blackClock = ply.clock_remaining_sec;
+    }
+    if (whiteClock !== null && blackClock !== null) {
+      break;
+    }
+  }
+
+  return { whiteClock, blackClock };
+}
+
+export function extractFinalPosition(detail: GameDetail): {
+  fen: string;
+  lastMove?: [string, string];
+} {
+  if (!detail.plies || detail.plies.length === 0) {
+    return {
+      fen: detail.initial_fen || STANDARD_START_FEN,
+      lastMove: undefined,
+    };
+  }
+
+  const lastPly = detail.plies[detail.plies.length - 1];
+  const uci = lastPly.uci?.trim() ?? "";
+  const lastMove: [string, string] | undefined =
+    uci.length >= 4 ? [uci.slice(0, 2), uci.slice(2, 4)] : undefined;
+
+  return {
+    fen: lastPly.fen || detail.initial_fen || STANDARD_START_FEN,
+    lastMove,
+  };
 }
