@@ -1,0 +1,81 @@
+"""FastAPI application bootstrap, CORS, lifespan default user seeding & stale sync recovery."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.api import ensure_default_local_user
+from app.api.accounts import router as accounts_router
+from app.api.games import router as games_router
+from app.api.health import router as health_router
+from app.config import Settings, get_settings
+from app.db import get_session_factory
+from app.engine.health import EngineHealthResult, check_stockfish_health
+from app.ingestion.base import PlatformAdapter
+from app.ingestion.chesscom import ChessComAdapter
+from app.ingestion.sync_service import SyncManager, reconcile_stale_sync_runs
+
+
+def create_app(
+    *,
+    settings: Settings | None = None,
+    session_factory: sessionmaker[Session] | None = None,
+    adapter_factory: Callable[[], PlatformAdapter] | None = None,
+    sync_manager: SyncManager | None = None,
+    engine_health_fn: Callable[[], EngineHealthResult] | None = None,
+) -> FastAPI:
+    """Create and configure the Chess Coach FastAPI application."""
+    resolved_settings = settings or get_settings()
+    resolved_session_factory = session_factory or get_session_factory()
+    resolved_adapter_factory = adapter_factory or (lambda: ChessComAdapter(resolved_settings))
+    resolved_sync_manager = sync_manager or SyncManager(
+        session_factory=resolved_session_factory,
+        adapter_factory=resolved_adapter_factory,
+    )
+    resolved_engine_health_fn = engine_health_fn or (
+        lambda: check_stockfish_health(resolved_settings.stockfish_path)
+    )
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        with application.state.session_factory() as db:
+            ensure_default_local_user(db)
+            reconcile_stale_sync_runs(db)
+        try:
+            yield
+        finally:
+            await application.state.sync_manager.cancel_all()
+
+    application = FastAPI(
+        title="Chess Coach API",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+
+    application.state.settings = resolved_settings
+    application.state.session_factory = resolved_session_factory
+    application.state.adapter_factory = resolved_adapter_factory
+    application.state.sync_manager = resolved_sync_manager
+    application.state.engine_health_fn = resolved_engine_health_fn
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved_settings.cors_origin_list(),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    application.include_router(health_router)
+    application.include_router(accounts_router)
+    application.include_router(games_router)
+
+    return application
+
+
+app = create_app()

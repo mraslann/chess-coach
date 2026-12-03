@@ -1,0 +1,137 @@
+import { useState, type FormEvent } from "react";
+import { Loader2 } from "lucide-react";
+import { getErrorMessage } from "../api/client";
+import { SightlineKnightIcon } from "./BrandMark";
+
+interface OnboardingViewProps {
+  userAgentConfigured: boolean;
+  onConnect: (username: string) => Promise<void>;
+}
+
+export function OnboardingView({
+  userAgentConfigured,
+  onConnect,
+}: OnboardingViewProps) {
+  const [username, setUsername] = useState("");
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = username.trim();
+    if (!trimmed) {
+      setConnectError("Enter your public Chess.com username to continue.");
+      return;
+    }
+
+    setConnectError(null);
+    setConnecting(true);
+    try {
+      await onConnect(trimmed);
+      setUsername("");
+    } catch (err) {
+      setConnectError(
+        getErrorMessage(err, "Unable to connect this Chess.com account.")
+      );
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  return (
+    <main
+      aria-labelledby="onboarding-heading"
+      className="flex-1 min-h-0 bg-[#121110] overflow-y-auto flex items-center justify-center p-6 sm:p-8"
+    >
+      <div className="w-full max-w-[420px]">
+        <SightlineKnightIcon size={36} className="mb-5" />
+
+        <h1
+          id="onboarding-heading"
+          className="text-[26px] font-bold tracking-[-0.025em] text-[#EFECE6] leading-tight"
+        >
+          Bring your games to the board.
+        </h1>
+
+        <p className="mt-2.5 text-[14.5px] leading-relaxed text-[#8E887E]">
+          Enter your public Chess.com username to import your standard chess
+          archive locally. Recent months sync first.
+        </p>
+
+        <form onSubmit={handleSubmit} noValidate className="mt-6">
+          <label
+            htmlFor="onboarding-username"
+            className="block text-xs font-semibold text-[#B6B0A6] mb-1.5"
+          >
+            Chess.com username
+          </label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              id="onboarding-username"
+              type="text"
+              value={username}
+              onChange={(e) => {
+                setUsername(e.target.value);
+                if (connectError) setConnectError(null);
+              }}
+              placeholder="e.g. MagnusCarlsen"
+              autoComplete="username"
+              spellCheck={false}
+              disabled={connecting}
+              aria-invalid={connectError ? true : undefined}
+              aria-describedby={
+                connectError ? "onboarding-username-error" : undefined
+              }
+              className={`flex-1 h-10 px-3 bg-[#1A1916] border rounded-[4px] text-sm text-[#EFECE6] placeholder-[#5E5952] focus:outline-none disabled:opacity-60 ${
+                connectError
+                  ? "border-[#CA6C6C]"
+                  : "border-[#322E28] focus:border-[#C89B54]"
+              }`}
+            />
+            <button
+              type="submit"
+              disabled={connecting}
+              className="h-10 px-4 rounded-[4px] bg-[#C89B54] hover:bg-[#D5AA64] text-[#121110] text-[13.5px] font-bold transition-colors shrink-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+            >
+              {connecting ? (
+                <>
+                  <Loader2
+                    className="w-4 h-4 motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                  <span>Connecting…</span>
+                </>
+              ) : (
+                <span>Connect</span>
+              )}
+            </button>
+          </div>
+
+          {connectError && (
+            <p
+              id="onboarding-username-error"
+              role="alert"
+              className="mt-2.5 text-xs leading-relaxed text-[#E39A9A]"
+            >
+              {connectError}
+            </p>
+          )}
+
+          {!userAgentConfigured && !connectError && (
+            <p className="mt-2.5 text-xs leading-relaxed text-[#E2BD7C]">
+              Outbound Chess.com requests are paused until{" "}
+              <span className="px-1 py-0.5 bg-[#1F1B14] border border-[#4A3A22] text-[#EFECE6] rounded-[2px] font-semibold">
+                CHESSCOM_USER_AGENT
+              </span>{" "}
+              is configured with real contact info in your environment file.
+            </p>
+          )}
+
+          <p className="mt-2.5 text-xs text-[#68635B]">
+            Uses Chess.com&apos;s public read-only API. Independent tool, not affiliated with Chess.com.
+          </p>
+        </form>
+      </div>
+    </main>
+  );
+}
