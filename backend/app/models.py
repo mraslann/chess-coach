@@ -330,8 +330,8 @@ class AnalysisSettings(Base):
     __table_args__ = (
         UniqueConstraint("user_id", name="uq_analysis_settings_user_id"),
         CheckConstraint(
-            "default_depth_preset IN ('standard', 'deep')",
-            name="ck_analysis_settings_default_depth_preset",
+            "default_depth >= 8 AND default_depth <= 26",
+            name="ck_analysis_settings_default_depth",
         ),
     )
 
@@ -340,9 +340,7 @@ class AnalysisSettings(Base):
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     background_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    default_depth_preset: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="standard"
-    )
+    default_depth: Mapped[int] = mapped_column(Integer, nullable=False, default=14)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
     )

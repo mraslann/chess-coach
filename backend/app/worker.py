@@ -110,7 +110,7 @@ class AnalysisWorker:
 
         # Phase 2: Run Stockfish & pure scoring strictly outside ANY database session
         try:
-            timeout_sec = self._settings.timeout_sec_for_preset(snapshot.depth_preset)
+            timeout_sec = self._settings.timeout_sec_for_depth(snapshot.target_depth)
             output = analyze_game_snapshot(
                 snapshot,
                 analyzer=self._get_analyzer(),

@@ -25,16 +25,48 @@ NORMAL_PRIORITY = 0
 HIGH_PRIORITY = 10
 ACTIVE_JOB_STATUSES = ("queued", "running")
 _MAX_ERROR_MESSAGE_LEN = 500
+_MIN_ALLOWED_DEPTH = 8
+_MAX_ALLOWED_DEPTH = 26
+_DEEP_PRESET_THRESHOLD = 18
 
 
 def _normalize_preset(raw: str | None) -> DepthPreset:
     return "deep" if raw == "deep" else "standard"
 
 
+def _preset_for_depth(target_depth: int) -> DepthPreset:
+    return "deep" if target_depth >= _DEEP_PRESET_THRESHOLD else "standard"
+
+
+def _validate_depth(depth: int) -> int:
+    if not (_MIN_ALLOWED_DEPTH <= depth <= _MAX_ALLOWED_DEPTH):
+        raise ValueError(
+            f"Analysis depth must be between {_MIN_ALLOWED_DEPTH} and {_MAX_ALLOWED_DEPTH}."
+        )
+    return depth
+
+
+def _resolve_target_depth(
+    *,
+    target_depth: int | None,
+    depth_preset: DepthPreset | None,
+    default_depth: int,
+    settings: Settings,
+) -> tuple[int, DepthPreset]:
+    if target_depth is not None:
+        resolved_depth = _validate_depth(target_depth)
+    elif depth_preset is not None:
+        resolved_depth = _validate_depth(settings.depth_for_preset(depth_preset))
+    else:
+        resolved_depth = _validate_depth(default_depth)
+    return resolved_depth, _preset_for_depth(resolved_depth)
+
+
 def get_or_create_analysis_settings(
     db: Session,
     user_id: int,
     *,
+    default_depth: int = 14,
     now_fn: Callable[[], datetime] = utc_now,
 ) -> AnalysisSettings:
     """Fetch or lazily auto-provision persistent user-scoped AnalysisSettings."""
@@ -45,7 +77,7 @@ def get_or_create_analysis_settings(
     prefs = AnalysisSettings(
         user_id=user_id,
         background_paused=False,
-        default_depth_preset="standard",
+        default_depth=_validate_depth(default_depth),
         updated_at=now_fn(),
     )
     db.add(prefs)
@@ -65,18 +97,31 @@ def update_analysis_settings(
     db: Session,
     user_id: int,
     *,
+    settings: Settings | None = None,
     background_paused: bool | None = None,
+    default_depth: int | None = None,
     default_depth_preset: DepthPreset | None = None,
     now_fn: Callable[[], datetime] = utc_now,
 ) -> AnalysisSettings:
-    """Update persistent pause state and/or default depth preset for `user_id`."""
-    prefs = get_or_create_analysis_settings(db, user_id, now_fn=now_fn)
+    """Update persistent pause state and/or default analysis depth for `user_id`."""
+    fallback_default = settings.stockfish_standard_depth if settings is not None else 14
+    prefs = get_or_create_analysis_settings(
+        db, user_id, default_depth=fallback_default, now_fn=now_fn
+    )
     changed = False
     if background_paused is not None:
         prefs.background_paused = background_paused
         changed = True
-    if default_depth_preset is not None:
-        prefs.default_depth_preset = _normalize_preset(default_depth_preset)
+    if default_depth is not None:
+        prefs.default_depth = _validate_depth(default_depth)
+        changed = True
+    elif default_depth_preset is not None:
+        mapped_depth = (
+            settings.depth_for_preset(default_depth_preset)
+            if settings is not None
+            else (20 if default_depth_preset == "deep" else 14)
+        )
+        prefs.default_depth = _validate_depth(mapped_depth)
         changed = True
     if changed:
         prefs.updated_at = now_fn()
@@ -93,7 +138,9 @@ def get_analysis_status(
     now_fn: Callable[[], datetime] = utc_now,
 ) -> AnalysisStatusResponse:
     """Aggregate game analysis coverage counts, pause/depth preferences, and active game."""
-    prefs = get_or_create_analysis_settings(db, user_id, now_fn=now_fn)
+    prefs = get_or_create_analysis_settings(
+        db, user_id, default_depth=settings.stockfish_standard_depth, now_fn=now_fn
+    )
 
     rows = db.execute(
         select(Game.analysis_status, func.count(Game.id))
@@ -124,7 +171,10 @@ def get_analysis_status(
         pending_games=pending_games,
         failed_games=failed_games,
         background_paused=prefs.background_paused,
-        default_depth_preset=_normalize_preset(prefs.default_depth_preset),
+        default_depth=prefs.default_depth,
+        min_depth=settings.analysis_min_depth,
+        max_depth=settings.analysis_max_depth,
+        default_depth_preset=_preset_for_depth(prefs.default_depth),
         standard_depth=settings.stockfish_standard_depth,
         deep_depth=settings.stockfish_deep_depth,
         active_game_id=active_game_id,
@@ -248,6 +298,7 @@ def enqueue_game_analysis(
     game_id: int,
     *,
     settings: Settings,
+    target_depth: int | None = None,
     depth_preset: DepthPreset | None = None,
     force: bool = False,
     priority: int = HIGH_PRIORITY,
@@ -262,9 +313,15 @@ def enqueue_game_analysis(
     if game is None:
         raise LookupError("Game not found.")
 
-    prefs = get_or_create_analysis_settings(db, user_id, now_fn=now_fn)
-    resolved_preset = _normalize_preset(depth_preset or prefs.default_depth_preset)
-    target_depth = settings.depth_for_preset(resolved_preset)
+    prefs = get_or_create_analysis_settings(
+        db, user_id, default_depth=settings.stockfish_standard_depth, now_fn=now_fn
+    )
+    resolved_depth, resolved_preset = _resolve_target_depth(
+        target_depth=target_depth,
+        depth_preset=depth_preset,
+        default_depth=prefs.default_depth,
+        settings=settings,
+    )
 
     active = _find_active_job(db, game.id)
     if active is not None:
@@ -274,7 +331,7 @@ def enqueue_game_analysis(
             active=active,
             priority=priority,
             resolved_preset=resolved_preset,
-            target_depth=target_depth,
+            target_depth=resolved_depth,
             running_analysis_status=game.analysis_status,
             sync_game_status=True,
         )
@@ -283,8 +340,8 @@ def enqueue_game_analysis(
         existing_depth = (
             game.analysis_summary.analysis_depth if game.analysis_summary is not None else 0
         )
-        is_depth_upgrade = game.ply_count >= 1 and target_depth > existing_depth
-        if not force and not is_depth_upgrade:
+        is_depth_change = game.ply_count >= 1 and resolved_depth != existing_depth
+        if not force and not is_depth_change:
             return EnqueueGameAnalysisResponse(
                 game_id=game.id,
                 analysis_status="analyzed",
@@ -300,7 +357,7 @@ def enqueue_game_analysis(
         game_id=game.id,
         priority=priority,
         depth_preset=resolved_preset,
-        target_depth=target_depth,
+        target_depth=resolved_depth,
         max_attempts=settings.analysis_max_attempts,
         created_at=now_fn(),
     )
@@ -320,7 +377,7 @@ def enqueue_game_analysis(
                 active=existing,
                 priority=priority,
                 resolved_preset=resolved_preset,
-                target_depth=target_depth,
+                target_depth=resolved_depth,
                 running_analysis_status="running",
                 sync_game_status=False,
             )
@@ -344,13 +401,21 @@ def enqueue_batch_analysis(
     *,
     settings: Settings,
     scope: Literal["latest_50", "all_remaining"],
+    target_depth: int | None = None,
     depth_preset: DepthPreset | None = None,
     now_fn: Callable[[], datetime] = utc_now,
 ) -> BatchEnqueueResponse:
     """Enqueue newest unanalyzed (pending/failed) games at normal priority (FR-005)."""
-    prefs = get_or_create_analysis_settings(db, user_id, now_fn=now_fn)
-    resolved_preset = _normalize_preset(depth_preset or prefs.default_depth_preset)
-    target_depth = settings.depth_for_preset(resolved_preset)
+    prefs = get_or_create_analysis_settings(
+        db, user_id, default_depth=settings.stockfish_standard_depth, now_fn=now_fn
+    )
+    resolved_depth, resolved_preset = _resolve_target_depth(
+        target_depth=target_depth,
+        depth_preset=depth_preset,
+        default_depth=prefs.default_depth,
+        settings=settings,
+    )
+    target_depth = resolved_depth
 
     active_game_ids = set(
         db.scalars(
@@ -430,9 +495,11 @@ def auto_enqueue_imported_games(
         return 0
 
     unique_ids = list(dict.fromkeys(game_ids))
-    prefs = get_or_create_analysis_settings(db, user_id, now_fn=now_fn)
-    resolved_preset = _normalize_preset(prefs.default_depth_preset)
-    target_depth = settings.depth_for_preset(resolved_preset)
+    prefs = get_or_create_analysis_settings(
+        db, user_id, default_depth=settings.stockfish_standard_depth, now_fn=now_fn
+    )
+    target_depth = _validate_depth(prefs.default_depth)
+    resolved_preset = _preset_for_depth(target_depth)
 
     active_game_ids = set(
         db.scalars(

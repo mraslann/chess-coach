@@ -43,13 +43,14 @@ interface BoardStageProps {
   detailLoading: boolean;
   detailError: string | null;
   isVisible: boolean;
+  defaultDepth: number;
   deepDepth: number;
   analysisActionLoading: boolean;
   analysisActionError: string | null;
   onRetryDetail: () => void;
   onRequestAnalyze: (
     gameId: number,
-    options?: { depth_preset?: DepthPreset; force?: boolean }
+    options?: { target_depth?: number; depth_preset?: DepthPreset; force?: boolean }
   ) => Promise<void>;
   onBackToList?: () => void;
   emptyReason?: EmptyStageReason;
@@ -136,6 +137,7 @@ export function BoardStage({
   detailLoading,
   detailError,
   isVisible,
+  defaultDepth,
   deepDepth,
   analysisActionLoading,
   analysisActionError,
@@ -373,12 +375,24 @@ export function BoardStage({
   const analysisDepth =
     summary?.analysis_depth ?? matchedDetail?.analysis_depth ?? game.analysis_depth ?? null;
   const targetDepth = matchedDetail?.analysis_target_depth ?? null;
-  const canDeepUpgrade =
+  const hasAnalyzedPlies =
     isAnalyzed &&
     (game.ply_count >= 1 || totalPlies >= 1) &&
     analysisDepth !== null &&
-    analysisDepth > 0 &&
-    analysisDepth < deepDepth;
+    analysisDepth > 0;
+  const upgradeTargetDepth = !hasAnalyzedPlies
+    ? null
+    : defaultDepth > analysisDepth
+      ? defaultDepth
+      : analysisDepth < deepDepth
+        ? deepDepth
+        : null;
+  const upgradeButtonLabel =
+    upgradeTargetDepth === null
+      ? null
+      : defaultDepth > (analysisDepth ?? 0)
+        ? `Re-analyze (D${upgradeTargetDepth})`
+        : `Deep analyze (D${upgradeTargetDepth})`;
 
   const activeMoveNumber = activePly
     ? moveNumberByPly.get(activePly.ply_number) ??
@@ -796,18 +810,18 @@ export function BoardStage({
                       Depth {analysisDepth}
                     </span>
                   )}
-                  {canDeepUpgrade && (
+                  {upgradeTargetDepth !== null && upgradeButtonLabel && (
                     <button
                       type="button"
                       disabled={analysisActionLoading}
                       onClick={() => {
                         void onRequestAnalyze(game.id, {
-                          depth_preset: "deep",
+                          target_depth: upgradeTargetDepth,
                         });
                       }}
                       className="text-[11px] font-semibold text-[#C89B54] hover:text-[#E2BD7C] transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                     >
-                      Deep analyze
+                      {upgradeButtonLabel}
                     </button>
                   )}
                 </div>

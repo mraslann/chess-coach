@@ -48,10 +48,12 @@ class Settings(BaseSettings):
     stockfish_threads: int = Field(default=2, ge=1, le=32)
     stockfish_hash_mb: int = Field(default=128, ge=16, le=4096)
     stockfish_multipv: int = Field(default=3, ge=1, le=5)
-    stockfish_standard_depth: int = Field(default=14, ge=1, le=40)
+    stockfish_standard_depth: int = Field(default=14, ge=8, le=26)
     stockfish_standard_timeout_ms: int = Field(default=8000, ge=500, le=120000)
-    stockfish_deep_depth: int = Field(default=20, ge=1, le=40)
+    stockfish_deep_depth: int = Field(default=20, ge=8, le=26)
     stockfish_deep_timeout_ms: int = Field(default=20000, ge=1000, le=300000)
+    analysis_min_depth: int = Field(default=10, ge=8, le=24)
+    analysis_max_depth: int = Field(default=24, ge=10, le=26)
     auto_analyze_initial_limit: int = Field(default=20, ge=0, le=500)
     analysis_worker_poll_interval_sec: float = Field(default=1.0, ge=0.1, le=30.0)
     analysis_lease_timeout_sec: int = Field(default=180, ge=10, le=3600)
@@ -72,6 +74,14 @@ class Settings(BaseSettings):
 
     def depth_for_preset(self, preset: str) -> int:
         return self.stockfish_deep_depth if preset == "deep" else self.stockfish_standard_depth
+
+    def timeout_sec_for_depth(self, target_depth: int) -> float:
+        ms = (
+            self.stockfish_deep_timeout_ms
+            if target_depth >= 18
+            else self.stockfish_standard_timeout_ms
+        )
+        return ms / 1000.0
 
     def timeout_sec_for_preset(self, preset: str) -> float:
         ms = (

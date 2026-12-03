@@ -45,7 +45,9 @@ def patch_analysis_settings(
     update_analysis_settings(
         db,
         user.id,
+        settings=settings,
         background_paused=payload.background_paused,
+        default_depth=payload.default_depth,
         default_depth_preset=payload.default_depth_preset,
     )
     return get_analysis_status(db, user.id, settings=settings)
@@ -66,6 +68,7 @@ def trigger_game_analysis(
             user.id,
             game_id,
             settings=settings,
+            target_depth=request_data.target_depth,
             depth_preset=request_data.depth_preset,
             force=request_data.force,
         )
@@ -88,5 +91,6 @@ def trigger_batch_analysis(
         user.id,
         settings=settings,
         scope=payload.scope,
+        target_depth=payload.target_depth,
         depth_preset=payload.depth_preset,
     )

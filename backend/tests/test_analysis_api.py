@@ -51,6 +51,9 @@ def test_analysis_status_settings_single_enqueue_batch_and_enriched_games_api(
             "pending_games": 3,
             "failed_games": 0,
             "background_paused": False,
+            "default_depth": valid_settings.stockfish_standard_depth,
+            "min_depth": valid_settings.analysis_min_depth,
+            "max_depth": valid_settings.analysis_max_depth,
             "default_depth_preset": "standard",
             "standard_depth": valid_settings.stockfish_standard_depth,
             "deep_depth": valid_settings.stockfish_deep_depth,
@@ -237,3 +240,98 @@ def test_failed_game_detail_exposes_analysis_error(
         assert body["analysis_status"] == "failed"
         assert body["analysis_error"] == "Engine process exited unexpectedly."
         assert body["analysis_target_depth"] is None
+
+
+def test_configurable_depth_slider_validation_persistence_and_reanalysis(
+    valid_settings: Settings,
+    session_factory: sessionmaker[Session],
+    healthy_engine_probe: EngineHealthResult,
+) -> None:
+    with session_factory() as db:
+        _, _, games = _seed_account_and_games(db, count=2)
+        g1_id, g2_id = games[0].id, games[1].id
+
+    with _make_client(valid_settings, session_factory, healthy_engine_probe) as client:
+        # 1. Validation rejects depths < 8 or > 26 with 422
+        assert client.patch("/api/analysis/settings", json={"default_depth": 7}).status_code == 422
+        assert client.patch("/api/analysis/settings", json={"default_depth": 27}).status_code == 422
+        assert (
+            client.post(f"/api/analysis/games/{g1_id}", json={"target_depth": 7}).status_code == 422
+        )
+        assert (
+            client.post(f"/api/analysis/games/{g1_id}", json={"target_depth": 27}).status_code
+            == 422
+        )
+        assert (
+            client.post(
+                "/api/analysis/batch", json={"scope": "latest_50", "target_depth": 5}
+            ).status_code
+            == 422
+        )
+
+        # 2. Persist custom slider depth (12) and verify default_depth takes precedence over preset
+        p1 = client.patch(
+            "/api/analysis/settings",
+            json={"default_depth": 12, "default_depth_preset": "deep"},
+        )
+        assert p1.status_code == 200
+        assert p1.json()["default_depth"] == 12
+        assert p1.json()["default_depth_preset"] == "standard"
+
+        # Enqueue g1 using persisted default_depth = 12
+        e1 = client.post(f"/api/analysis/games/{g1_id}")
+        assert e1.status_code == 200
+        assert e1.json()["target_depth"] == 12
+        assert e1.json()["depth_preset"] == "standard"
+
+        analyzer = FakeEngineAnalyzer()
+        worker = AnalysisWorker(
+            session_factory=session_factory,
+            settings=valid_settings,
+            analyzer=analyzer,
+        )
+        assert worker.process_once() is True
+        # Depth 12 (< 18) uses standard timeout (8.0s)
+        assert analyzer.calls[-1]["depth"] == 12
+        assert (
+            analyzer.calls[-1]["timeout_sec"]
+            == valid_settings.stockfish_standard_timeout_ms / 1000.0
+        )
+
+        # 3. Raise default_depth to 18 and verify re-analysis at deeper custom depth 18 & 22
+        p2 = client.patch("/api/analysis/settings", json={"default_depth": 18})
+        assert p2.status_code == 200
+        assert p2.json()["default_depth"] == 18
+        assert p2.json()["default_depth_preset"] == "deep"
+
+        re18 = client.post(f"/api/analysis/games/{g1_id}", json={"target_depth": 18})
+        assert re18.status_code == 200
+        assert re18.json()["action"] == "enqueued"
+        assert re18.json()["target_depth"] == 18
+        assert re18.json()["depth_preset"] == "deep"
+
+        assert worker.process_once() is True
+        # Depth 18 (>= 18) uses deep hang-protection timeout (20.0s)
+        assert analyzer.calls[-1]["depth"] == 18
+        assert (
+            analyzer.calls[-1]["timeout_sec"]
+            == valid_settings.stockfish_deep_timeout_ms / 1000.0
+        )
+
+        detail = client.get(f"/api/games/{g1_id}").json()
+        assert detail["analysis_summary"]["analysis_depth"] == 18
+
+        # Same depth (18) without force -> idempotent no-op
+        same = client.post(f"/api/analysis/games/{g1_id}", json={"target_depth": 18})
+        assert same.status_code == 200
+        assert same.json()["action"] == "already_analyzed"
+
+        # Custom target_depth = 22 on g2 via batch
+        batch = client.post(
+            "/api/analysis/batch", json={"scope": "latest_50", "target_depth": 22}
+        )
+        assert batch.status_code == 200
+        assert batch.json()["enqueued_count"] == 1
+        assert batch.json()["target_depth"] == 22
+        assert batch.json()["depth_preset"] == "deep"
+        assert g2_id > 0

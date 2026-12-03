@@ -676,7 +676,7 @@ export function App() {
   const handleRequestAnalyze = useCallback(
     async (
       gameId: number,
-      options?: { depth_preset?: DepthPreset; force?: boolean }
+      options?: { target_depth?: number; depth_preset?: DepthPreset; force?: boolean }
     ) => {
       setStageAnalyzeBusy(true);
       setStageAnalyzeError(null);
@@ -714,6 +714,7 @@ export function App() {
   const handleUpdateAnalysisSettings = useCallback(
     async (payload: {
       background_paused?: boolean;
+      default_depth?: number;
       default_depth_preset?: DepthPreset;
     }) => {
       setAnalysisPopoverBusy(true);
@@ -997,6 +998,7 @@ export function App() {
             detailLoading={detailLoading}
             detailError={detailError}
             isVisible={isDesktop || mobileView === "board"}
+            defaultDepth={analysisStatus?.default_depth ?? 14}
             deepDepth={analysisStatus?.deep_depth ?? 20}
             analysisActionLoading={stageAnalyzeBusy}
             analysisActionError={stageAnalyzeError}

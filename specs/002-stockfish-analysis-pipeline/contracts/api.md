@@ -18,6 +18,9 @@ Returns overall analysis coverage counts, active worker/pause settings, and conf
   "pending_games": 118,
   "failed_games": 0,
   "background_paused": false,
+  "default_depth": 14,
+  "min_depth": 10,
+  "max_depth": 24,
   "default_depth_preset": "standard",
   "standard_depth": 14,
   "deep_depth": 20,
@@ -29,16 +32,16 @@ Returns overall analysis coverage counts, active worker/pause settings, and conf
 
 ## 2. `PATCH /api/analysis/settings`
 
-Persists user-scoped background pause preference and/or default local depth preset.
+Persists user-scoped background pause preference and/or default local analysis depth (`8–26`; UI slider `10–24`).
 
 **Request (`AnalysisSettingsUpdateRequest`)**:
 ```json
 {
   "background_paused": true,
-  "default_depth_preset": "deep"
+  "default_depth": 18
 }
 ```
-(Both fields optional; omitting a field leaves its stored value unchanged.)
+(Both fields optional; legacy `default_depth_preset` is also accepted as a fallback when `default_depth` is omitted.)
 
 **Response `200 OK`**: Returns updated `AnalysisStatusResponse`.
 
@@ -51,13 +54,13 @@ Enqueues or promotes a single game at high priority (`priority = 10`).
 **Request (`EnqueueGameAnalysisRequest`, optional JSON body)**:
 ```json
 {
-  "depth_preset": "deep",
+  "target_depth": 20,
   "force": false
 }
 ```
-- `depth_preset`: `"standard" | "deep" | null` (defaults to user's persisted `default_depth_preset`).
+- `target_depth`: `int | null` (`8..26`, defaults to user's persisted `default_depth`; legacy `depth_preset` accepted if `target_depth` omitted).
 - `force`: `bool` (default `false`). When a game is already `analyzed`:
-  - If requested `target_depth > existing.analysis_depth`: automatically enqueues high-priority depth upgrade (`action = "enqueued"`).
+  - If requested `target_depth != existing.analysis_depth`: automatically enqueues high-priority re-analysis (`action = "enqueued"`).
   - Else if `force == true`: enqueues high-priority forced re-analysis (`action = "enqueued"`).
   - Else: idempotent no-op (`action = "already_analyzed"`).
 - If game already has a `queued` job: promotes `priority` to `10` (and upgrades `target_depth`/`depth_preset` if deeper), returning `action = "promoted"`.

@@ -125,6 +125,9 @@ export interface AnalysisStatus {
   pending_games: number;
   failed_games: number;
   background_paused: boolean;
+  default_depth: number;
+  min_depth: number;
+  max_depth: number;
   default_depth_preset: DepthPreset;
   standard_depth: number;
   deep_depth: number;

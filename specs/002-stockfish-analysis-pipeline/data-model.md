@@ -16,7 +16,7 @@ User-scoped persistent preferences for local background analysis (1:1 per `User`
 | `id` | `Integer` | PK, autoincrement | Surrogate primary key |
 | `user_id` | `Integer` | FK → `users.id` (`ON DELETE CASCADE`), `NOT NULL`, `UNIQUE` (`uq_analysis_settings_user_id`) | Owning user |
 | `background_paused` | `Boolean` | `NOT NULL`, default `False` | When `True`, worker skips `priority <= 0` jobs while still serving `priority > 0` on-demand jobs |
-| `default_depth_preset` | `String(16)` | `NOT NULL`, default `'standard'`, CHECK `IN ('standard', 'deep')` | Default preset for auto-analysis, batch triggers, and single-game Analyze |
+| `default_depth` | `Integer` | `NOT NULL`, default `14`, CHECK `default_depth >= 8 AND default_depth <= 26` | User-configurable default local search depth (UI slider `10–24`) |
 | `updated_at` | `UTCDateTime` | `NOT NULL`, default `utc_now` | Last settings change timestamp (UTC) |
 
 ---

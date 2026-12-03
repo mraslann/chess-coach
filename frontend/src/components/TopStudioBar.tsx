@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import type {
   AnalysisStatus,
   BatchAnalysisScope,
-  DepthPreset,
   HealthResponse,
   LinkedAccountSummary,
   SyncMode,
@@ -32,10 +31,17 @@ interface TopStudioBarProps {
   onRequestUnlink: () => void;
   onUpdateAnalysisSettings: (payload: {
     background_paused?: boolean;
-    default_depth_preset?: DepthPreset;
+    default_depth?: number;
   }) => Promise<void>;
   onEnqueueBatchAnalysis: (scope: BatchAnalysisScope) => Promise<void>;
   onOpenAccountMenu?: () => void;
+}
+
+function getDepthHintLabel(depth: number): string {
+  if (depth <= 13) return "Fast";
+  if (depth <= 16) return "Balanced";
+  if (depth <= 20) return "Deep";
+  return "Maximum";
 }
 
 function getSyncDotClass(isSyncing: boolean, hasSyncProblem: boolean): string {
@@ -176,10 +182,23 @@ export function TopStudioBar({
 
   const syncDisabled = isSyncing || !userAgentConfigured;
 
-  const standardDepth = analysisStatus?.standard_depth ?? 14;
-  const deepDepth = analysisStatus?.deep_depth ?? 20;
-  const activePreset: DepthPreset =
-    analysisStatus?.default_depth_preset ?? "standard";
+  const minDepth = analysisStatus?.min_depth ?? 10;
+  const maxDepth = analysisStatus?.max_depth ?? 24;
+  const persistedDepth = analysisStatus?.default_depth ?? 14;
+  const [draftDepth, setDraftDepth] = useState(persistedDepth);
+
+  useEffect(() => {
+    setDraftDepth(persistedDepth);
+  }, [persistedDepth]);
+
+  function commitDepthChange(nextDepth: number): void {
+    const clamped = Math.max(minDepth, Math.min(maxDepth, Math.round(nextDepth)));
+    setDraftDepth(clamped);
+    if (clamped !== persistedDepth && !analysisBusy) {
+      void onUpdateAnalysisSettings({ default_depth: clamped });
+    }
+  }
+
   const backgroundPaused = analysisStatus?.background_paused ?? false;
   const analyzedCount = analysisStatus?.analyzed_games ?? 0;
   const totalCount = analysisStatus?.total_games ?? account?.games_count ?? 0;
@@ -417,50 +436,57 @@ export function TopStudioBar({
                       )}
                     </div>
 
-                    {/* Local depth preset segmented control */}
-                    <div
-                      role="group"
-                      aria-label="Default analysis depth preset"
-                      className="grid grid-cols-2 p-0.5 rounded-[4px] bg-[#151412] border border-[#272420] gap-0.5"
-                    >
-                      <button
-                        type="button"
+                    {/* Configurable local analysis depth slider */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                        <label
+                          htmlFor="analysis-depth-slider"
+                          className="text-[#9A948A]"
+                        >
+                          Analysis depth
+                        </label>
+                        <span className="font-semibold text-[#EFECE6] tabular">
+                          Depth {draftDepth} ·{" "}
+                          <span className="text-[#C89B54]">
+                            {getDepthHintLabel(draftDepth)}
+                          </span>
+                        </span>
+                      </div>
+                      <input
+                        id="analysis-depth-slider"
+                        type="range"
+                        min={minDepth}
+                        max={maxDepth}
+                        step={1}
                         disabled={analysisBusy}
-                        aria-pressed={activePreset === "standard"}
-                        onClick={() => {
-                          if (activePreset !== "standard") {
-                            void onUpdateAnalysisSettings({
-                              default_depth_preset: "standard",
-                            });
+                        value={draftDepth}
+                        aria-label="Default analysis depth"
+                        aria-valuetext={`Depth ${draftDepth}, ${getDepthHintLabel(draftDepth)}`}
+                        onChange={(e) => {
+                          setDraftDepth(Number(e.target.value));
+                        }}
+                        onPointerUp={() => commitDepthChange(draftDepth)}
+                        onKeyUp={(e) => {
+                          if (
+                            e.key === "ArrowLeft" ||
+                            e.key === "ArrowRight" ||
+                            e.key === "ArrowUp" ||
+                            e.key === "ArrowDown" ||
+                            e.key === "Home" ||
+                            e.key === "End" ||
+                            e.key === "PageUp" ||
+                            e.key === "PageDown"
+                          ) {
+                            commitDepthChange(draftDepth);
                           }
                         }}
-                        className={`h-7 rounded-[3px] text-[11.5px] tabular transition-colors disabled:opacity-50 ${
-                          activePreset === "standard"
-                            ? "bg-[#24221E] text-[#EFECE6] font-semibold"
-                            : "text-[#8E887E] hover:text-[#D6D1C7]"
-                        }`}
-                      >
-                        Standard (D{standardDepth})
-                      </button>
-                      <button
-                        type="button"
-                        disabled={analysisBusy}
-                        aria-pressed={activePreset === "deep"}
-                        onClick={() => {
-                          if (activePreset !== "deep") {
-                            void onUpdateAnalysisSettings({
-                              default_depth_preset: "deep",
-                            });
-                          }
-                        }}
-                        className={`h-7 rounded-[3px] text-[11.5px] tabular transition-colors disabled:opacity-50 ${
-                          activePreset === "deep"
-                            ? "bg-[#24221E] text-[#C89B54] font-semibold"
-                            : "text-[#8E887E] hover:text-[#D6D1C7]"
-                        }`}
-                      >
-                        Deep (D{deepDepth})
-                      </button>
+                        onBlur={() => commitDepthChange(draftDepth)}
+                        className="w-full h-1.5 rounded-full bg-[#272420] accent-[#C89B54] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      />
+                      <div className="flex items-center justify-between text-[10px] text-[#68635B] tabular select-none">
+                        <span>{minDepth}</span>
+                        <span>{maxDepth}</span>
+                      </div>
                     </div>
 
                     {/* Pause/Resume & opt-in batch actions */}

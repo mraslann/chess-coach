@@ -208,6 +208,9 @@ class AnalysisStatusResponse(BaseModel):
     pending_games: int
     failed_games: int
     background_paused: bool
+    default_depth: int
+    min_depth: int
+    max_depth: int
     default_depth_preset: DepthPreset
     standard_depth: int
     deep_depth: int
@@ -216,10 +219,12 @@ class AnalysisStatusResponse(BaseModel):
 
 class AnalysisSettingsUpdateRequest(BaseModel):
     background_paused: bool | None = None
+    default_depth: int | None = Field(default=None, ge=8, le=26)
     default_depth_preset: DepthPreset | None = None
 
 
 class EnqueueGameAnalysisRequest(BaseModel):
+    target_depth: int | None = Field(default=None, ge=8, le=26)
     depth_preset: DepthPreset | None = None
     force: bool = False
 
@@ -236,6 +241,7 @@ class EnqueueGameAnalysisResponse(BaseModel):
 
 class BatchEnqueueRequest(BaseModel):
     scope: Literal["latest_50", "all_remaining"]
+    target_depth: int | None = Field(default=None, ge=8, le=26)
     depth_preset: DepthPreset | None = None
 
 

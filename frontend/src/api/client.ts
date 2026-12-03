@@ -255,6 +255,7 @@ export async function getAnalysisStatus(
 
 export async function updateAnalysisSettings(payload: {
   background_paused?: boolean;
+  default_depth?: number;
   default_depth_preset?: DepthPreset;
 }): Promise<AnalysisStatus> {
   return requestJson<AnalysisStatus>("/api/analysis/settings", {
@@ -266,6 +267,7 @@ export async function updateAnalysisSettings(payload: {
 export async function enqueueGameAnalysis(
   gameId: number,
   options?: {
+    target_depth?: number | null;
     depth_preset?: DepthPreset | null;
     force?: boolean;
   }
@@ -281,6 +283,7 @@ export async function enqueueGameAnalysis(
 
 export async function enqueueBatchAnalysis(payload: {
   scope: BatchAnalysisScope;
+  target_depth?: number | null;
   depth_preset?: DepthPreset | null;
 }): Promise<BatchEnqueueResponse> {
   return requestJson<BatchEnqueueResponse>("/api/analysis/batch", {

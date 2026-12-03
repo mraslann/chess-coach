@@ -615,7 +615,7 @@ async def test_sync_completion_and_partial_sync_auto_enqueue_imported_games(
     # Ensure settings persistence across sessions
     with session_factory() as db:
         prefs = get_or_create_analysis_settings(db, user_id)
-        assert prefs.default_depth_preset == "standard"
+        assert prefs.default_depth == 14
         assert prefs.background_paused is False
 
     # Direct pipeline commit test for sanity
