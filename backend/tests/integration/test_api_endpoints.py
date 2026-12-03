@@ -709,3 +709,76 @@ async def test_reads_stay_responsive_and_concurrent_sync_triggers_single_flight(
 
     with session_factory() as db:
         assert db.scalar(select(func.count(SyncRun.id))) == 1
+
+
+def test_games_local_timezone_played_from_to_filter(
+    session_factory: sessionmaker[Session],
+    valid_settings: Settings,
+) -> None:
+    """Browser local calendar dates converted to UTC bounds filter accurately across daylines."""
+    with session_factory() as db:
+        user = ensure_default_local_user(db)
+        account = LinkedAccount(
+            user_id=user.id,
+            platform="chesscom",
+            normalized_username="aliceplayer",
+            display_username="AlicePlayer",
+            platform_profile_url="https://www.chess.com/member/AlicePlayer",
+        )
+        db.add(account)
+        db.flush()
+
+        # Played at 2025-12-01 23:00 UTC = 2025-12-02 01:00 in UTC+2 (Cairo)
+        db.add(
+            Game(
+                user_id=user.id,
+                linked_account_id=account.id,
+                platform="chesscom",
+                external_game_id="tz-late-utc",
+                external_url="https://www.chess.com/game/live/7771",
+                played_at=datetime(2025, 12, 1, 23, 0, 0, tzinfo=UTC),
+                time_class="rapid",
+                time_control="600",
+                rated=True,
+                rules="chess",
+                initial_fen=None,
+                player_color="white",
+                white_username="AlicePlayer",
+                white_rating=1500,
+                black_username="OppLate",
+                black_rating=1500,
+                player_result="win",
+                termination="resigned",
+                eco_code="C50",
+                opening_name="Italian Game",
+                ply_count=20,
+                pgn='[Event "TZ"]\n[Result "1-0"]\n\n1. e4 e5 1-0',
+                analysis_status="pending",
+            )
+        )
+        db.commit()
+
+    app = _build_test_app(settings=valid_settings, session_factory=session_factory)
+    with TestClient(app) as client:
+        # Local Dec 2 in UTC+2 spans 2025-12-01T22:00:00Z .. 2025-12-02T21:59:59.999Z
+        resp = client.get(
+            "/api/games",
+            params={
+                "played_from": "2025-12-01T22:00:00.000Z",
+                "played_to": "2025-12-02T21:59:59.999Z",
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.json()["total"] == 1
+        assert resp.json()["items"][0]["external_game_id"] == "tz-late-utc"
+
+        # Invalid played_from > played_to returns 422
+        bad = client.get(
+            "/api/games",
+            params={
+                "played_from": "2025-12-03T00:00:00.000Z",
+                "played_to": "2025-12-01T23:59:59.999Z",
+            },
+        )
+        assert bad.status_code == 422
+        assert "Start date must be on or before end date." in bad.json()["detail"]

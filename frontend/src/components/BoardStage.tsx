@@ -12,7 +12,7 @@ import {
   formatTermination,
   formatTimeClass,
   formatTimeControl,
-  formatUtcDate,
+  formatLocalDate,
 } from "../utils/format";
 import { ChessBoard } from "./board/ChessBoard";
 
@@ -109,7 +109,7 @@ export function BoardStage({
   const speedPart = `${formatTimeClass(game.time_class)} ${formatTimeControl(game.time_control)}${!game.rated ? " · Unrated" : ""}`;
   const subtitle = [
     speedPart,
-    formatUtcDate(game.played_at),
+    formatLocalDate(game.played_at),
     formatTermination(game.termination),
     formatMoveCount(game.move_count),
   ].join(" · ");

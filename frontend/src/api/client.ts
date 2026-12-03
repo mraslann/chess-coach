@@ -1,3 +1,4 @@
+import { localDateInputToIso } from "../utils/format";
 import type {
   AccountsResponse,
   GameDetail,
@@ -209,10 +210,20 @@ export async function getGames({
     params.set("result", filters.result);
   }
   if (filters.dateFrom) {
-    params.set("date_from", filters.dateFrom);
+    const playedFrom = localDateInputToIso(filters.dateFrom, false);
+    if (playedFrom) {
+      params.set("played_from", playedFrom);
+    } else {
+      params.set("date_from", filters.dateFrom);
+    }
   }
   if (filters.dateTo) {
-    params.set("date_to", filters.dateTo);
+    const playedTo = localDateInputToIso(filters.dateTo, true);
+    if (playedTo) {
+      params.set("played_to", playedTo);
+    } else {
+      params.set("date_to", filters.dateTo);
+    }
   }
   if (filters.search.trim()) {
     params.set("search", filters.search.trim());

@@ -9,24 +9,15 @@ import type {
 export const STANDARD_START_FEN =
   "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-const utcDateFormatter = new Intl.DateTimeFormat("en-US", {
+const localDateFormatter = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   month: "short",
   day: "numeric",
-  timeZone: "UTC",
 });
 
-const utcShortDateFormatter = new Intl.DateTimeFormat("en-US", {
+const localShortDateFormatter = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
-  timeZone: "UTC",
-});
-
-const utcTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-  timeZone: "UTC",
 });
 
 const integerFormatter = new Intl.NumberFormat("en-US");
@@ -63,39 +54,44 @@ export function formatNumber(value: number): string {
   return integerFormatter.format(value);
 }
 
-export function formatUtcDate(iso: string): string {
+export function formatLocalDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
-  return utcDateFormatter.format(date);
+  return localDateFormatter.format(date);
 }
 
-export function formatShortDateUtc(iso: string): string {
+export function formatShortLocalDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
-  return utcShortDateFormatter.format(date);
+  return localShortDateFormatter.format(date);
 }
 
-export function formatUtcTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return "";
+/**
+ * Convert a browser-local YYYY-MM-DD calendar date into the UTC ISO instant
+ * representing local 00:00:00.000 (or 23:59:59.999 when `endOfDay` is true).
+ */
+export function localDateInputToIso(
+  yyyyMmDd: string,
+  endOfDay = false
+): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(yyyyMmDd.trim());
+  if (!match) {
+    return null;
   }
-  return `${utcTimeFormatter.format(date)} UTC`;
-}
-
-export function formatUtcDateTime(iso: string | null | undefined): string {
-  if (!iso) {
-    return "Never synced";
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const localDt = endOfDay
+    ? new Date(year, month, day, 23, 59, 59, 999)
+    : new Date(year, month, day, 0, 0, 0, 0);
+  if (Number.isNaN(localDt.getTime())) {
+    return null;
   }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
-  }
-  return `${utcDateFormatter.format(date)}, ${utcTimeFormatter.format(date)} UTC`;
+  return localDt.toISOString();
 }
 
 export function formatRelativeSyncTime(iso: string | null | undefined): string {
@@ -118,7 +114,7 @@ export function formatRelativeSyncTime(iso: string | null | undefined): string {
   if (diffHours < 24) {
     return `Synced ${diffHours}h ago`;
   }
-  return `Synced ${utcShortDateFormatter.format(date)}`;
+  return `Synced ${localShortDateFormatter.format(date)}`;
 }
 
 export function formatClockSeconds(seconds: number | null | undefined): string {

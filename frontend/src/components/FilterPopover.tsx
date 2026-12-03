@@ -152,7 +152,7 @@ export function FilterPopover({
                   htmlFor="filter-date-from"
                   className="block text-[11px] font-semibold text-[#8E887E] mb-1"
                 >
-                  From (UTC)
+                  From
                 </label>
                 <input
                   id="filter-date-from"
@@ -178,7 +178,7 @@ export function FilterPopover({
                   htmlFor="filter-date-to"
                   className="block text-[11px] font-semibold text-[#8E887E] mb-1"
                 >
-                  To (UTC)
+                  To
                 </label>
                 <input
                   id="filter-date-to"

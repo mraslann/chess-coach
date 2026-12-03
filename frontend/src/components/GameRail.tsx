@@ -8,7 +8,7 @@ import type {
 } from "../api/types";
 import {
   formatNumber,
-  formatShortDateUtc,
+  formatShortLocalDate,
   formatTimeControl,
   isDateRangeInvalid,
 } from "../utils/format";
@@ -323,7 +323,7 @@ export function GameRail({
                     </span>
                   </div>
                   <span className="tabular text-xs text-[#736D65] shrink-0">
-                    {formatShortDateUtc(game.played_at)}
+                    {formatShortLocalDate(game.played_at)}
                   </span>
                 </div>
 

@@ -69,6 +69,12 @@ def _to_game_summary(game: Game) -> GameSummary:
     )
 
 
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
 @router.get("", response_model=GameListResponse)
 def list_games(
     time_class: Literal["bullet", "blitz", "rapid", "daily"] | None = Query(default=None),
@@ -76,6 +82,8 @@ def list_games(
     result: Literal["win", "loss", "draw"] | None = Query(default=None),
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
+    played_from: datetime | None = Query(default=None),
+    played_to: datetime | None = Query(default=None),
     search: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
@@ -83,6 +91,24 @@ def list_games(
     user: User = Depends(get_local_user),
 ) -> GameListResponse:
     if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Start date must be on or before end date.",
+        )
+
+    start_dt: datetime | None = None
+    if played_from is not None:
+        start_dt = _to_utc(played_from)
+    elif date_from is not None:
+        start_dt = datetime.combine(date_from, time.min, tzinfo=UTC)
+
+    end_dt: datetime | None = None
+    if played_to is not None:
+        end_dt = _to_utc(played_to)
+    elif date_to is not None:
+        end_dt = datetime.combine(date_to, time.max, tzinfo=UTC)
+
+    if start_dt is not None and end_dt is not None and start_dt > end_dt:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Start date must be on or before end date.",
@@ -96,11 +122,9 @@ def list_games(
         filters.append(Game.player_color == color)
     if result is not None:
         filters.append(Game.player_result == result)
-    if date_from is not None:
-        start_dt = datetime.combine(date_from, time.min, tzinfo=UTC)
+    if start_dt is not None:
         filters.append(Game.played_at >= start_dt)
-    if date_to is not None:
-        end_dt = datetime.combine(date_to, time.max, tzinfo=UTC)
+    if end_dt is not None:
         filters.append(Game.played_at <= end_dt)
 
     cleaned_search = (search or "").strip()
