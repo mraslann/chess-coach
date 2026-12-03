@@ -1,6 +1,11 @@
 import { localDateInputToIso } from "../utils/format";
 import type {
   AccountsResponse,
+  AnalysisStatus,
+  BatchAnalysisScope,
+  BatchEnqueueResponse,
+  DepthPreset,
+  EnqueueGameAnalysisResponse,
   GameDetail,
   GameFiltersState,
   HealthResponse,
@@ -240,4 +245,46 @@ export async function getGameDetail(
   signal?: AbortSignal
 ): Promise<GameDetail> {
   return requestJson<GameDetail>(`/api/games/${gameId}`, { signal });
+}
+
+export async function getAnalysisStatus(
+  signal?: AbortSignal
+): Promise<AnalysisStatus> {
+  return requestJson<AnalysisStatus>("/api/analysis/status", { signal });
+}
+
+export async function updateAnalysisSettings(payload: {
+  background_paused?: boolean;
+  default_depth_preset?: DepthPreset;
+}): Promise<AnalysisStatus> {
+  return requestJson<AnalysisStatus>("/api/analysis/settings", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function enqueueGameAnalysis(
+  gameId: number,
+  options?: {
+    depth_preset?: DepthPreset | null;
+    force?: boolean;
+  }
+): Promise<EnqueueGameAnalysisResponse> {
+  return requestJson<EnqueueGameAnalysisResponse>(
+    `/api/analysis/games/${gameId}`,
+    {
+      method: "POST",
+      body: JSON.stringify(options ?? {}),
+    }
+  );
+}
+
+export async function enqueueBatchAnalysis(payload: {
+  scope: BatchAnalysisScope;
+  depth_preset?: DepthPreset | null;
+}): Promise<BatchEnqueueResponse> {
+  return requestJson<BatchEnqueueResponse>("/api/analysis/batch", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }

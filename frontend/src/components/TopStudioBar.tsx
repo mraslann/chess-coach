@@ -1,6 +1,9 @@
 import { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import type {
+  AnalysisStatus,
+  BatchAnalysisScope,
+  DepthPreset,
   HealthResponse,
   LinkedAccountSummary,
   SyncMode,
@@ -20,10 +23,97 @@ interface TopStudioBarProps {
   healthError: string | null;
   userAgentConfigured: boolean;
   railOpen: boolean;
+  analysisStatus: AnalysisStatus | null;
+  analysisBusy: boolean;
+  analysisError: string | null;
   onBrandClick: () => void;
   onToggleRail: () => void;
   onTriggerSync: (mode: SyncMode) => Promise<void>;
   onRequestUnlink: () => void;
+  onUpdateAnalysisSettings: (payload: {
+    background_paused?: boolean;
+    default_depth_preset?: DepthPreset;
+  }) => Promise<void>;
+  onEnqueueBatchAnalysis: (scope: BatchAnalysisScope) => Promise<void>;
+  onOpenAccountMenu?: () => void;
+}
+
+function getSyncDotClass(isSyncing: boolean, hasSyncProblem: boolean): string {
+  if (isSyncing) {
+    return "bg-[#C89B54] motion-safe:animate-pulse";
+  }
+  if (hasSyncProblem) {
+    return "bg-[#CA6C6C]";
+  }
+  return "bg-[#68A27E]";
+}
+
+function getSyncButtonTitle(
+  userAgentConfigured: boolean,
+  isSyncing: boolean
+): string {
+  if (!userAgentConfigured) {
+    return "Configure CHESSCOM_USER_AGENT before syncing";
+  }
+  if (isSyncing) {
+    return "Archive sync in progress";
+  }
+  return "Sync latest games";
+}
+
+function getSyncMetaText(
+  account: LinkedAccountSummary | null,
+  latestSync: SyncRun | null,
+  isSyncing: boolean,
+  hasSyncProblem: boolean
+): string {
+  if (!account) {
+    return "";
+  }
+  if (isSyncing) {
+    if (latestSync && latestSync.archives_total > 0) {
+      return `Syncing ${formatNumber(latestSync.archives_processed)}/${formatNumber(latestSync.archives_total)} archives · ${formatNumber(latestSync.games_imported)} imported`;
+    }
+    return "Starting archive sync…";
+  }
+  if (hasSyncProblem && latestSync) {
+    const prefix =
+      latestSync.status === "partial" ? "Partial sync" : "Sync failed";
+    const detail = latestSync.error_message
+      ? ` · ${latestSync.error_message}`
+      : ` · ${formatNumber(account.games_count)} ${account.games_count === 1 ? "game" : "games"}`;
+    return `${prefix}${detail}`;
+  }
+  const parts = [
+    formatRelativeSyncTime(account.last_synced_at),
+    `${formatNumber(account.games_count)} ${account.games_count === 1 ? "game" : "games"}`,
+  ];
+  if (latestSync && latestSync.games_skipped_variant > 0) {
+    parts.push(
+      `${formatNumber(latestSync.games_skipped_variant)} ${latestSync.games_skipped_variant === 1 ? "variant" : "variants"} skipped`
+    );
+  }
+  return parts.join(" · ");
+}
+
+function getEngineStatusDisplay(
+  health: HealthResponse | null,
+  healthError: string | null
+): { label: string; colorClass: string } {
+  if (health) {
+    if (health.engine.ok) {
+      const engineName = health.engine.name?.trim() || "Stockfish";
+      return {
+        label: `${engineName} · Ready`,
+        colorClass: "text-[#68A27E]",
+      };
+    }
+    return { label: "Unavailable", colorClass: "text-[#CA6C6C]" };
+  }
+  if (healthError) {
+    return { label: "Unavailable", colorClass: "text-[#CA6C6C]" };
+  }
+  return { label: "Checking…", colorClass: "text-[#8E887E]" };
 }
 
 export function TopStudioBar({
@@ -33,10 +123,16 @@ export function TopStudioBar({
   healthError,
   userAgentConfigured,
   railOpen,
+  analysisStatus,
+  analysisBusy,
+  analysisError,
   onBrandClick,
   onToggleRail,
   onTriggerSync,
   onRequestUnlink,
+  onUpdateAnalysisSettings,
+  onEnqueueBatchAnalysis,
+  onOpenAccountMenu,
 }: TopStudioBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -60,11 +156,8 @@ export function TopStudioBar({
         )
       : null;
 
-  const syncDotClass = isSyncing
-    ? "bg-[#C89B54] motion-safe:animate-pulse"
-    : hasSyncProblem
-      ? "bg-[#CA6C6C]"
-      : "bg-[#68A27E]";
+  const syncDotClass = getSyncDotClass(isSyncing, hasSyncProblem);
+  const syncButtonTitle = getSyncButtonTitle(userAgentConfigured, isSyncing);
 
   const profileUrl =
     account?.platform_profile_url ||
@@ -72,51 +165,43 @@ export function TopStudioBar({
       ? `https://www.chess.com/member/${encodeURIComponent(account.display_username)}`
       : null);
 
-  let syncMetaText = "";
-  if (account) {
-    if (isSyncing) {
-      if (latestSync && latestSync.archives_total > 0) {
-        syncMetaText = `Syncing ${formatNumber(latestSync.archives_processed)}/${formatNumber(latestSync.archives_total)} archives · ${formatNumber(latestSync.games_imported)} imported`;
-      } else {
-        syncMetaText = "Starting archive sync…";
-      }
-    } else if (hasSyncProblem && latestSync) {
-      const prefix = syncStatus === "partial" ? "Partial sync" : "Sync failed";
-      const detail = latestSync.error_message
-        ? ` · ${latestSync.error_message}`
-        : ` · ${formatNumber(account.games_count)} ${account.games_count === 1 ? "game" : "games"}`;
-      syncMetaText = `${prefix}${detail}`;
-    } else {
-      const parts = [
-        formatRelativeSyncTime(account.last_synced_at),
-        `${formatNumber(account.games_count)} ${account.games_count === 1 ? "game" : "games"}`,
-      ];
-      if (latestSync && latestSync.games_skipped_variant > 0) {
-        parts.push(
-          `${formatNumber(latestSync.games_skipped_variant)} ${latestSync.games_skipped_variant === 1 ? "variant" : "variants"} skipped`
-        );
-      }
-      syncMetaText = parts.join(" · ");
-    }
-  }
-
-  let engineLabel = "Checking…";
-  let engineColorClass = "text-[#8E887E]";
-  if (health) {
-    if (health.engine.ok) {
-      const engineName = health.engine.name?.trim() || "Stockfish";
-      engineLabel = `${engineName} · Ready`;
-      engineColorClass = "text-[#68A27E]";
-    } else {
-      engineLabel = "Unavailable";
-      engineColorClass = "text-[#CA6C6C]";
-    }
-  } else if (healthError) {
-    engineLabel = "Unavailable";
-    engineColorClass = "text-[#CA6C6C]";
-  }
+  const syncMetaText = getSyncMetaText(
+    account,
+    latestSync,
+    isSyncing,
+    hasSyncProblem
+  );
+  const { label: engineLabel, colorClass: engineColorClass } =
+    getEngineStatusDisplay(health, healthError);
 
   const syncDisabled = isSyncing || !userAgentConfigured;
+
+  const standardDepth = analysisStatus?.standard_depth ?? 14;
+  const deepDepth = analysisStatus?.deep_depth ?? 20;
+  const activePreset: DepthPreset =
+    analysisStatus?.default_depth_preset ?? "standard";
+  const backgroundPaused = analysisStatus?.background_paused ?? false;
+  const analyzedCount = analysisStatus?.analyzed_games ?? 0;
+  const totalCount = analysisStatus?.total_games ?? account?.games_count ?? 0;
+  const queuedCount = analysisStatus?.queued_games ?? 0;
+  const runningCount = analysisStatus?.running_games ?? 0;
+  const remainingCount =
+    (analysisStatus?.pending_games ?? 0) + (analysisStatus?.failed_games ?? 0);
+
+  const analysisSubParts: string[] = [];
+  if (runningCount > 0) {
+    analysisSubParts.push("Analyzing…");
+  }
+  if (queuedCount > 0) {
+    analysisSubParts.push(`${formatNumber(queuedCount)} queued`);
+  }
+  if (backgroundPaused) {
+    analysisSubParts.push("Paused");
+  }
+  if (analysisStatus && analysisStatus.failed_games > 0) {
+    analysisSubParts.push(`${formatNumber(analysisStatus.failed_games)} failed`);
+  }
+  const analysisSubLine = analysisSubParts.join(" · ");
 
   return (
     <>
@@ -178,13 +263,7 @@ export function TopStudioBar({
             <button
               type="button"
               disabled={syncDisabled}
-              title={
-                !userAgentConfigured
-                  ? "Configure CHESSCOM_USER_AGENT before syncing"
-                  : isSyncing
-                    ? "Archive sync in progress"
-                    : "Sync latest games"
-              }
+              title={syncButtonTitle}
               onClick={() => {
                 void onTriggerSync("incremental");
               }}
@@ -197,7 +276,15 @@ export function TopStudioBar({
               <span>{isSyncing ? "Syncing…" : "Sync"}</span>
             </button>
 
-            <Popover.Root open={accountOpen} onOpenChange={setAccountOpen}>
+            <Popover.Root
+              open={accountOpen}
+              onOpenChange={(nextOpen) => {
+                setAccountOpen(nextOpen);
+                if (nextOpen) {
+                  onOpenAccountMenu?.();
+                }
+              }}
+            >
               <Popover.Trigger asChild>
                 <button
                   type="button"
@@ -303,6 +390,125 @@ export function TopStudioBar({
                         </p>
                       )}
                     </div>
+                  </div>
+
+                  {/* Quiet local analysis controls (zero canvas banners) */}
+                  <div className="p-3 border-b border-[#272420] space-y-2.5">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#EFECE6]">
+                          Analysis
+                        </span>
+                        <span className="text-xs text-[#9A948A] tabular">
+                          Analyzed {formatNumber(analyzedCount)} of{" "}
+                          {formatNumber(totalCount)}
+                        </span>
+                      </div>
+                      {analysisSubLine && (
+                        <div className="flex items-center gap-1.5 text-[11px] text-[#7D776E] tabular">
+                          {runningCount > 0 && (
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-[#C89B54] motion-safe:animate-pulse shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{analysisSubLine}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Local depth preset segmented control */}
+                    <div
+                      role="group"
+                      aria-label="Default analysis depth preset"
+                      className="grid grid-cols-2 p-0.5 rounded-[4px] bg-[#151412] border border-[#272420] gap-0.5"
+                    >
+                      <button
+                        type="button"
+                        disabled={analysisBusy}
+                        aria-pressed={activePreset === "standard"}
+                        onClick={() => {
+                          if (activePreset !== "standard") {
+                            void onUpdateAnalysisSettings({
+                              default_depth_preset: "standard",
+                            });
+                          }
+                        }}
+                        className={`h-7 rounded-[3px] text-[11.5px] tabular transition-colors disabled:opacity-50 ${
+                          activePreset === "standard"
+                            ? "bg-[#24221E] text-[#EFECE6] font-semibold"
+                            : "text-[#8E887E] hover:text-[#D6D1C7]"
+                        }`}
+                      >
+                        Standard (D{standardDepth})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={analysisBusy}
+                        aria-pressed={activePreset === "deep"}
+                        onClick={() => {
+                          if (activePreset !== "deep") {
+                            void onUpdateAnalysisSettings({
+                              default_depth_preset: "deep",
+                            });
+                          }
+                        }}
+                        className={`h-7 rounded-[3px] text-[11.5px] tabular transition-colors disabled:opacity-50 ${
+                          activePreset === "deep"
+                            ? "bg-[#24221E] text-[#C89B54] font-semibold"
+                            : "text-[#8E887E] hover:text-[#D6D1C7]"
+                        }`}
+                      >
+                        Deep (D{deepDepth})
+                      </button>
+                    </div>
+
+                    {/* Pause/Resume & opt-in batch actions */}
+                    <div className="-mx-1.5 space-y-0.5">
+                      <button
+                        type="button"
+                        disabled={analysisBusy}
+                        onClick={() => {
+                          void onUpdateAnalysisSettings({
+                            background_paused: !backgroundPaused,
+                          });
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#EFECE6] hover:bg-[#24221E] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+                      >
+                        {backgroundPaused
+                          ? "Resume background analysis"
+                          : "Pause background analysis"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={remainingCount === 0 || analysisBusy}
+                        onClick={() => {
+                          void onEnqueueBatchAnalysis("latest_50");
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs text-[#B6B0A6] hover:bg-[#24221E] hover:text-[#EFECE6] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+                      >
+                        Analyze latest 50
+                      </button>
+                      <button
+                        type="button"
+                        disabled={remainingCount === 0 || analysisBusy}
+                        onClick={() => {
+                          void onEnqueueBatchAnalysis("all_remaining");
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs text-[#B6B0A6] hover:bg-[#24221E] hover:text-[#EFECE6] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+                      >
+                        Analyze all remaining
+                      </button>
+                    </div>
+
+                    {analysisError && (
+                      <p
+                        role="alert"
+                        className="text-[11px] leading-snug text-[#E39A9A]"
+                      >
+                        {analysisError}
+                      </p>
+                    )}
                   </div>
 
                   {/* System status & non-affiliation notice */}
