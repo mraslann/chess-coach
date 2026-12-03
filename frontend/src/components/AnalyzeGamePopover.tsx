@@ -17,7 +17,7 @@ function getDepthHintLabel(depth: number): string {
   if (depth <= 13) return "Fast";
   if (depth <= 16) return "Balanced";
   if (depth <= 20) return "Deep";
-  return "Maximum";
+  return "Very deep";
 }
 
 function clampDepth(value: number, minDepth: number, maxDepth: number): number {
@@ -137,8 +137,8 @@ export function AnalyzeGamePopover({
               className="w-full h-1.5 rounded-full bg-[#272420] accent-[#C89B54] cursor-pointer"
             />
             <div className="flex items-center justify-between text-[10px] text-[#68635B] tabular select-none">
-              <span>{minDepth} (Fast)</span>
-              <span>{maxDepth} (Max)</span>
+              <span>{minDepth}</span>
+              <span>{maxDepth}</span>
             </div>
           </div>
 
