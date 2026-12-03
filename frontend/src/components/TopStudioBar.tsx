@@ -1,0 +1,355 @@
+import { useState } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import type {
+  HealthResponse,
+  LinkedAccountSummary,
+  SyncMode,
+  SyncRun,
+} from "../api/types";
+import {
+  formatNumber,
+  formatRelativeSyncTime,
+  isSyncStatusActive,
+} from "../utils/format";
+import { BrandMark } from "./BrandMark";
+
+interface TopStudioBarProps {
+  account: LinkedAccountSummary | null;
+  latestSync: SyncRun | null;
+  health: HealthResponse | null;
+  healthError: string | null;
+  userAgentConfigured: boolean;
+  railOpen: boolean;
+  onBrandClick: () => void;
+  onToggleRail: () => void;
+  onTriggerSync: (mode: SyncMode) => Promise<void>;
+  onRequestUnlink: () => void;
+}
+
+export function TopStudioBar({
+  account,
+  latestSync,
+  health,
+  healthError,
+  userAgentConfigured,
+  railOpen,
+  onBrandClick,
+  onToggleRail,
+  onTriggerSync,
+  onRequestUnlink,
+}: TopStudioBarProps) {
+  const [accountOpen, setAccountOpen] = useState(false);
+
+  const isSyncing = Boolean(
+    account && (account.active_sync || isSyncStatusActive(latestSync?.status))
+  );
+  const syncStatus = latestSync?.status ?? null;
+  const hasSyncProblem =
+    !isSyncing && (syncStatus === "partial" || syncStatus === "failed");
+
+  const progressPercent =
+    isSyncing && latestSync && latestSync.archives_total > 0
+      ? Math.min(
+          100,
+          Math.max(
+            8,
+            Math.round(
+              (latestSync.archives_processed / latestSync.archives_total) * 100
+            )
+          )
+        )
+      : null;
+
+  const syncDotClass = isSyncing
+    ? "bg-[#C89B54] motion-safe:animate-pulse"
+    : hasSyncProblem
+      ? "bg-[#CA6C6C]"
+      : "bg-[#68A27E]";
+
+  const profileUrl =
+    account?.platform_profile_url ||
+    (account
+      ? `https://www.chess.com/member/${encodeURIComponent(account.display_username)}`
+      : null);
+
+  let syncMetaText = "";
+  if (account) {
+    if (isSyncing) {
+      if (latestSync && latestSync.archives_total > 0) {
+        syncMetaText = `Syncing ${formatNumber(latestSync.archives_processed)}/${formatNumber(latestSync.archives_total)} archives · ${formatNumber(latestSync.games_imported)} imported`;
+      } else {
+        syncMetaText = "Starting archive sync…";
+      }
+    } else if (hasSyncProblem && latestSync) {
+      const prefix = syncStatus === "partial" ? "Partial sync" : "Sync failed";
+      const detail = latestSync.error_message
+        ? ` · ${latestSync.error_message}`
+        : ` · ${formatNumber(account.games_count)} ${account.games_count === 1 ? "game" : "games"}`;
+      syncMetaText = `${prefix}${detail}`;
+    } else {
+      const parts = [
+        formatRelativeSyncTime(account.last_synced_at),
+        `${formatNumber(account.games_count)} ${account.games_count === 1 ? "game" : "games"}`,
+      ];
+      if (latestSync && latestSync.games_skipped_variant > 0) {
+        parts.push(
+          `${formatNumber(latestSync.games_skipped_variant)} ${latestSync.games_skipped_variant === 1 ? "variant" : "variants"} skipped`
+        );
+      }
+      syncMetaText = parts.join(" · ");
+    }
+  }
+
+  let engineLabel = "Checking…";
+  let engineColorClass = "text-[#8E887E]";
+  if (health) {
+    if (health.engine.ok) {
+      const engineName = health.engine.name?.trim() || "Stockfish";
+      engineLabel = `${engineName} · Ready`;
+      engineColorClass = "text-[#68A27E]";
+    } else {
+      engineLabel = "Unavailable";
+      engineColorClass = "text-[#CA6C6C]";
+    }
+  } else if (healthError) {
+    engineLabel = "Unavailable";
+    engineColorClass = "text-[#CA6C6C]";
+  }
+
+  const syncDisabled = isSyncing || !userAgentConfigured;
+
+  return (
+    <>
+      <header className="h-[52px] shrink-0 px-4 sm:px-5 bg-[#161513] border-b border-[#272420] flex items-center justify-between gap-3 select-none">
+        {/* Left: Sightline Knight Brand Mark + Games Rail Toggle */}
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+          <button
+            type="button"
+            onClick={onBrandClick}
+            className="flex items-center rounded-[4px] focus:outline-none"
+          >
+            <BrandMark />
+          </button>
+
+          {account && (
+            <div className="hidden min-[900px]:flex items-center pl-3 border-l border-[#272420]">
+              <button
+                type="button"
+                onClick={onToggleRail}
+                aria-label="Toggle game list"
+                aria-pressed={railOpen}
+                title="Toggle game list (L)"
+                className={`h-7 px-2 rounded-[4px] flex items-center gap-1.5 text-xs font-semibold transition-colors ${
+                  railOpen
+                    ? "text-[#EFECE6] bg-[#22201C]"
+                    : "text-[#9A948A] hover:text-[#EFECE6] hover:bg-[#22201C]"
+                }`}
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  aria-hidden="true"
+                >
+                  <rect
+                    x="1.75"
+                    y="2.25"
+                    width="12.5"
+                    height="11.5"
+                    rx="1.5"
+                  />
+                  <line x1="6" y1="2.25" x2="6" y2="13.75" />
+                </svg>
+                <span>Games</span>
+                <span className="tabular text-[#6F6A62]">
+                  {formatNumber(account.games_count)}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Quick Sync + Account / Workspace Popover */}
+        {account && (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={syncDisabled}
+              title={
+                !userAgentConfigured
+                  ? "Configure CHESSCOM_USER_AGENT before syncing"
+                  : isSyncing
+                    ? "Archive sync in progress"
+                    : "Sync latest games"
+              }
+              onClick={() => {
+                void onTriggerSync("incremental");
+              }}
+              className="h-8 px-3 rounded-[4px] bg-[#211F1B] hover:bg-[#2A2722] border border-[#322E28] text-xs font-semibold text-[#EFECE6] transition-colors flex items-center gap-2 disabled:opacity-55 disabled:cursor-not-allowed"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncDotClass}`}
+                aria-hidden="true"
+              />
+              <span>{isSyncing ? "Syncing…" : "Sync"}</span>
+            </button>
+
+            <Popover.Root open={accountOpen} onOpenChange={setAccountOpen}>
+              <Popover.Trigger asChild>
+                <button
+                  type="button"
+                  aria-label={`Account menu for ${account.display_username}`}
+                  className="h-8 px-2 sm:px-2.5 rounded-[4px] hover:bg-[#211F1B] text-xs font-semibold text-[#D6D1C7] hover:text-[#EFECE6] transition-colors flex items-center gap-1.5 max-w-[116px] sm:max-w-[164px]"
+                >
+                  <span className="truncate">{account.display_username}</span>
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="#8E887E"
+                    strokeWidth="1.6"
+                    aria-hidden="true"
+                    className="shrink-0"
+                  >
+                    <path
+                      d="M4.5 6.5L8 10L11.5 6.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              </Popover.Trigger>
+
+              <Popover.Portal>
+                <Popover.Content
+                  side="bottom"
+                  align="end"
+                  sideOffset={8}
+                  className="z-50 w-[276px] max-w-[calc(100vw-2rem)] bg-[#1A1916] border border-[#322E28] rounded-[6px] shadow-2xl overflow-hidden text-[#EFECE6]"
+                >
+                  {/* Account profile & sync summary */}
+                  <div className="p-3.5 border-b border-[#272420]">
+                    <div className="flex items-center justify-between gap-2">
+                      {profileUrl ? (
+                        <a
+                          href={profileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[13.5px] font-bold text-[#EFECE6] hover:text-[#C89B54] transition-colors truncate"
+                        >
+                          {account.display_username} ↗
+                        </a>
+                      ) : (
+                        <span className="text-[13.5px] font-bold text-[#EFECE6] truncate">
+                          {account.display_username}
+                        </span>
+                      )}
+                      <span className="text-xs text-[#7D776E] shrink-0">
+                        Chess.com
+                      </span>
+                    </div>
+                    <p
+                      className={`mt-1 text-xs tabular leading-snug ${
+                        hasSyncProblem ? "text-[#E39A9A]" : "text-[#8E887E]"
+                      }`}
+                    >
+                      {syncMetaText}
+                    </p>
+                  </div>
+
+                  {/* Account actions */}
+                  <div className="p-1.5 border-b border-[#272420] space-y-0.5">
+                    <button
+                      type="button"
+                      disabled={syncDisabled}
+                      onClick={() => {
+                        setAccountOpen(false);
+                        void onTriggerSync("incremental");
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#EFECE6] hover:bg-[#24221E] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+                    >
+                      Sync latest games
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncDisabled}
+                      onClick={() => {
+                        setAccountOpen(false);
+                        void onTriggerSync("full");
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs text-[#B6B0A6] hover:bg-[#24221E] hover:text-[#EFECE6] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+                    >
+                      Full archive refresh
+                    </button>
+                    <div>
+                      <button
+                        type="button"
+                        disabled={isSyncing}
+                        onClick={() => {
+                          setAccountOpen(false);
+                          onRequestUnlink();
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs text-[#CA6C6C] hover:bg-[#2A1F1E] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+                      >
+                        Unlink account…
+                      </button>
+                      {isSyncing && (
+                        <p className="px-2.5 pb-1 text-[11px] text-[#7D776E]">
+                          Wait for active sync to finish
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* System status & non-affiliation notice */}
+                  <div className="px-3.5 py-2.5 bg-[#151412] space-y-1.5 text-xs text-[#736D65]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>Local engine</span>
+                      <span
+                        className={`font-semibold truncate ${engineColorClass}`}
+                      >
+                        {engineLabel}
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-snug text-[#68635B]">
+                      Chess Coach is an independent tool and is not affiliated with Chess.com.
+                    </p>
+                  </div>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+          </div>
+        )}
+      </header>
+
+      {/* 2px brass sync progress hairline directly beneath top bar while syncing */}
+      {isSyncing && (
+        <div
+          role="progressbar"
+          aria-label="Archive sync progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progressPercent ?? undefined}
+          className="shrink-0 h-[2px] w-full bg-[#1E1C19] overflow-hidden"
+        >
+          <div
+            className={`h-full bg-[#C89B54] transition-all duration-300 ${
+              progressPercent === null
+                ? "w-1/3 motion-safe:animate-pulse"
+                : ""
+            }`}
+            style={
+              progressPercent !== null
+                ? { width: `${progressPercent}%` }
+                : undefined
+            }
+          />
+        </div>
+      )}
+    </>
+  );
+}

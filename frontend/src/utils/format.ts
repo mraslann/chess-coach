@@ -1,6 +1,7 @@
 import type {
   GameDetail,
   GameFiltersState,
+  GameListItem,
   GamePly,
   SyncStatus,
 } from "../api/types";
@@ -220,10 +221,46 @@ export function formatMoveCount(moveCount: number): string {
   return `${formatNumber(moveCount)} moves`;
 }
 
+export function formatOutcomeSummary(game: GameListItem): string {
+  const code = (game.termination || "").trim().toLowerCase();
+  if (game.player_result === "draw") {
+    if (!code || code === "unknown") {
+      return "Game drawn";
+    }
+    if (code === "timevsinsufficient") {
+      return "Drawn by time vs. insufficient material";
+    }
+    return `Drawn by ${formatTermination(code).toLowerCase()}`;
+  }
+
+  const whiteWon =
+    (game.player_result === "win" && game.player_color === "white") ||
+    (game.player_result === "loss" && game.player_color === "black");
+  const winner = whiteWon ? "White" : "Black";
+
+  if (!code || code === "unknown" || code === "lose") {
+    return `${winner} won`;
+  }
+  if (code === "abandoned") {
+    return `${winner} won by abandonment`;
+  }
+  return `${winner} won by ${formatTermination(code).toLowerCase()}`;
+}
+
 export function isSyncStatusActive(
   status: SyncStatus | null | undefined
 ): boolean {
   return status === "queued" || status === "running";
+}
+
+export function countNonSearchFilters(filters: GameFiltersState): number {
+  return [
+    filters.timeClass,
+    filters.color,
+    filters.result,
+    filters.dateFrom,
+    filters.dateTo,
+  ].filter(Boolean).length;
 }
 
 export function countActiveFilters(filters: GameFiltersState): number {

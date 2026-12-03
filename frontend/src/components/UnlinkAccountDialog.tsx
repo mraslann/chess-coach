@@ -47,9 +47,9 @@ export function UnlinkAccountDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[#0A0908]/75" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-[400px] -translate-x-1/2 -translate-y-1/2 bg-[#1B1A17] border border-[#34302A] rounded-[4px] p-5 text-[#EAE6DF]">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-[400px] -translate-x-1/2 -translate-y-1/2 bg-[#1A1916] border border-[#322E28] rounded-[6px] p-5 text-[#EFECE6] shadow-2xl">
           <div className="flex items-start justify-between gap-3">
-            <Dialog.Title className="study-display text-[17px] leading-snug text-[#EAE6DF]">
+            <Dialog.Title className="study-display text-[17px] leading-snug text-[#EFECE6]">
               Unlink {account.display_username}?
             </Dialog.Title>
             <Dialog.Close asChild>
@@ -57,16 +57,16 @@ export function UnlinkAccountDialog({
                 type="button"
                 disabled={unlinking}
                 aria-label="Close dialog"
-                className="p-1 rounded-[3px] text-[#918B81] hover:text-[#EAE6DF] hover:bg-[#25231F] transition-colors disabled:opacity-50"
+                className="p-1 rounded-[4px] text-[#8E887E] hover:text-[#EFECE6] hover:bg-[#22201C] transition-colors disabled:opacity-50"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </Dialog.Close>
           </div>
 
-          <Dialog.Description className="mt-2 text-[13px] leading-relaxed text-[#918B81]">
+          <Dialog.Description className="mt-2 text-[13px] leading-relaxed text-[#8E887E]">
             This removes the linked account, sync checkpoints, and all{" "}
-            <span className="tabular font-semibold text-[#EAE6DF]">
+            <span className="tabular font-semibold text-[#EFECE6]">
               {formatNumber(account.games_count)}
             </span>{" "}
             locally imported{" "}
@@ -77,7 +77,7 @@ export function UnlinkAccountDialog({
           {unlinkError && (
             <div
               role="alert"
-              className="mt-3.5 rounded-[3px] border border-[#5A2B2B] bg-[#281919] px-3 py-2 text-xs leading-relaxed text-[#E39A9A]"
+              className="mt-3.5 rounded-[4px] border border-[#5A2B2B] bg-[#281919] px-3 py-2 text-xs leading-relaxed text-[#E39A9A]"
             >
               {unlinkError}
             </div>
@@ -88,7 +88,7 @@ export function UnlinkAccountDialog({
               <button
                 type="button"
                 disabled={unlinking}
-                className="h-8 px-3 rounded-[3px] bg-[#25231F] hover:bg-[#2E2B26] border border-[#35312B] text-xs font-semibold text-[#EAE6DF] transition-colors disabled:opacity-50"
+                className="h-8 px-3 rounded-[4px] bg-[#211F1B] hover:bg-[#2A2722] border border-[#322E28] text-xs font-semibold text-[#EFECE6] transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -99,7 +99,7 @@ export function UnlinkAccountDialog({
                 void handleConfirmUnlink();
               }}
               disabled={unlinking}
-              className="h-8 px-3 rounded-[3px] bg-[#8E3535] hover:bg-[#A33E3E] text-xs font-semibold text-[#FAF7F2] inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+              className="h-8 px-3 rounded-[4px] bg-[#8E3535] hover:bg-[#A33E3E] text-xs font-semibold text-[#FAF7F2] inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
             >
               {unlinking ? (
                 <>

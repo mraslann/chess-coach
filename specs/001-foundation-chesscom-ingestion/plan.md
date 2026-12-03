@@ -47,7 +47,7 @@ Establish the local-first, cloud-portable Modular Monolith foundation for Chess 
 | **II. Statistical Honesty** | PASS | PASS | Sync summaries report exact counts (`imported`, `skipped_duplicate`, `skipped_variant`, `failed`, `unchanged`). Overview & Trends tab honestly states upcoming Spec 003 scope with zero fabricated metrics. |
 | **III. Provider-Independent AI & Zero-Key Baseline** | PASS | PASS | Zero LLM dependencies or keys required; `/api/health` explicitly reports `ai_configured: false` while infrastructure status is `ok`. |
 | **IV. Simplicity First & Modular Monolith** | PASS | PASS | Clean 3-container Compose (`db`, `backend`, `frontend`), in-process asyncio `SyncManager` backed by Postgres `sync_runs` (no Redis/Celery), single-account Spec 001 UI, throwaway US6 Game Summary UI removed, minimal dependency footprint. |
-| **V. Design & Craft First-Class** | PASS | PASS | Approved Dark Study Room Workbench (ADR-010): Oiled Walnut & Matte Charcoal (`#141311`/`#181714`/`#2C2924`), muted tournament brass `#C49A5C`, self-hosted `Figtree` with `tabular-nums` (zero monospace), full-viewport 3-pane master-detail + isolated `chessground` board stage (ADR-006), responsive drawer/sheet at 768px & 375px, complete honest states. |
+| **V. Design & Craft First-Class** | PASS | PASS | Approved ChessCoach Brand Direction & Board-First Studio Workspace (`docs/BRAND.md`, `ADR-010`): Sightline Knight emblem + two-weight `ChessCoach` wordmark, `52px` Top Studio Bar (zero permanent sidebar), Hero `~480–520px` isolated `chessground` board + side-by-side full-height two-column scoresheet, collapsible 2-line Game Rail (`L` Focus Mode), Warm Study Room palette (`#121110`/`#161513`/`#EFECE6`/`#C89B54`), self-hosted `Figtree` (`tabular-nums`, zero monospace), zero unfinished placeholder UI. |
 | **VI. Test-First & Verification Evidence** | PASS | PASS | TDD unit/integration suite covering every `SC-005` deterministic fixture + API contracts + Docker Compose boot + Playwright E2E/visual verification. |
 | **VII. Platform Compliance & IP Hygiene** | PASS | PASS | Non-placeholder `User-Agent` enforcement, serial pacing `< 60 req/min`, closed-month skipping + conditional `304`, `429` backoff, zero HTML scraping, visible *"not affiliated with Chess.com"* disclaimer, zero copied Chess.com branding/terms. |
 
@@ -129,41 +129,44 @@ frontend/
 ├── index.html
 └── src/
     ├── main.tsx
-    ├── index.css                      # Self-hosted Figtree + Dark Study Room base tokens
-    ├── App.tsx                        # Full-viewport 3-pane workbench state, sync polling, ↑/↓ keyboard nav, mobile sheet
+    ├── index.css                      # Self-hosted Figtree + Warm Study Room base tokens
+    ├── App.tsx                        # Board-first studio shell, Focus Mode (L), ↑/↓ keyboard nav, < 900px list ↔ board switcher, sync polling
     ├── api/
     │   ├── types.ts                   # Strict TypeScript interfaces mirroring backend OpenAPI (incl. GameDetail + GamePly)
     │   └── client.ts                  # Typed fetch client (incl. getGameDetail)
     ├── components/
     │   ├── board/
     │   │   ├── ChessBoard.tsx         # Strictly isolated chessground wrapper (ADR-006)
-    │   │   └── chessboard.css         # Bespoke warm birch/walnut squares, last-move highlight, self-hosted SVG pieces
-    │   ├── SidebarRail.tsx            # Slim left rail: wordmark, Games/Overview nav, bottom-docked account/sync & Radix menu, Stockfish status, disclaimer
-    │   ├── OnboardingView.tsx         # Focused Dark Study Room Chess.com connect view when unlinked
-    │   ├── GameFilters.tsx            # Flat 48px inline filter strip (search, speed, side, result, Radix UTC date popover with from > to validation, reset)
-    │   ├── GameLibrary.tsx            # Edge-to-edge game rows (2px outcome bar + W/L/D, ↑/↓ selection), flush bottom pagination, honest states
-    │   ├── BoardStage.tsx             # Right Stage Pane (and mobile slide-over dialog): opening header, player bars + final clocks, <ChessBoard />, 2-col scoresheet
-    │   ├── UnlinkAccountDialog.tsx    # Radix UI confirmed Unlink modal (guarded during active sync)
-    │   └── UpcomingOverview.tsx       # Honest upcoming Overview & Trends notice (zero fake charts)
+    │   │   └── chessboard.css         # Bespoke warm birch (#DFD5C5) / walnut (#8C6F55) squares, last-move highlight (#D6C68E/#A1894F), self-hosted SVG pieces
+    │   ├── BrandMark.tsx              # Sightline Knight SVG emblem + two-weight ChessCoach wordmark
+    │   ├── TopStudioBar.tsx           # Single 52px top bar: BrandMark, Games (N) rail toggle, quick Sync + 2px brass hairline, Account/Workspace Radix Popover
+    │   ├── FilterPopover.tsx          # On-demand Radix Filter Popover (Speed, Side, Result, inclusive UTC From/To dates with from > to validation, Reset/Done)
+    │   ├── GameRail.tsx               # Collapsible 268–316px left rail: search + Filter trigger, crisp 2-line scannable rows (W/L/D bar, ↑/↓ nav), minimal pagination
+    │   ├── BoardStage.tsx             # Hero Chess Study Stage: opening header, ~480–520px <ChessBoard />, player/clock bars, side-by-side 2-col scoresheet, factual summary, < 900px ← Games back control
+    │   ├── OnboardingView.tsx         # Focused full-canvas onboarding (36px Sightline Knight, username + brass Connect CTA, UA warning, non-affiliation notice)
+    │   └── UnlinkAccountDialog.tsx    # Radix UI confirmed Unlink modal (guarded during active sync)
     └── utils/
-        └── format.ts                  # UTC date, relative sync time, clock (MM:SS), move-pair builder, termination formatting
+        └── format.ts                  # UTC date, relative sync time, clock (MM:SS), move-pair builder, factual outcome summary, termination formatting
 ```
 
 **Structure Decision**: Two-directory web application (`backend/` + `frontend/`) orchestrated at repository root by `docker-compose.yml` and `.env.example`, matching `docs/ARCHITECTURE.md` cleanly. Backend modules (`app/engine/`, `app/ingestion/`, `app/api/`) isolate domain seams for Spec 002 (`engine`) and Spec 007 (`ingestion/base.py`), and `frontend/src/components/board/ChessBoard.tsx` strictly isolates `chessground` (ADR-006).
 
-## Visual Design Plan (ADR-010 — Dark Study Room Workbench)
+## Visual Design Plan (`docs/BRAND.md`, `ADR-010` — Board-First Studio Workspace)
 
-Following Constitution Principle V and ADR-010 (approved prototype `chess-coach-dark-study-preview.html`):
+Following Constitution Principle V, `docs/BRAND.md`, and `ADR-010` (approved prototype `chess-coach-brand-prototype.html`):
 
-- **Palette (Oiled Walnut & Matte Charcoal — zero pure `#000`, zero neon, zero gradients, zero stacked shadow cards)**:
-  - Canvas: `#141311`; Rail & right board stage: `#181714`; Active row / subtle controls: `#22201C` / `#25231F`
-  - Architectural `1px` hairlines: `#2C2924` (splits), `#22201C` (row dividers)
-  - Primary / secondary / muted ink: `#EAE6DF` / `#918B81` / `#6B655D`
-  - Single disciplined accent: `#C49A5C` (muted tournament brass)
-  - Outcomes: thin `2px` left edge bar + bold letter (`W` `#6BA583`, `L` `#C86A6A`, `D` `#918B81`) — zero pastel pill badges
-  - Board squares (`chessground`): warm birch `#D8CEBE` & muted walnut `#8B6F56`, last-move highlight `#D2C38E` / `#9C854F` (zero Chess.com visual overlap)
-- **Typography**: Self-hosted `@fontsource/figtree` (weights 400, 600, 700) with OpenType `tabular-nums` for ratings, clocks, ECO codes, move numbers, dates, and pagination counts. Zero monospace fonts anywhere; zero developer micro-jargon in copy.
-- **Layout**: Full-viewport `h-screen` 3-pane desktop workbench (`>= 1024px`: slim left rail `196px–216px`, center inline filter bar + edge-to-edge game stream + flush bottom pagination, right board & scoresheet stage `360px–436px`). Below `1024px`: compact top bar + slide-over navigation/account drawer + full-width game stream + responsive slide-over board sheet on game selection (zero horizontal overflow at `768px` and `375px`).
+- **Palette (Warm Study Room — zero pure `#000`, zero neon, zero gradients, zero stacked shadow cards)**:
+  - Canvas: `#121110`; Top Studio Bar: `#161513`; Collapsible Rail: `#151412`; Popovers/Modals: `#1A1916` / `#1B1A17`; Active Row/Controls: `#22201C` / `#211F1B`
+  - Hairline splits (`1px`): `#272420` (chrome/pane borders), `#201E1A` (row dividers)
+  - Primary / secondary / muted ink: `#EFECE6` / `#8E887E` / `#68635B`
+  - Single disciplined accent: `#C89B54` (tournament brass)
+  - Outcomes: thin `2px` left edge bar + bold letter (`W` `#68A27E`, `L` `#CA6C6C`, `D` `#8E887E`) — zero pastel pill badges
+  - Board squares (`chessground`): warm birch `#DFD5C5` & oiled walnut `#8C6F55`, last-move highlight `#D6C68E` / `#A1894F` (zero Chess.com visual overlap)
+- **Typography**: Self-hosted `@fontsource/figtree` (weights 400, 600, 700) with OpenType `tabular-nums` for ratings, clocks, ECO codes, move numbers, dates, and pagination counts. Zero monospace fonts anywhere; zero developer micro-jargon or unfinished placeholder text (`Overview — Soon`, `Coming next`).
+- **3-Tier Hierarchy**:
+  1. **Primary Hero Stage (~75% of desktop viewport):** Large `~480–520px` chessboard + player/clock bars + side-by-side full-height two-column scoresheet.
+  2. **Quiet Collapsible Game Rail (`268px–316px`):** 2-line scannable rows toggled via `Games (N)` or `L` for Focus Mode.
+  3. **On-Demand Popovers:** Filters, sync diagnostics, Stockfish health, account actions, and non-affiliation notice live inside Radix Popovers (with UA/partial-sync alerts surfaced inline). Below `900px`, switches cleanly between full-width list and full-width board view with a `← Games` back control.
 
 ## Complexity Tracking
 

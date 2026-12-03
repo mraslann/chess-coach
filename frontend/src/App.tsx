@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, Loader2, Menu, RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw, X } from "lucide-react";
 import {
   connectChessCom,
   getAccounts,
@@ -15,7 +14,6 @@ import {
 } from "./api/client";
 import {
   EMPTY_GAME_FILTERS,
-  type ActiveView,
   type GameDetail,
   type GameFiltersState,
   type GameListItem,
@@ -26,12 +24,10 @@ import {
   type SyncRun,
 } from "./api/types";
 import { BoardStage } from "./components/BoardStage";
-import { GameFilters } from "./components/GameFilters";
-import { GameLibrary } from "./components/GameLibrary";
+import { GameRail } from "./components/GameRail";
 import { OnboardingView } from "./components/OnboardingView";
-import { SidebarRail } from "./components/SidebarRail";
+import { TopStudioBar } from "./components/TopStudioBar";
 import { UnlinkAccountDialog } from "./components/UnlinkAccountDialog";
-import { UpcomingOverview } from "./components/UpcomingOverview";
 import {
   countActiveFilters,
   isDateRangeInvalid,
@@ -42,8 +38,6 @@ const PAGE_SIZE = 25;
 const SYNC_POLL_INTERVAL_MS = 1200;
 
 export function App() {
-  const [activeView, setActiveView] = useState<ActiveView>("games");
-
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
 
@@ -51,6 +45,9 @@ export function App() {
   const [accountLoading, setAccountLoading] = useState(true);
   const [latestSync, setLatestSync] = useState<SyncRun | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [dismissedSyncRunId, setDismissedSyncRunId] = useState<number | null>(
+    null
+  );
 
   const [filters, setFilters] = useState<GameFiltersState>(EMPTY_GAME_FILTERS);
   const [page, setPage] = useState(1);
@@ -69,8 +66,13 @@ export function App() {
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailRetryNonce, setDetailRetryNonce] = useState(0);
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [railOpen, setRailOpen] = useState(true);
+  const [mobileView, setMobileView] = useState<"list" | "board">("list");
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia
+      ? window.matchMedia("(min-width: 900px)").matches
+      : true
+  );
   const [unlinkOpen, setUnlinkOpen] = useState(false);
 
   const hasLoadedGamesRef = useRef(false);
@@ -113,14 +115,15 @@ export function App() {
     return () => controller.abort();
   }, [fetchHealth, refreshAccounts]);
 
-  // Automatically close mobile drawers/sheets when crossing desktop lg breakpoint
+  // Track 900px studio breakpoint cleanly
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
-    const mq = window.matchMedia("(min-width: 1024px)");
+    const mq = window.matchMedia("(min-width: 900px)");
+    setIsDesktop(mq.matches);
     const handleChange = (event: MediaQueryListEvent) => {
+      setIsDesktop(event.matches);
       if (event.matches) {
-        setDrawerOpen(false);
-        setSheetOpen(false);
+        setMobileView("list");
       }
     };
     mq.addEventListener("change", handleChange);
@@ -203,6 +206,8 @@ export function App() {
   // Fetch games whenever filters, page, account, or refresh nonce change
   useEffect(() => {
     if (dateRangeInvalid) {
+      setGamesLoading(false);
+      setGamesRefreshing(false);
       return;
     }
 
@@ -300,23 +305,14 @@ export function App() {
     return () => controller.abort();
   }, [selectedGameId, detailRetryNonce]);
 
-  // Global ArrowUp / ArrowDown navigation across the current page of games
+  // Global keyboard shortcuts: L toggles Focus Mode; ArrowUp/ArrowDown step games
   useEffect(() => {
-    if (
-      activeView !== "games" ||
-      !account ||
-      games.length === 0 ||
-      unlinkOpen ||
-      drawerOpen
-    ) {
+    if (!account || unlinkOpen) {
       return;
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
-        return;
-      }
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      if (event.altKey || event.ctrlKey || event.metaKey) {
         return;
       }
 
@@ -331,6 +327,20 @@ export function App() {
         ) {
           return;
         }
+      }
+
+      if (event.key === "l" || event.key === "L") {
+        event.preventDefault();
+        setRailOpen((prev) => !prev);
+        return;
+      }
+
+      if (
+        (event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
+        event.shiftKey ||
+        games.length === 0
+      ) {
+        return;
       }
 
       const currentIdx = games.findIndex((g) => g.id === selectedGameId);
@@ -352,7 +362,7 @@ export function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, account, games, selectedGameId, unlinkOpen, drawerOpen]);
+  }, [account, games, selectedGameId, unlinkOpen]);
 
   const handleConnect = useCallback(
     async (username: string) => {
@@ -360,8 +370,12 @@ export function App() {
       detailCacheRef.current.clear();
       setAccount(created);
       setLatestSync(created.latest_sync_run);
+      setSyncError(null);
+      setDismissedSyncRunId(null);
       setFilters(EMPTY_GAME_FILTERS);
       setPage(1);
+      setRailOpen(true);
+      setMobileView("list");
       lastSyncProgressRef.current = null;
       await refreshAccounts();
       setGamesRefreshNonce((n) => n + 1);
@@ -373,6 +387,7 @@ export function App() {
     async (mode: SyncMode) => {
       if (!account) return;
       setSyncError(null);
+      setDismissedSyncRunId(null);
       try {
         const run = await triggerSync(account.id, mode);
         setLatestSync(run);
@@ -399,12 +414,14 @@ export function App() {
     setAccount(null);
     setLatestSync(null);
     setSyncError(null);
+    setDismissedSyncRunId(null);
     lastSyncProgressRef.current = null;
     setFilters(EMPTY_GAME_FILTERS);
     setPage(1);
     setSelectedGameId(null);
     setSelectedDetail(null);
-    setSheetOpen(false);
+    setRailOpen(true);
+    setMobileView("list");
     setGamesData({
       items: [],
       total: 0,
@@ -433,15 +450,15 @@ export function App() {
     setGamesRefreshNonce((n) => n + 1);
   }, [health, fetchHealth, refreshAccounts]);
 
-  const handleSelectGame = useCallback((game: GameListItem) => {
-    setSelectedGameId(game.id);
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia("(max-width: 1023px)").matches
-    ) {
-      setSheetOpen(true);
-    }
-  }, []);
+  const handleSelectGame = useCallback(
+    (game: GameListItem) => {
+      setSelectedGameId(game.id);
+      if (!isDesktop) {
+        setMobileView("board");
+      }
+    },
+    [isDesktop]
+  );
 
   const handleRetryDetail = useCallback(() => {
     if (selectedGameId !== null) {
@@ -450,11 +467,17 @@ export function App() {
     }
   }, [selectedGameId]);
 
-  const handleSelectView = useCallback((view: ActiveView) => {
-    setActiveView(view);
-    if (view !== "games") {
-      setSheetOpen(false);
+  const handleToggleRail = useCallback(() => {
+    if (!isDesktop) {
+      setMobileView((prev) => (prev === "board" ? "list" : "board"));
+      return;
     }
+    setRailOpen((prev) => !prev);
+  }, [isDesktop]);
+
+  const handleBrandClick = useCallback(() => {
+    setRailOpen(true);
+    setMobileView("list");
   }, []);
 
   const activeFilterCount = countActiveFilters(filters);
@@ -465,8 +488,38 @@ export function App() {
   const showInfraWarning =
     health !== null && (!health.database.ok || !health.engine.ok);
 
+  const syncRunIssue =
+    account &&
+    !isSyncing &&
+    latestSync &&
+    (latestSync.status === "partial" || latestSync.status === "failed") &&
+    dismissedSyncRunId !== latestSync.id
+      ? latestSync
+      : null;
+
+  const showSyncBanner = Boolean(syncError || syncRunIssue);
+
+  const railVisibilityClass =
+    mobileView === "list"
+      ? railOpen
+        ? "flex"
+        : "flex min-[900px]:hidden"
+      : railOpen
+        ? "hidden min-[900px]:flex"
+        : "hidden";
+
+  const stageVisibilityClass =
+    mobileView === "board" ? "flex" : "hidden min-[900px]:flex";
+
+  const emptyStageReason =
+    activeFilterCount > 0
+      ? "no-matches"
+      : (gamesData?.total ?? 0) === 0
+        ? "empty-archive"
+        : "unselected";
+
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-[#141311] text-[#EAE6DF] text-sm">
+    <div className="h-screen overflow-hidden flex flex-col bg-[#121110] text-[#EFECE6] text-sm">
       {/* Non-fatal CHESSCOM_USER_AGENT configuration strip */}
       {showUserAgentWarning && (
         <div
@@ -475,7 +528,7 @@ export function App() {
           className="shrink-0 px-4 sm:px-5 py-2 bg-[#231D14] border-b border-[#4A3A22] flex items-center gap-2.5 text-xs text-[#E2BD7C]"
         >
           <span
-            className="w-1.5 h-1.5 rounded-full bg-[#C49A5C] shrink-0"
+            className="w-1.5 h-1.5 rounded-full bg-[#C89B54] shrink-0"
             aria-hidden="true"
           />
           <span className="min-w-0 leading-snug">
@@ -483,7 +536,7 @@ export function App() {
               Chess.com contact header not configured.
             </strong>{" "}
             Set{" "}
-            <span className="px-1 py-0.5 bg-[#16130E] text-[#EAE6DF] rounded-[2px] font-semibold">
+            <span className="px-1 py-0.5 bg-[#16130E] text-[#EFECE6] rounded-[2px] font-semibold">
               CHESSCOM_USER_AGENT
             </span>{" "}
             with your real contact info in your environment file before syncing.
@@ -506,205 +559,125 @@ export function App() {
         </div>
       )}
 
-      {/* Slim mobile & tablet top bar (< 1024px) */}
-      <header className="lg:hidden h-12 shrink-0 px-3.5 bg-[#181714] border-b border-[#2C2924] flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open navigation menu"
-            className="w-8 h-8 -ml-1 flex items-center justify-center rounded-[3px] text-[#B5AFA5] hover:text-[#EAE6DF] hover:bg-[#25231F] transition-colors shrink-0"
-          >
-            <Menu className="w-4 h-4" aria-hidden="true" />
-          </button>
-          <span
-            className="w-2 h-2 bg-[#C49A5C] inline-block shrink-0"
-            aria-hidden="true"
-          />
-          <span className="study-display text-[15px] text-[#EAE6DF] truncate">
-            Chess Coach
-          </span>
-        </div>
+      {/* Single 52px Top Studio Bar (+ 2px brass hairline directly below while syncing) */}
+      <TopStudioBar
+        account={account}
+        latestSync={latestSync}
+        health={health}
+        healthError={healthError}
+        userAgentConfigured={userAgentConfigured}
+        railOpen={isDesktop ? railOpen : mobileView === "list"}
+        onBrandClick={handleBrandClick}
+        onToggleRail={handleToggleRail}
+        onTriggerSync={handleTriggerSync}
+        onRequestUnlink={() => setUnlinkOpen(true)}
+      />
 
-        {account && activeView === "games" && (
-          <button
-            type="button"
-            disabled={isSyncing}
-            onClick={() => {
+      {/* Non-fatal transient inline sync warning/error banner (never hidden inside closed popover) */}
+      {showSyncBanner && (
+        <div
+          role="alert"
+          className={`shrink-0 px-4 sm:px-5 py-2 border-b flex items-center justify-between gap-3 text-xs ${
+            syncRunIssue?.status === "partial" && !syncError
+              ? "bg-[#231D14] border-[#4A3A22] text-[#E2BD7C]"
+              : "bg-[#281919] border-[#5A2B2B] text-[#E39A9A]"
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle
+              className="w-3.5 h-3.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 leading-snug truncate">
+              {syncError
+                ? syncError
+                : syncRunIssue?.status === "partial"
+                  ? `Sync completed partially. ${syncRunIssue.error_message || "Already-completed archives were saved; retry to resume remaining months."}`
+                  : `Sync failed. ${syncRunIssue?.error_message || "Please try syncing again."}`}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={isSyncing || !userAgentConfigured}
+              onClick={() => {
+                void handleTriggerSync(syncRunIssue?.mode ?? "incremental");
+              }}
+              className="h-6 px-2.5 rounded-[4px] bg-[#1A1916] hover:bg-[#25231F] border border-[#3A342C] text-xs font-semibold text-[#EFECE6] inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+            >
+              <RefreshCw className="w-3 h-3" aria-hidden="true" />
+              <span>Retry sync</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss sync notice"
+              onClick={() => {
+                setSyncError(null);
+                if (syncRunIssue) {
+                  setDismissedSyncRunId(syncRunIssue.id);
+                }
+              }}
+              className="p-1 rounded-[3px] hover:bg-[#1A1916]/60 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Region */}
+      {accountLoading ? (
+        <main
+          aria-label="Loading workspace"
+          className="flex-1 min-h-0 flex items-center justify-center bg-[#121110] text-xs text-[#8E887E]"
+        >
+          Loading workspace…
+        </main>
+      ) : !account ? (
+        <OnboardingView
+          userAgentConfigured={userAgentConfigured}
+          onConnect={handleConnect}
+        />
+      ) : (
+        <main className="flex-1 min-h-0 flex overflow-hidden">
+          <GameRail
+            account={account}
+            games={games}
+            selectedGameId={selectedGameId}
+            onSelectGame={handleSelectGame}
+            filters={filters}
+            onFiltersChange={handleFiltersChange}
+            onResetFilters={handleResetFilters}
+            activeFilterCount={activeFilterCount}
+            total={gamesData?.total ?? 0}
+            page={gamesData?.page ?? page}
+            pageSize={gamesData?.page_size ?? PAGE_SIZE}
+            totalPages={gamesData?.total_pages ?? 0}
+            loading={gamesLoading}
+            refreshing={gamesRefreshing}
+            error={gamesError}
+            isSyncing={isSyncing}
+            onPageChange={setPage}
+            onRetryLoad={handleRetryLoad}
+            onSyncNow={() => {
               void handleTriggerSync("incremental");
             }}
-            className="h-7 px-2.5 rounded-[3px] bg-[#25231F] hover:bg-[#2E2B26] border border-[#35312B] text-xs font-semibold text-[#EAE6DF] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-55 transition-colors"
-          >
-            {isSyncing ? (
-              <>
-                <Loader2
-                  className="w-3 h-3 motion-safe:animate-spin"
-                  aria-hidden="true"
-                />
-                <span>Syncing…</span>
-              </>
-            ) : (
-              <>
-                <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                <span>Sync</span>
-              </>
-            )}
-          </button>
-        )}
-      </header>
-
-      {/* Full-viewport 3-pane workbench */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Persistent Desktop Left Rail (lg+) */}
-        <aside className="hidden lg:block w-[196px] xl:w-[216px] shrink-0 border-r border-[#2C2924]">
-          <SidebarRail
-            activeView={activeView}
-            onSelectView={handleSelectView}
-            account={account}
-            accountLoading={accountLoading}
-            latestSync={latestSync}
-            syncError={syncError}
-            onDismissSyncError={() => setSyncError(null)}
-            onTriggerSync={handleTriggerSync}
-            onRequestUnlink={() => setUnlinkOpen(true)}
-            health={health}
-            healthError={healthError}
+            className={railVisibilityClass}
           />
-        </aside>
 
-        {/* Main Content Region */}
-        <main className="flex-1 min-w-0 flex overflow-hidden">
-          {activeView === "overview" ? (
-            <UpcomingOverview onBackToGames={() => handleSelectView("games")} />
-          ) : accountLoading ? (
-            <div
-              aria-label="Loading workspace"
-              className="flex-1 flex items-center justify-center bg-[#141311] text-xs text-[#918B81]"
-            >
-              Loading workspace…
-            </div>
-          ) : !account ? (
-            <OnboardingView
-              userAgentConfigured={userAgentConfigured}
-              health={health}
-              onConnect={handleConnect}
-            />
-          ) : (
-            <div className="flex-1 min-w-0 flex overflow-hidden">
-              {/* Center Pane: Inline Filter Strip + Edge-to-Edge Game Stream */}
-              <section
-                aria-label="Game Library"
-                className="flex-1 min-w-0 flex flex-col lg:border-r border-[#2C2924] bg-[#141311]"
-              >
-                {games.length > 0 && (
-                  <h1 className="sr-only lg:hidden">Game Library</h1>
-                )}
-                <GameFilters
-                  filters={filters}
-                  onChange={handleFiltersChange}
-                  onReset={handleResetFilters}
-                />
-
-                <GameLibrary
-                  account={account}
-                  games={games}
-                  selectedGameId={selectedGameId}
-                  onSelectGame={handleSelectGame}
-                  total={gamesData?.total ?? 0}
-                  page={gamesData?.page ?? page}
-                  pageSize={gamesData?.page_size ?? PAGE_SIZE}
-                  totalPages={gamesData?.total_pages ?? 0}
-                  loading={gamesLoading}
-                  refreshing={gamesRefreshing}
-                  error={gamesError}
-                  activeFilterCount={activeFilterCount}
-                  isSyncing={isSyncing}
-                  onPageChange={setPage}
-                  onResetFilters={handleResetFilters}
-                  onRetryLoad={handleRetryLoad}
-                  onSyncNow={() => {
-                    void handleTriggerSync("incremental");
-                  }}
-                />
-              </section>
-
-              {/* Desktop Right Stage Pane (lg+) */}
-              <aside
-                aria-label="Selected game board and scoresheet"
-                className="hidden lg:block w-[360px] lg:w-[390px] xl:w-[436px] shrink-0 bg-[#181714]"
-              >
-                <BoardStage
-                  game={selectedGame}
-                  detail={selectedDetail}
-                  detailLoading={detailLoading}
-                  detailError={detailError}
-                  onRetryDetail={handleRetryDetail}
-                  headingAs="h1"
-                />
-              </aside>
-            </div>
-          )}
+          <BoardStage
+            game={selectedGame}
+            detail={selectedDetail}
+            detailLoading={detailLoading}
+            detailError={detailError}
+            onRetryDetail={handleRetryDetail}
+            onBackToList={() => setMobileView("list")}
+            emptyReason={emptyStageReason}
+            className={stageVisibilityClass}
+          />
         </main>
-      </div>
-
-      {/* Always-visible compact non-affiliation footer on mobile & tablet (< 1024px) */}
-      <footer className="lg:hidden shrink-0 px-4 py-1.5 bg-[#181714] border-t border-[#2C2924] text-[11px] text-[#6B655D] text-center">
-        Chess Coach is an independent tool and is not affiliated with Chess.com.
-      </footer>
-
-      {/* Mobile & Tablet Navigation Drawer (< 1024px) */}
-      <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-[#0A0908]/70 lg:hidden" />
-          <Dialog.Content
-            aria-describedby={undefined}
-            className="fixed inset-y-0 left-0 z-50 w-[264px] max-w-[85vw] bg-[#181714] border-r border-[#2C2924] lg:hidden"
-          >
-            <Dialog.Title className="sr-only">Workspace navigation</Dialog.Title>
-            <SidebarRail
-              activeView={activeView}
-              onSelectView={handleSelectView}
-              account={account}
-              accountLoading={accountLoading}
-              latestSync={latestSync}
-              syncError={syncError}
-              onDismissSyncError={() => setSyncError(null)}
-              onTriggerSync={handleTriggerSync}
-              onRequestUnlink={() => {
-                setDrawerOpen(false);
-                setUnlinkOpen(true);
-              }}
-              health={health}
-              healthError={healthError}
-              onCloseDrawer={() => setDrawerOpen(false)}
-            />
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      {/* Mobile & Tablet Board & Scoresheet Slide-Over Sheet (< 1024px) */}
-      <Dialog.Root open={sheetOpen} onOpenChange={setSheetOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-[#0A0908]/70 lg:hidden" />
-          <Dialog.Content
-            aria-describedby={undefined}
-            className="fixed inset-y-0 right-0 z-50 w-full max-w-[440px] bg-[#181714] border-l border-[#2C2924] lg:hidden"
-          >
-            <Dialog.Title className="sr-only">
-              Game board and scoresheet
-            </Dialog.Title>
-            <BoardStage
-              game={selectedGame}
-              detail={selectedDetail}
-              detailLoading={detailLoading}
-              detailError={detailError}
-              onRetryDetail={handleRetryDetail}
-              onCloseSheet={() => setSheetOpen(false)}
-              headingAs="h2"
-            />
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      )}
 
       {/* Unlink Confirmation Dialog */}
       {account && (

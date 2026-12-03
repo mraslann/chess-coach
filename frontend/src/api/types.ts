@@ -9,7 +9,6 @@ export type SyncStatus =
 export type TimeClass = "bullet" | "blitz" | "rapid" | "daily";
 export type PlayerColor = "white" | "black";
 export type PlayerResult = "win" | "loss" | "draw";
-export type ActiveView = "games" | "overview";
 
 export interface HealthResponse {
   status: string;

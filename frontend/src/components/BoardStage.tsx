@@ -1,4 +1,4 @@
-import { RefreshCw, X } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import type { GameDetail, GameListItem } from "../api/types";
 import {
   STANDARD_START_FEN,
@@ -7,6 +7,7 @@ import {
   extractFinalPosition,
   formatClockSeconds,
   formatMoveCount,
+  formatOutcomeSummary,
   formatResultLabel,
   formatTermination,
   formatTimeClass,
@@ -21,8 +22,9 @@ interface BoardStageProps {
   detailLoading: boolean;
   detailError: string | null;
   onRetryDetail: () => void;
-  onCloseSheet?: () => void;
-  headingAs?: "h1" | "h2";
+  onBackToList?: () => void;
+  emptyReason?: "empty-archive" | "no-matches" | "unselected";
+  className?: string;
 }
 
 export function BoardStage({
@@ -31,20 +33,50 @@ export function BoardStage({
   detailLoading,
   detailError,
   onRetryDetail,
-  onCloseSheet,
-  headingAs = "h1",
+  onBackToList,
+  emptyReason = "unselected",
+  className = "",
 }: BoardStageProps) {
   if (!game) {
+    const emptyHeading =
+      emptyReason === "no-matches"
+        ? "No games to display"
+        : emptyReason === "empty-archive"
+          ? "No games to display"
+          : "Select a game";
+    const emptyBody =
+      emptyReason === "no-matches"
+        ? "Clear or adjust your filters in the game list to view a board."
+        : emptyReason === "empty-archive"
+          ? "Once standard chess games are synced, the latest position and scoresheet will appear here."
+          : "Choose a game from your archive to inspect its final position and scoresheet.";
+
     return (
-      <div className="h-full bg-[#181714] flex flex-col items-center justify-center px-6 py-10 text-center">
-        <p className="text-sm font-semibold text-[#918B81]">
-          No game selected
-        </p>
-        <p className="mt-1 text-xs text-[#6B655D] max-w-[240px] leading-relaxed">
-          Select a game from your archive to inspect its final position and
-          scoresheet.
-        </p>
-      </div>
+      <section
+        aria-label="Chess study stage"
+        className={`flex-1 min-w-0 bg-[#121110] flex flex-col overflow-hidden ${className}`.trim()}
+      >
+        {onBackToList && (
+          <div className="min-[900px]:hidden shrink-0 h-10 px-4 bg-[#151412] border-b border-[#272420] flex items-center">
+            <button
+              type="button"
+              onClick={onBackToList}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D6D1C7] hover:text-[#EFECE6]"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Games</span>
+            </button>
+          </div>
+        )}
+        <div className="flex-1 flex flex-col items-center justify-center px-6 py-12 text-center">
+          <h1 className="text-[16px] font-bold tracking-[-0.02em] text-[#EFECE6]">
+            {emptyHeading}
+          </h1>
+          <p className="mt-1.5 text-xs text-[#7D776E] max-w-[280px] leading-relaxed">
+            {emptyBody}
+          </p>
+        </div>
+      </section>
     );
   }
 
@@ -68,228 +100,233 @@ export function BoardStage({
 
   const outcomeColor =
     game.player_result === "win"
-      ? "text-[#6BA583]"
+      ? "text-[#68A27E]"
       : game.player_result === "loss"
-        ? "text-[#C86A6A]"
-        : "text-[#918B81]";
+        ? "text-[#CA6C6C]"
+        : "text-[#8E887E]";
 
-  const openingTitle = game.opening_name || "Standard chess game";
-  const metaParts = [
-    `${formatTimeClass(game.time_class)} ${formatTimeControl(game.time_control)}`,
-    !game.rated ? "Unrated" : null,
+  const openingTitle = game.opening_name || "Standard chess";
+  const speedPart = `${formatTimeClass(game.time_class)} ${formatTimeControl(game.time_control)}${!game.rated ? " · Unrated" : ""}`;
+  const subtitle = [
+    speedPart,
     formatUtcDate(game.played_at),
     formatTermination(game.termination),
-  ].filter(Boolean);
-
-  const HeadingTag = headingAs;
+    formatMoveCount(game.move_count),
+  ].join(" · ");
 
   return (
-    <div className="h-full bg-[#181714] flex flex-col overflow-y-auto">
-      {/* Opening Header */}
-      <div className="px-5 py-3.5 border-b border-[#2C2924] flex items-start justify-between gap-3 shrink-0">
+    <section
+      aria-label="Chess study stage"
+      className={`flex-1 min-w-0 bg-[#121110] flex flex-col overflow-hidden ${className}`.trim()}
+    >
+      {/* Mobile/tablet back bar (< 900px) */}
+      {onBackToList && (
+        <div className="min-[900px]:hidden shrink-0 h-10 px-4 bg-[#151412] border-b border-[#272420] flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onBackToList}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D6D1C7] hover:text-[#EFECE6] transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Games</span>
+          </button>
+          <span className="text-xs text-[#736D65] truncate">
+            vs {game.opponent_username}
+          </span>
+        </div>
+      )}
+
+      {/* Clean single game header */}
+      <div className="shrink-0 px-5 sm:px-7 pt-4 sm:pt-5 pb-3.5 sm:pb-4 flex items-baseline justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex items-baseline gap-2 min-w-0">
+          <div className="flex items-baseline gap-2.5 min-w-0">
             {game.eco_code && (
-              <span className="tabular text-xs font-bold text-[#C49A5C] shrink-0">
+              <span className="text-xs font-bold text-[#C89B54] tabular shrink-0">
                 {game.eco_code}
               </span>
             )}
-            <HeadingTag
+            <h1
               title={openingTitle}
-              className="study-display text-[15px] text-[#EAE6DF] truncate"
+              className="text-[18px] sm:text-[19px] font-bold tracking-[-0.025em] text-[#EFECE6] truncate"
             >
               {openingTitle}
-            </HeadingTag>
+            </h1>
           </div>
-          <div className="mt-0.5 text-xs text-[#918B81] tabular">
-            {metaParts.join(" · ")}
-          </div>
+          <p className="mt-0.5 text-xs text-[#8E887E] tabular">{subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 pt-0.5">
-          {game.external_url && (
-            <a
-              href={game.external_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs font-semibold text-[#918B81] hover:text-[#EAE6DF] transition-colors whitespace-nowrap"
-            >
-              Chess.com ↗
-            </a>
-          )}
-          {onCloseSheet && (
-            <button
-              type="button"
-              onClick={onCloseSheet}
-              aria-label="Close board preview"
-              className="p-1 -mr-1 rounded-[3px] text-[#918B81] hover:text-[#EAE6DF] hover:bg-[#25231F] transition-colors"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          )}
-        </div>
+        {game.external_url && (
+          <a
+            href={game.external_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0 text-xs font-semibold text-[#8E887E] hover:text-[#EFECE6] transition-colors whitespace-nowrap"
+          >
+            Open on Chess.com ↗
+          </a>
+        )}
       </div>
 
-      {/* Board Stage */}
-      <div className="px-5 pt-4 pb-3 shrink-0">
-        {/* Top player bar (Opponent) */}
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              aria-hidden="true"
-              className={`w-2.5 h-2.5 rounded-[2px] shrink-0 ${
-                isPlayerWhite
-                  ? "border border-[#524D45] bg-[#1E1C19]"
-                  : "border border-[#918B81] bg-[#EAE6DF]"
-              }`}
-            />
-            <span
-              title={game.opponent_username}
-              className="text-[13.5px] font-semibold text-[#EAE6DF] truncate"
-            >
-              {game.opponent_username}
-            </span>
-            {game.opponent_rating !== null && (
-              <span className="tabular text-xs font-semibold text-[#918B81] shrink-0">
-                {game.opponent_rating}
+      {/* Main stage body: Hero chessboard + side-by-side full-height scoresheet */}
+      <div className="flex-1 min-h-0 px-4 sm:px-6 xl:px-8 pb-6 flex flex-col lg:flex-row items-center lg:items-start justify-start lg:justify-center gap-6 xl:gap-8 overflow-y-auto">
+        {/* Hero Board Column */}
+        <div className="w-full max-w-[480px] xl:max-w-[520px] shrink-0 flex flex-col">
+          {/* Opponent Player Bar */}
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                aria-hidden="true"
+                className={`w-3 h-3 rounded-[2px] shrink-0 ${
+                  isPlayerWhite
+                    ? "border border-[#524D45] bg-[#1E1C19]"
+                    : "border border-[#9E988E] bg-[#EFECE6]"
+                }`}
+              />
+              <span
+                title={game.opponent_username}
+                className="text-[14.5px] font-semibold text-[#EFECE6] truncate"
+              >
+                {game.opponent_username}
               </span>
+              {game.opponent_rating !== null && (
+                <span className="text-xs font-semibold text-[#8E887E] tabular shrink-0">
+                  {game.opponent_rating}
+                </span>
+              )}
+            </div>
+            <span
+              aria-label="Opponent final clock"
+              className="text-[13.5px] font-bold tabular text-[#A8A298] bg-[#1A1916] border border-[#2B2823] px-2.5 py-0.5 rounded-[3px] shrink-0"
+            >
+              {formatClockSeconds(opponentClock)}
+            </span>
+          </div>
+
+          {/* 8x8 Isolated Hero Chessboard */}
+          <div className="relative aspect-square w-full border border-[#342F28] overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.45)]">
+            <ChessBoard
+              fen={fen}
+              orientation={game.player_color}
+              lastMove={lastMove}
+              viewOnly
+            />
+            {detailLoading && !matchedDetail && (
+              <div className="absolute inset-0 bg-[#121110]/35 flex items-center justify-center pointer-events-none">
+                <span className="px-2.5 py-1 rounded-[4px] bg-[#1A1916] border border-[#322E28] text-xs font-semibold text-[#EFECE6]">
+                  Loading position…
+                </span>
+              </div>
             )}
           </div>
-          <span
-            aria-label="Opponent final clock"
-            className="tabular text-[13px] font-semibold text-[#918B81] bg-[#141311] border border-[#2C2924] px-2 py-0.5 rounded-[2px] shrink-0"
-          >
-            {formatClockSeconds(opponentClock)}
-          </span>
-        </div>
 
-        {/* 8x8 Chessboard (strictly isolated ChessBoard wrapper) */}
-        <div className="relative w-full aspect-square border border-[#353029] overflow-hidden">
-          <ChessBoard
-            fen={fen}
-            orientation={game.player_color}
-            lastMove={lastMove}
-            viewOnly
-          />
-          {detailLoading && !matchedDetail && (
-            <div className="absolute inset-0 bg-[#141311]/35 flex items-center justify-center pointer-events-none">
-              <span className="px-2.5 py-1 rounded-[3px] bg-[#181714] border border-[#34302A] text-xs font-semibold text-[#EAE6DF]">
-                Loading position…
+          {/* Your Player Bar */}
+          <div className="flex items-center justify-between gap-2 mt-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                aria-hidden="true"
+                className={`w-3 h-3 rounded-[2px] shrink-0 ${
+                  isPlayerWhite
+                    ? "border border-[#9E988E] bg-[#EFECE6]"
+                    : "border border-[#524D45] bg-[#1E1C19]"
+                }`}
+              />
+              <span
+                title={playerUsername}
+                className="text-[14.5px] font-semibold text-[#EFECE6] truncate"
+              >
+                {playerUsername}
+              </span>
+              {game.player_rating !== null && (
+                <span className="text-xs font-semibold text-[#8E887E] tabular shrink-0">
+                  {game.player_rating}
+                </span>
+              )}
+              <span className={`text-xs font-bold shrink-0 ${outcomeColor}`}>
+                {formatResultLabel(game.player_result)}
               </span>
             </div>
-          )}
-        </div>
-
-        {/* Bottom player bar (Linked user) */}
-        <div className="flex items-center justify-between gap-2 mt-2">
-          <div className="flex items-center gap-2 min-w-0">
             <span
-              aria-hidden="true"
-              className={`w-2.5 h-2.5 rounded-[2px] shrink-0 ${
-                isPlayerWhite
-                  ? "border border-[#918B81] bg-[#EAE6DF]"
-                  : "border border-[#524D45] bg-[#1E1C19]"
-              }`}
-            />
-            <span
-              title={playerUsername}
-              className="text-[13.5px] font-semibold text-[#EAE6DF] truncate"
+              aria-label="Your final clock"
+              className="text-[13.5px] font-bold tabular text-[#EFECE6] bg-[#1A1916] border border-[#342F28] px-2.5 py-0.5 rounded-[3px] shrink-0"
             >
-              {playerUsername}
-            </span>
-            {game.player_rating !== null && (
-              <span className="tabular text-xs font-semibold text-[#918B81] shrink-0">
-                {game.player_rating}
-              </span>
-            )}
-            <span className={`text-xs font-bold shrink-0 ${outcomeColor}`}>
-              {formatResultLabel(game.player_result)}
+              {formatClockSeconds(playerClock)}
             </span>
           </div>
-          <span
-            aria-label="Your final clock"
-            className="tabular text-[13px] font-semibold text-[#EAE6DF] bg-[#141311] border border-[#2C2924] px-2 py-0.5 rounded-[2px] shrink-0"
-          >
-            {formatClockSeconds(playerClock)}
-          </span>
         </div>
-      </div>
 
-      {/* Two-column proportional chess scoresheet */}
-      <div className="px-5 py-3 border-t border-[#26231F] flex-1 min-h-0 flex flex-col">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold text-[#918B81]">
-            Moves ·{" "}
-            <span className="tabular text-[#EAE6DF]">
+        {/* Full-Height Two-Column Proportional Scoresheet Column */}
+        <div className="w-full max-w-[480px] lg:w-[248px] xl:w-[296px] shrink-0 flex flex-col lg:self-stretch lg:max-h-[584px] border-t lg:border-t-0 lg:border-l border-[#24211D] pt-5 lg:pt-0 lg:pl-6">
+          <div className="flex items-center justify-between pb-2.5 border-b border-[#24211D]">
+            <span className="text-xs font-bold text-[#EFECE6]">Scoresheet</span>
+            <span className="text-xs text-[#7D776E]">Final position</span>
+          </div>
+
+          <div className="flex-1 min-h-[160px] lg:min-h-0 overflow-y-auto py-1">
+            {detailError && !matchedDetail ? (
+              <div
+                role="alert"
+                className="mt-2 bg-[#1A1916] border border-[#5A2B2B] rounded-[4px] px-3 py-3 text-xs text-[#E39A9A] space-y-2"
+              >
+                <p className="leading-snug">{detailError}</p>
+                <button
+                  type="button"
+                  onClick={onRetryDetail}
+                  className="inline-flex items-center gap-1.5 font-semibold text-[#EFECE6] hover:text-[#C89B54] transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  <span>Retry</span>
+                </button>
+              </div>
+            ) : detailLoading && !matchedDetail ? (
+              <div className="divide-y divide-[#1C1A17] animate-pulse">
+                {Array.from({ length: 8 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-[36px_1fr_1fr] items-center py-2 px-1.5 gap-2"
+                  >
+                    <div className="h-3 w-5 rounded-[2px] bg-[#22201C]" />
+                    <div className="h-3 w-12 rounded-[2px] bg-[#25231F]" />
+                    <div className="h-3 w-12 rounded-[2px] bg-[#22201C]" />
+                  </div>
+                ))}
+              </div>
+            ) : movePairs.length === 0 ? (
+              <div className="py-6 text-xs text-[#7D776E] text-center">
+                No moves recorded for this game.
+              </div>
+            ) : (
+              <div
+                aria-label="Game scoresheet"
+                className="divide-y divide-[#1C1A17] text-[13.5px]"
+              >
+                {movePairs.map((pair) => (
+                  <div
+                    key={pair.moveNumber}
+                    className="grid grid-cols-[36px_1fr_1fr] items-center py-1.5 px-1.5 hover:bg-[#191815] rounded-[3px]"
+                  >
+                    <span className="tabular text-xs text-[#68635B]">
+                      {pair.moveNumber}.
+                    </span>
+                    <span className="font-semibold text-[#EFECE6]">
+                      {pair.white ?? "…"}
+                    </span>
+                    <span className="font-semibold text-[#BDB7AD]">
+                      {pair.black ?? ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-3 border-t border-[#24211D] flex items-center justify-between gap-2 text-xs text-[#68635B]">
+            <span className="truncate">{formatOutcomeSummary(game)}</span>
+            <span className="tabular shrink-0">
               {formatMoveCount(game.move_count)}
             </span>
-          </span>
-          <span className="text-xs text-[#6B655D]">Final position</span>
-        </div>
-
-        {detailError && !matchedDetail ? (
-          <div
-            role="alert"
-            className="bg-[#141311] border border-[#5A2B2B] rounded-[3px] px-3 py-3 text-xs text-[#E39A9A] space-y-2"
-          >
-            <p className="leading-snug">{detailError}</p>
-            <button
-              type="button"
-              onClick={onRetryDetail}
-              className="inline-flex items-center gap-1.5 font-semibold text-[#EAE6DF] hover:text-[#C49A5C] transition-colors"
-            >
-              <RefreshCw className="w-3 h-3" aria-hidden="true" />
-              <span>Retry</span>
-            </button>
-          </div>
-        ) : detailLoading && !matchedDetail ? (
-          <div className="bg-[#141311] border border-[#26231F] rounded-[3px] divide-y divide-[#1E1C19] animate-pulse">
-            {Array.from({ length: 5 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="grid grid-cols-[40px_1fr_1fr] items-center px-3 py-1.5 gap-2"
-              >
-                <div className="h-3 w-5 rounded-[2px] bg-[#22201C]" />
-                <div className="h-3 w-12 rounded-[2px] bg-[#25231F]" />
-                <div className="h-3 w-12 rounded-[2px] bg-[#22201C]" />
-              </div>
-            ))}
-          </div>
-        ) : movePairs.length === 0 ? (
-          <div className="bg-[#141311] border border-[#26231F] rounded-[3px] px-3 py-4 text-xs text-[#7C766D] text-center">
-            No moves recorded for this game.
-          </div>
-        ) : (
-          <div
-            aria-label="Game scoresheet"
-            className="bg-[#141311] border border-[#26231F] rounded-[3px] overflow-y-auto max-h-[172px] divide-y divide-[#1E1C19] text-[13px]"
-          >
-            {movePairs.map((pair) => (
-              <div
-                key={pair.moveNumber}
-                className="grid grid-cols-[40px_1fr_1fr] items-center px-3 py-1 hover:bg-[#1B1A17]"
-              >
-                <span className="tabular text-xs text-[#6B655D]">
-                  {pair.moveNumber}.
-                </span>
-                <span className="font-semibold text-[#EAE6DF]">
-                  {pair.white ?? "…"}
-                </span>
-                <span className="font-semibold text-[#C8C2B8]">
-                  {pair.black ?? "—"}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="mt-auto pt-4">
-          <div className="border-t border-[#26231F] pt-3 flex items-center justify-between text-xs text-[#7C766D]">
-            <span>Engine evaluation &amp; AI Coach</span>
-            <span className="text-[#918B81]">Coming next</span>
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
