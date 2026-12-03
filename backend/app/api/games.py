@@ -11,8 +11,14 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api import get_db_session, get_local_user
-from app.models import Game, User
-from app.schemas import GameDetail, GameListResponse, GamePlyRead, GameSummary
+from app.models import AnalysisJob, Game, User
+from app.schemas import (
+    GameAnalysisSummaryRead,
+    GameDetail,
+    GameListResponse,
+    GamePlyRead,
+    GameSummary,
+)
 
 router = APIRouter(prefix="/api/games", tags=["games"])
 
@@ -40,6 +46,7 @@ def _to_game_summary(game: Game) -> GameSummary:
         opponent_rating = game.white_rating
         player_rating = game.black_rating
 
+    summary = game.analysis_summary
     return GameSummary(
         id=game.id,
         platform=game.platform,
@@ -66,6 +73,8 @@ def _to_game_summary(game: Game) -> GameSummary:
         ply_count=game.ply_count,
         move_count=(game.ply_count + 1) // 2,
         analysis_status=game.analysis_status,
+        player_accuracy=summary.player_accuracy if summary is not None else None,
+        analysis_depth=summary.analysis_depth if summary is not None else None,
     )
 
 
@@ -152,6 +161,7 @@ def list_games(
 
     games = db.scalars(
         select(Game)
+        .options(selectinload(Game.analysis_summary))
         .where(*filters)
         .order_by(Game.played_at.desc(), Game.id.desc())
         .offset(offset)
@@ -175,7 +185,7 @@ def get_game_detail(
 ) -> GameDetail:
     game = db.scalar(
         select(Game)
-        .options(selectinload(Game.plies))
+        .options(selectinload(Game.plies), selectinload(Game.analysis_summary))
         .where(Game.id == game_id, Game.user_id == user.id)
     )
     if game is None:
@@ -184,10 +194,42 @@ def get_game_detail(
             detail="Game not found.",
         )
 
+    analysis_error: str | None = None
+    analysis_target_depth: int | None = None
+    if game.analysis_status == "failed":
+        failed_job = db.scalar(
+            select(AnalysisJob)
+            .where(AnalysisJob.game_id == game.id, AnalysisJob.status == "failed")
+            .order_by(AnalysisJob.id.desc())
+            .limit(1)
+        )
+        if failed_job is not None:
+            analysis_error = failed_job.error_message
+    elif game.analysis_status in ("queued", "running"):
+        active_job = db.scalar(
+            select(AnalysisJob)
+            .where(
+                AnalysisJob.game_id == game.id,
+                AnalysisJob.status.in_(("queued", "running")),
+            )
+            .order_by(AnalysisJob.id.desc())
+            .limit(1)
+        )
+        if active_job is not None:
+            analysis_target_depth = active_job.target_depth
+
     summary = _to_game_summary(game)
     ordered_plies = sorted(game.plies, key=lambda p: p.ply_number)
+    analysis_summary_read = (
+        GameAnalysisSummaryRead.model_validate(game.analysis_summary)
+        if game.analysis_summary is not None
+        else None
+    )
     return GameDetail(
         **summary.model_dump(),
         pgn=game.pgn,
         plies=[GamePlyRead.model_validate(ply) for ply in ordered_plies],
+        analysis_summary=analysis_summary_read,
+        analysis_error=analysis_error,
+        analysis_target_depth=analysis_target_depth,
     )

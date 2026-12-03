@@ -1,0 +1,365 @@
+"""Game-level deterministic Stockfish orchestration and atomic persistence (FR-006, FR-008..014)."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+import chess
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.analysis.scoring import (
+    GamePhase,
+    GameSummaryMetrics,
+    MoveClassification,
+    ScoredPlyInput,
+    aggregate_game_summary,
+    classify_move,
+    compute_ply_losses,
+    compute_pv1_pv2_win_prob_gap,
+    compute_time_trouble,
+    detect_phase,
+    is_critical_moment,
+    mover_had_forced_mate,
+    win_prob_for_side,
+)
+from app.engine.uci_analyzer import EngineAnalyzer
+from app.models import AnalysisJob, Game, GameAnalysisSummary, utc_now
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_HEARTBEAT_INTERVAL_PLIES = 15
+
+
+@dataclass(frozen=True)
+class PlySnapshot:
+    """Immutable ply input extracted before releasing the DB session."""
+
+    ply_number: int
+    side_to_move: str
+    san: str
+    uci: str
+    clock_remaining_sec: float | None
+    time_spent_sec: float | None
+
+
+@dataclass(frozen=True)
+class GameAnalysisSnapshot:
+    """Immutable game + job input extracted during job claim (zero DB session held in engine)."""
+
+    game_id: int
+    job_id: int
+    user_id: int
+    initial_fen: str | None
+    player_color: str
+    time_class: str
+    time_control: str
+    target_depth: int
+    depth_preset: str
+    plies: tuple[PlySnapshot, ...]
+
+
+@dataclass(frozen=True)
+class AnalyzedPlyResult:
+    """Deterministic analysis fields computed for a single GamePly."""
+
+    ply_number: int
+    eval_cp: int | None
+    eval_mate: int | None
+    eval_win_prob_white: float
+    win_prob_loss: float
+    cpl: int
+    best_move_uci: str | None
+    best_move_san: str | None
+    top_pvs: list[dict[str, Any]]
+    phase: GamePhase
+    classification: MoveClassification
+    is_critical: bool
+    is_time_trouble: bool | None
+
+
+@dataclass(frozen=True)
+class GameAnalysisOutput:
+    """Complete deterministic output ready for atomic commit."""
+
+    summary: GameSummaryMetrics
+    plies: list[AnalyzedPlyResult]
+
+
+def analyze_game_snapshot(
+    snapshot: GameAnalysisSnapshot,
+    *,
+    analyzer: EngineAnalyzer,
+    multipv: int,
+    timeout_sec: float,
+    heartbeat_callback: Callable[[], None] | None = None,
+    heartbeat_interval_plies: int = DEFAULT_HEARTBEAT_INTERVAL_PLIES,
+) -> GameAnalysisOutput:
+    """Run deterministic engine evaluation & scoring strictly in memory (zero DB I/O)."""
+    total_plies = len(snapshot.plies)
+    if total_plies == 0:
+        summary = aggregate_game_summary(
+            player_color=snapshot.player_color,
+            time_class=snapshot.time_class,
+            engine_name=analyzer.engine_name,
+            analysis_depth=0,
+            multipv_count=multipv,
+            initial_eval_cp=None,
+            initial_eval_mate=None,
+            initial_eval_win_prob_white=None,
+            plies=[],
+        )
+        return GameAnalysisOutput(summary=summary, plies=[])
+
+    board = chess.Board(snapshot.initial_fen) if snapshot.initial_fen else chess.Board()
+    game_token = object()
+
+    # Evaluate initial position B_0 with configured MultiPV
+    eval_b0 = analyzer.evaluate_position(
+        board,
+        depth=snapshot.target_depth,
+        multipv=multipv,
+        timeout_sec=timeout_sec,
+        game=game_token,
+    )
+    prev_eval = eval_b0
+
+    analyzed_plies: list[AnalyzedPlyResult] = []
+    scored_inputs: list[ScoredPlyInput] = []
+    previous_phase: GamePhase | None = None
+
+    for idx, ply in enumerate(snapshot.plies, start=1):
+        legal_moves_count = board.legal_moves.count()
+        phase = detect_phase(board, ply.ply_number, previous_phase)
+        previous_phase = phase
+
+        best_pv = prev_eval.top_pvs[0] if prev_eval.top_pvs else None
+        best_move_uci = best_pv.move_uci if best_pv is not None else None
+        best_move_san = best_pv.move_san if best_pv is not None else None
+        top_pvs_payload = [pv.to_dict() for pv in prev_eval.top_pvs]
+
+        pv_gap = compute_pv1_pv2_win_prob_gap(
+            [pv.eval_win_prob_white for pv in prev_eval.top_pvs],
+            ply.side_to_move,
+        )
+        had_forced_mate = mover_had_forced_mate(prev_eval.eval_mate, ply.side_to_move)
+
+        # Advance board with cumulative move stack preserved from B_0
+        move = chess.Move.from_uci(ply.uci)
+        if move not in board.legal_moves:
+            raise ValueError(
+                f"Illegal stored UCI move {ply.uci!r} at ply {ply.ply_number} "
+                f"for game {snapshot.game_id}."
+            )
+        board.push(move)
+
+        # Evaluate post-move position B_k: MultiPV=1 on final position B_P (FR-008)
+        next_multipv = 1 if idx == total_plies else multipv
+        after_eval = analyzer.evaluate_position(
+            board,
+            depth=snapshot.target_depth,
+            multipv=next_multipv,
+            timeout_sec=timeout_sec,
+            game=game_token,
+        )
+
+        win_prob_loss, cpl = compute_ply_losses(
+            side_to_move=ply.side_to_move,
+            played_uci=ply.uci,
+            best_move_uci=best_move_uci,
+            legal_moves_count=legal_moves_count,
+            eval_cp_before=prev_eval.eval_cp,
+            eval_mate_before=prev_eval.eval_mate,
+            wp_white_before=prev_eval.eval_win_prob_white,
+            eval_cp_after=after_eval.eval_cp,
+            eval_mate_after=after_eval.eval_mate,
+            wp_white_after=after_eval.eval_win_prob_white,
+        )
+
+        wp_mover_before = win_prob_for_side(prev_eval.eval_win_prob_white, ply.side_to_move)
+        wp_mover_after = win_prob_for_side(after_eval.eval_win_prob_white, ply.side_to_move)
+
+        classification = classify_move(
+            played_uci=ply.uci,
+            best_move_uci=best_move_uci,
+            legal_moves_count=legal_moves_count,
+            win_prob_loss=win_prob_loss,
+            win_prob_mover_before=wp_mover_before,
+            win_prob_mover_after=wp_mover_after,
+            pv1_pv2_win_prob_gap=pv_gap,
+            mover_had_forced_mate_before=had_forced_mate,
+        )
+
+        critical = is_critical_moment(
+            win_prob_white_before=prev_eval.eval_win_prob_white,
+            win_prob_white_after=after_eval.eval_win_prob_white,
+            win_prob_loss=win_prob_loss,
+            pv1_pv2_win_prob_gap=pv_gap,
+            win_prob_mover_before=wp_mover_before,
+        )
+
+        time_trouble = compute_time_trouble(
+            snapshot.time_class,
+            snapshot.time_control,
+            ply.clock_remaining_sec,
+            ply.time_spent_sec,
+        )
+
+        analyzed_plies.append(
+            AnalyzedPlyResult(
+                ply_number=ply.ply_number,
+                eval_cp=after_eval.eval_cp,
+                eval_mate=after_eval.eval_mate,
+                eval_win_prob_white=after_eval.eval_win_prob_white,
+                win_prob_loss=win_prob_loss,
+                cpl=cpl,
+                best_move_uci=best_move_uci,
+                best_move_san=best_move_san,
+                top_pvs=top_pvs_payload,
+                phase=phase,
+                classification=classification,
+                is_critical=critical,
+                is_time_trouble=time_trouble,
+            )
+        )
+        scored_inputs.append(
+            ScoredPlyInput(
+                side_to_move=ply.side_to_move,
+                eval_cp=after_eval.eval_cp,
+                eval_mate=after_eval.eval_mate,
+                eval_win_prob_white=after_eval.eval_win_prob_white,
+                win_prob_loss=win_prob_loss,
+                cpl=cpl,
+                phase=phase,
+                classification=classification,
+                is_critical=critical,
+                is_time_trouble=time_trouble,
+            )
+        )
+
+        prev_eval = after_eval
+
+        if (
+            heartbeat_callback is not None
+            and heartbeat_interval_plies > 0
+            and idx % heartbeat_interval_plies == 0
+        ):
+            heartbeat_callback()
+
+    summary = aggregate_game_summary(
+        player_color=snapshot.player_color,
+        time_class=snapshot.time_class,
+        engine_name=analyzer.engine_name,
+        analysis_depth=snapshot.target_depth,
+        multipv_count=multipv,
+        initial_eval_cp=eval_b0.eval_cp,
+        initial_eval_mate=eval_b0.eval_mate,
+        initial_eval_win_prob_white=eval_b0.eval_win_prob_white,
+        plies=scored_inputs,
+    )
+    return GameAnalysisOutput(summary=summary, plies=analyzed_plies)
+
+
+def commit_game_analysis(
+    db: Session,
+    *,
+    game_id: int,
+    job_id: int,
+    output: GameAnalysisOutput,
+    now_fn: Callable[[], datetime] = utc_now,
+) -> bool:
+    """Atomically persist ply annotations, game summary, and completion status.
+
+    Verifies BOTH Game and AnalysisJob still exist inside the commit transaction so
+    concurrent account unlinks abort cleanly without raising or retrying (FR-006).
+    Returns True if committed, False if aborted due to concurrent deletion / non-running job.
+    """
+    game = db.scalar(
+        select(Game)
+        .options(selectinload(Game.plies), selectinload(Game.analysis_summary))
+        .where(Game.id == game_id)
+    )
+    job = db.get(AnalysisJob, job_id)
+    if game is None or job is None:
+        db.rollback()
+        logger.info(
+            "Aborting analysis commit for game %s / job %s: deleted concurrently.",
+            game_id,
+            job_id,
+        )
+        return False
+
+    if job.status != "running":
+        db.rollback()
+        logger.info(
+            "Aborting analysis commit for game %s / job %s: job status is %s.",
+            game_id,
+            job_id,
+            job.status,
+        )
+        return False
+
+    now = now_fn()
+
+    plies_by_number = {ply.ply_number: ply for ply in game.plies}
+    for result in output.plies:
+        ply_row = plies_by_number.get(result.ply_number)
+        if ply_row is None:
+            continue
+        ply_row.eval_cp = result.eval_cp
+        ply_row.eval_mate = result.eval_mate
+        ply_row.eval_win_prob_white = result.eval_win_prob_white
+        ply_row.win_prob_loss = result.win_prob_loss
+        ply_row.cpl = result.cpl
+        ply_row.best_move_uci = result.best_move_uci
+        ply_row.best_move_san = result.best_move_san
+        ply_row.top_pvs = result.top_pvs
+        ply_row.phase = result.phase
+        ply_row.classification = result.classification
+        ply_row.is_critical = result.is_critical
+        ply_row.is_time_trouble = result.is_time_trouble
+
+    summary_data = output.summary
+    summary_row = game.analysis_summary
+    if summary_row is None:
+        summary_row = GameAnalysisSummary(game_id=game.id)
+        db.add(summary_row)
+
+    summary_row.engine_name = summary_data.engine_name[:120]
+    summary_row.analysis_depth = summary_data.analysis_depth
+    summary_row.multipv_count = summary_data.multipv_count
+    summary_row.analyzed_at = now
+    summary_row.initial_eval_cp = summary_data.initial_eval_cp
+    summary_row.initial_eval_mate = summary_data.initial_eval_mate
+    summary_row.initial_eval_win_prob_white = summary_data.initial_eval_win_prob_white
+    summary_row.player_accuracy = summary_data.player_accuracy
+    summary_row.opponent_accuracy = summary_data.opponent_accuracy
+    summary_row.opening_accuracy = summary_data.opening_accuracy
+    summary_row.middlegame_accuracy = summary_data.middlegame_accuracy
+    summary_row.endgame_accuracy = summary_data.endgame_accuracy
+    summary_row.player_acpl = summary_data.player_acpl
+    summary_row.best_count = summary_data.best_count
+    summary_row.good_count = summary_data.good_count
+    summary_row.inaccuracy_count = summary_data.inaccuracy_count
+    summary_row.mistake_count = summary_data.mistake_count
+    summary_row.blunder_count = summary_data.blunder_count
+    summary_row.missed_opportunity_count = summary_data.missed_opportunity_count
+    summary_row.critical_moments_count = summary_data.critical_moments_count
+    summary_row.time_trouble_moves_count = summary_data.time_trouble_moves_count
+    summary_row.peak_win_prob = summary_data.peak_win_prob
+    summary_row.worst_win_prob = summary_data.worst_win_prob
+    summary_row.peak_advantage_cp = summary_data.peak_advantage_cp
+    summary_row.worst_deficit_cp = summary_data.worst_deficit_cp
+
+    game.analysis_status = "analyzed"
+    job.status = "completed"
+    job.finished_at = now
+    job.locked_at = None
+    job.error_message = None
+
+    db.commit()
+    return True

@@ -45,19 +45,41 @@ class Settings(BaseSettings):
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
 
     stockfish_path: str = Field(default="/usr/games/stockfish")
+    stockfish_threads: int = Field(default=2, ge=1, le=32)
+    stockfish_hash_mb: int = Field(default=128, ge=16, le=4096)
+    stockfish_multipv: int = Field(default=3, ge=1, le=5)
+    stockfish_standard_depth: int = Field(default=14, ge=1, le=40)
+    stockfish_standard_timeout_ms: int = Field(default=8000, ge=500, le=120000)
+    stockfish_deep_depth: int = Field(default=20, ge=1, le=40)
+    stockfish_deep_timeout_ms: int = Field(default=20000, ge=1000, le=300000)
+    auto_analyze_initial_limit: int = Field(default=20, ge=0, le=500)
+    analysis_worker_poll_interval_sec: float = Field(default=1.0, ge=0.1, le=30.0)
+    analysis_lease_timeout_sec: int = Field(default=180, ge=10, le=3600)
+    analysis_max_attempts: int = Field(default=3, ge=1, le=10)
 
     chesscom_user_agent: str = Field(default="ChessCoach/0.1 (contact: you@example.com)")
     chesscom_api_base_url: str = Field(default="https://api.chess.com")
     chesscom_min_request_interval_sec: float = Field(default=1.05, ge=0.0)
     chesscom_max_retries: int = Field(default=4, ge=0, le=10)
 
-    # Optional future AI provider keys (never required in Spec 001)
+    # Optional future AI provider keys (never required in Spec 001/002)
     gemini_api_key: str | None = Field(default=None)
     openai_api_key: str | None = Field(default=None)
     anthropic_api_key: str | None = Field(default=None)
 
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def depth_for_preset(self, preset: str) -> int:
+        return self.stockfish_deep_depth if preset == "deep" else self.stockfish_standard_depth
+
+    def timeout_sec_for_preset(self, preset: str) -> float:
+        ms = (
+            self.stockfish_deep_timeout_ms
+            if preset == "deep"
+            else self.stockfish_standard_timeout_ms
+        )
+        return ms / 1000.0
 
     def is_user_agent_configured(self) -> bool:
         """Return True only when CHESSCOM_USER_AGENT identifies app + non-placeholder contact."""

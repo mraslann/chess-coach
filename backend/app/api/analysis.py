@@ -1,0 +1,92 @@
+"""REST API endpoints for Stockfish analysis status, settings, preemption & batch triggers."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Body, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.analysis.queue import (
+    enqueue_batch_analysis,
+    enqueue_game_analysis,
+    get_analysis_status,
+    update_analysis_settings,
+)
+from app.api import get_app_settings, get_db_session, get_local_user
+from app.config import Settings
+from app.models import User
+from app.schemas import (
+    AnalysisSettingsUpdateRequest,
+    AnalysisStatusResponse,
+    BatchEnqueueRequest,
+    BatchEnqueueResponse,
+    EnqueueGameAnalysisRequest,
+    EnqueueGameAnalysisResponse,
+)
+
+router = APIRouter(prefix="/api/analysis", tags=["analysis"])
+
+
+@router.get("/status", response_model=AnalysisStatusResponse)
+def read_analysis_status(
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_local_user),
+    settings: Settings = Depends(get_app_settings),
+) -> AnalysisStatusResponse:
+    return get_analysis_status(db, user.id, settings=settings)
+
+
+@router.patch("/settings", response_model=AnalysisStatusResponse)
+def patch_analysis_settings(
+    payload: AnalysisSettingsUpdateRequest,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_local_user),
+    settings: Settings = Depends(get_app_settings),
+) -> AnalysisStatusResponse:
+    update_analysis_settings(
+        db,
+        user.id,
+        background_paused=payload.background_paused,
+        default_depth_preset=payload.default_depth_preset,
+    )
+    return get_analysis_status(db, user.id, settings=settings)
+
+
+@router.post("/games/{game_id}", response_model=EnqueueGameAnalysisResponse)
+def trigger_game_analysis(
+    game_id: int,
+    payload: EnqueueGameAnalysisRequest | None = Body(default=None),
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_local_user),
+    settings: Settings = Depends(get_app_settings),
+) -> EnqueueGameAnalysisResponse:
+    request_data = payload or EnqueueGameAnalysisRequest()
+    try:
+        return enqueue_game_analysis(
+            db,
+            user.id,
+            game_id,
+            settings=settings,
+            depth_preset=request_data.depth_preset,
+            force=request_data.force,
+        )
+    except LookupError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Game not found.",
+        ) from None
+
+
+@router.post("/batch", response_model=BatchEnqueueResponse)
+def trigger_batch_analysis(
+    payload: BatchEnqueueRequest,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_local_user),
+    settings: Settings = Depends(get_app_settings),
+) -> BatchEnqueueResponse:
+    return enqueue_batch_analysis(
+        db,
+        user.id,
+        settings=settings,
+        scope=payload.scope,
+        depth_preset=payload.depth_preset,
+    )
