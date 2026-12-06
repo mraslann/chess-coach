@@ -84,7 +84,6 @@ def partition_rows[T](
     *,
     window: WindowType,
     computed_at: datetime,
-    get_played_at: object = None,
 ) -> tuple[list[T], list[T], PartitionBounds]:
     """Partition newest-first rows (played_at DESC, id DESC) into disjoint Recent & Baseline.
 

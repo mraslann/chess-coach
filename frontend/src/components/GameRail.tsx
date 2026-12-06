@@ -176,6 +176,7 @@ export function GameRail({
 
         <FilterPopover
           filters={filters}
+          hasActiveDrilldown={Boolean(activeDrilldown)}
           open={filterOpen}
           onOpenChange={setFilterOpen}
           onChange={onFiltersChange}

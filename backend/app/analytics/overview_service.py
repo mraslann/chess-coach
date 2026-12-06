@@ -1581,11 +1581,11 @@ def compute_overview_from_rows(
                     f"per 100 moves in time trouble"
                 ),
                 detail=(
-                    f"{float(tt_ov['tt_error_rate_per_100'] or 0.0):.1f}% blunder+mistake rate "
-                    f"across {tt_ov['tt_moves']} low-clock moves "
+                    f"{float(tt_ov['tt_error_rate_per_100'] or 0.0):.1f}% blunder + mistake rate "
+                    f"across {int(tt_ov['tt_moves']):,} low-clock moves "  # type: ignore[arg-type]
                     f"({_plural(int(tt_ov['tt_games']), 'game')}) vs. "  # type: ignore[arg-type]
                     f"{float(tt_ov['normal_error_rate_per_100'] or 0.0):.1f}% across "
-                    f"{tt_ov['normal_moves']} normal-clock moves."
+                    f"{int(tt_ov['normal_moves']):,} normal-clock moves."  # type: ignore[arg-type]
                 ),
                 drilldown=make_dd(
                     label=(

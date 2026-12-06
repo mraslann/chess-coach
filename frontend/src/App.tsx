@@ -410,6 +410,7 @@ export function App() {
 
     getOverview(overviewFilters, controller.signal)
       .then((response) => {
+        if (controller.signal.aborted) return;
         hasLoadedOverviewRef.current = true;
         setOverviewData(response);
         setOverviewError(null);
@@ -435,6 +436,15 @@ export function App() {
 
   // Fetch games whenever filters, active drill-down, page, account, or refresh nonce change
   useEffect(() => {
+    if (accountId === null) {
+      hasLoadedGamesRef.current = false;
+      setGamesData(null);
+      setGamesLoading(false);
+      setGamesRefreshing(false);
+      setGamesError(null);
+      return;
+    }
+
     if (dateRangeInvalid) {
       setGamesLoading(false);
       setGamesRefreshing(false);
@@ -457,6 +467,7 @@ export function App() {
       signal: controller.signal,
     })
       .then((response) => {
+        if (controller.signal.aborted) return;
         hasLoadedGamesRef.current = true;
         setGamesData(response);
         setGamesError(null);
@@ -855,16 +866,23 @@ export function App() {
   }, []);
 
   const handleClearDrilldown = useCallback(() => {
+    hasLoadedGamesRef.current = false;
+    setGamesData(null);
+    setSelectedDetail(null);
+    setSelectedGameId(null);
     setActiveDrilldown(null);
     setPage(1);
   }, []);
 
   const handleOverviewDrilldown = useCallback(
     (descriptor: GameDrilldownDescriptor) => {
+      hasLoadedGamesRef.current = false;
+      setGamesData(null);
+      setSelectedDetail(null);
+      setSelectedGameId(null);
       setFilters(EMPTY_GAME_FILTERS);
       setActiveDrilldown(descriptor);
       setPage(1);
-      setSelectedGameId(null);
       setRailOpen(true);
       setMobileView("list");
       setActiveTab("games");
@@ -1097,6 +1115,7 @@ export function App() {
           isSyncing={isSyncing}
           analysisStatus={analysisStatus}
           analysisBusy={analysisPopoverBusy}
+          analysisError={analysisPopoverError}
           onRetry={handleRetryOverview}
           onSyncNow={() => {
             void handleTriggerSync("incremental");

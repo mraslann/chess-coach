@@ -496,3 +496,233 @@ def test_overview_low_coverage_zero_analyzed_and_unrated_fallback(
         assert d_all["engine"]["coverage"]["has_sufficient_comparison_coverage"] is False
         assert d_all["archive"]["record"]["score_comparison"]["confidence"] == "insufficient"
         assert d_all["key_signals"] == []
+
+
+def test_termination_edge_categories_and_baseline_window_slice_parity(
+    valid_settings: Settings,
+    session_factory: sessionmaker[Session],
+    healthy_engine_probe: EngineHealthResult,
+) -> None:
+    """Verify other/abandonment/timevsinsufficient/50move & baseline window_slice parity."""
+    with session_factory() as db:
+        user = ensure_default_local_user(db)
+        acc = LinkedAccount(
+            user_id=user.id,
+            platform="chesscom",
+            normalized_username="termcheck",
+            display_username="TermCheck",
+        )
+        db.add(acc)
+        db.flush()
+
+        now = datetime.now(UTC).replace(microsecond=0)
+        specs = [
+            ("win", "abandoned"),
+            ("loss", "lose"),
+            ("loss", "unknown"),
+            ("draw", "timevsinsufficient"),
+            ("draw", "insufficient"),
+            ("draw", "50move"),
+            ("draw", "unknown"),
+        ]
+        # Seed 40 games so Last 30 games splits 30 Recent / 10 Baseline,
+        # and Last 30 days splits cleanly across calendar cutoff.
+        for i in range(1, 41):
+            res, term = specs[i % len(specs)]
+            played_at = now - timedelta(days=2 * i)
+            db.add(
+                Game(
+                    user_id=user.id,
+                    linked_account_id=acc.id,
+                    platform="chesscom",
+                    external_game_id=f"term-{i}",
+                    external_url=f"https://www.chess.com/game/live/t{i}",
+                    played_at=played_at,
+                    time_class="rapid",
+                    time_control="600",
+                    rated=True,
+                    rules="chess",
+                    player_color="white",
+                    white_username="TermCheck",
+                    white_rating=1500,
+                    black_username="Opp",
+                    black_rating=1500,
+                    player_result=res,
+                    termination=term,
+                    eco_code="C50",
+                    opening_name="Italian Game",
+                    ply_count=20,
+                    pgn="1. e4 e5 *",
+                    analysis_status="pending",
+                )
+            )
+        db.commit()
+
+    app = create_app(
+        settings=valid_settings,
+        session_factory=session_factory,
+        engine_health_fn=lambda: healthy_engine_probe,
+    )
+    with TestClient(app) as client:
+        for window in ("last_30_games", "last_30_days"):
+            ov = client.get("/api/overview", params={"window": window}).json()
+            part = ov["partition"]
+
+            # Verify all termination categories (other, abandonment, insufficient_material)
+            for label, dd in _collect_all_drilldowns(ov):
+                resp = client.get("/api/games", params=_drilldown_to_query_params(dd))
+                assert resp.status_code == 200
+                assert resp.json()["total"] == dd["expected_count"], (
+                    f"{label} under {window}"
+                )
+
+            # Explicit baseline window_slice parity check (count-based & calendar-based)
+            baseline_params: dict[str, Any] = {
+                "rated": True,
+                "snapshot_max_played_at": part["snapshot_max_played_at"],
+                "snapshot_max_game_id": part["snapshot_max_game_id"],
+            }
+            if window == "last_30_games":
+                baseline_params["window_before_played_at"] = part["recent_min_played_at"]
+                baseline_params["window_before_game_id"] = part["recent_min_game_id"]
+            else:
+                baseline_params["played_before"] = part["cutoff_played_at"]
+
+            r_base = client.get("/api/games", params=baseline_params)
+            assert r_base.status_code == 200
+            assert r_base.json()["total"] == part["baseline_games"]
+
+        # Unscoped termination_category="other" (no result param) matches both decisive & draw other
+        r_other = client.get("/api/games", params={"termination_category": "other"})
+        assert r_other.status_code == 200
+        assert r_other.json()["total"] > 0
+
+
+def test_migration_0003_backfill_helpers_directly(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """Directly verify migration 0003 backfill helpers compute exact keys and TT rollups."""
+    import importlib.util
+    from pathlib import Path
+
+    from sqlalchemy import text
+
+    from app.analysis.scoring import move_accuracy_from_loss
+    from app.models import GamePly
+
+    mig_path = (
+        Path(__file__).resolve().parents[2]
+        / "alembic"
+        / "versions"
+        / "0003_player_overview_trends.py"
+    )
+    spec = importlib.util.spec_from_file_location("mig0003", mig_path)
+    assert spec is not None and spec.loader is not None
+    mig0003 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig0003)
+
+    with session_factory() as db:
+        user = ensure_default_local_user(db)
+        acc = LinkedAccount(
+            user_id=user.id,
+            platform="chesscom",
+            normalized_username="backfilluser",
+            display_username="BackfillUser",
+        )
+        db.add(acc)
+        db.flush()
+
+        g = Game(
+            user_id=user.id,
+            linked_account_id=acc.id,
+            platform="chesscom",
+            external_game_id="bf-1",
+            external_url="https://www.chess.com/game/live/bf1",
+            played_at=datetime.now(UTC),
+            time_class="blitz",
+            time_control="180+2",
+            rated=True,
+            rules="chess",
+            player_color="white",
+            white_username="BackfillUser",
+            white_rating=1500,
+            black_username="Opp",
+            black_rating=1500,
+            player_result="win",
+            termination="resigned",
+            eco_code="A28",
+            opening_name="English Opening: Four Knights System",
+            ply_count=2,
+            pgn="1. c4 e5 *",
+            analysis_status="analyzed",
+        )
+        db.add(g)
+        db.flush()
+        db.add_all(
+            [
+                GamePly(
+                    game_id=g.id,
+                    ply_number=1,
+                    side_to_move="white",
+                    san="c4",
+                    uci="c2c4",
+                    fen="f1",
+                    win_prob_loss=22.0,
+                    classification="blunder",
+                    is_time_trouble=True,
+                ),
+                GamePly(
+                    game_id=g.id,
+                    ply_number=2,
+                    side_to_move="black",
+                    san="e5",
+                    uci="e7e5",
+                    fen="f2",
+                    win_prob_loss=0.0,
+                    classification="best",
+                    is_time_trouble=False,
+                ),
+            ]
+        )
+        db.add(
+            GameAnalysisSummary(
+                game_id=g.id,
+                engine_name="Stockfish 17.1",
+                analysis_depth=14,
+                multipv_count=3,
+                player_accuracy=40.0,
+                time_trouble_moves_count=1,
+            )
+        )
+        db.commit()
+
+        # Simulate pre-0003 state via raw SQL (bypassing ORM listener)
+        conn = db.connection()
+        conn.execute(
+            text("UPDATE games SET opening_family_key = 'unclassified' WHERE id = :gid"),
+            {"gid": g.id},
+        )
+        conn.execute(
+            text(
+                "UPDATE game_analysis_summaries SET tt_blunder_count = NULL, "
+                "tt_accuracy_sum = NULL, normal_clock_moves_count = NULL WHERE game_id = :gid"
+            ),
+            {"gid": g.id},
+        )
+        mig0003._backfill_opening_family_keys(conn)
+        mig0003._backfill_time_trouble_rollups(conn)
+        db.commit()
+
+        row = db.execute(
+            text(
+                "SELECT g.opening_family_key, s.time_trouble_moves_count, s.tt_blunder_count, "
+                "s.tt_accuracy_sum, s.normal_clock_moves_count "
+                "FROM games g JOIN game_analysis_summaries s ON s.game_id = g.id WHERE g.id = :gid"
+            ),
+            {"gid": g.id},
+        ).one()
+        assert row[0] == "english-opening"
+        assert row[1] == 1
+        assert row[2] == 1
+        assert abs(row[3] - move_accuracy_from_loss(22.0)) < 1e-6
+        assert row[4] == 0

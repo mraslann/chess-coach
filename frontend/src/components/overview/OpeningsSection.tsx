@@ -28,13 +28,15 @@ function sortOpenings(
     copy.sort(
       (a, b) =>
         a.overall_score_pct - b.overall_score_pct ||
-        b.total_games - a.total_games
+        b.total_games - a.total_games ||
+        a.family_key.localeCompare(b.family_key)
     );
   } else if (sortMode === "strongest") {
     copy.sort(
       (a, b) =>
         b.overall_score_pct - a.overall_score_pct ||
-        b.total_games - a.total_games
+        b.total_games - a.total_games ||
+        a.family_key.localeCompare(b.family_key)
     );
   } else {
     copy.sort(
@@ -102,7 +104,7 @@ function OpeningColorTable({
               row.confidence !== "insufficient" && row.delta_score_pct !== null;
             const deltaColor =
               !hasVerifiedDelta
-                ? "text-[#5C5750]"
+                ? "text-[#736D65]"
                 : (row.delta_score_pct ?? 0) > 0
                   ? "text-[#68A27E]"
                   : (row.delta_score_pct ?? 0) < 0
@@ -149,7 +151,7 @@ function OpeningColorTable({
 
                 <span className={`text-right text-xs font-semibold tabular ${deltaColor}`}>
                   {hasVerifiedDelta
-                    ? formatSignedDelta(row.delta_score_pct, "%")
+                    ? formatSignedDelta(row.delta_score_pct, " pp")
                     : "Low n"}
                 </span>
               </button>

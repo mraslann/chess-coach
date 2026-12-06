@@ -23,30 +23,35 @@ interface ArchiveTrendsSectionProps {
 function DeltaReadout({
   comparison,
   higherIsBetter = true,
+  directional = true,
   suffix = " pp",
 }: {
   comparison: MetricComparison;
   higherIsBetter?: boolean;
+  directional?: boolean;
   suffix?: string;
 }) {
   if (comparison.status === "not_applicable") {
-    return <span className="text-xs text-[#68635B]">Not applicable</span>;
+    return <span className="text-xs text-[#736D65]">Not applicable</span>;
   }
   if (comparison.status !== "ok" || comparison.delta === null) {
     return (
-      <span className="text-xs text-[#68635B] tabular">
+      <span className="text-xs text-[#736D65] tabular">
         Insufficient data ({formatNumber(comparison.sample_recent)} vs.{" "}
         {formatNumber(comparison.sample_baseline)})
       </span>
     );
   }
-  const isGood = higherIsBetter ? comparison.delta > 0 : comparison.delta < 0;
-  const isBad = higherIsBetter ? comparison.delta < 0 : comparison.delta > 0;
-  const colorClass = isGood
-    ? "text-[#68A27E]"
-    : isBad
-      ? "text-[#CA6C6C]"
-      : "text-[#9A948A]";
+  let colorClass = "text-[#9A948A]";
+  if (directional) {
+    const isGood = higherIsBetter ? comparison.delta > 0 : comparison.delta < 0;
+    const isBad = higherIsBetter ? comparison.delta < 0 : comparison.delta > 0;
+    colorClass = isGood
+      ? "text-[#68A27E]"
+      : isBad
+        ? "text-[#CA6C6C]"
+        : "text-[#9A948A]";
+  }
   return (
     <span className={`text-xs font-semibold tabular ${colorClass}`}>
       {formatSignedDelta(comparison.delta, suffix)}
@@ -54,17 +59,19 @@ function DeltaReadout({
   );
 }
 
+const DIRECTIONAL_LOSS_CATEGORIES = new Set(["timeout", "abandonment"]);
+
 function TerminationColumn({
   title,
   totalOverall,
   items,
-  higherIsBetter,
+  isLossColumn,
   onDrilldown,
 }: {
   title: string;
   totalOverall: number;
   items: TerminationCategoryItem[];
-  higherIsBetter: boolean;
+  isLossColumn: boolean;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
 }) {
   const nonZero = items.filter((item) => item.count_overall > 0);
@@ -75,45 +82,50 @@ function TerminationColumn({
         <h3 className="text-xs font-bold uppercase tracking-[0.05em] text-[#9A948A]">
           {title}
         </h3>
-        <span className="text-xs text-[#68635B] tabular">
+        <span className="text-xs text-[#736D65] tabular">
           {formatNumber(totalOverall)} total
         </span>
       </div>
       {nonZero.length === 0 ? (
-        <p className="py-3 text-xs text-[#68635B]">None in this filter.</p>
+        <p className="py-3 text-xs text-[#736D65]">None in this filter.</p>
       ) : (
         <div className="divide-y divide-[#1E1C18]">
-          {nonZero.map((item) => (
-            <button
-              key={item.category}
-              type="button"
-              onClick={() => onDrilldown(item.drilldown)}
-              className="w-full py-2 px-1 -mx-1 rounded-[3px] flex items-center justify-between gap-2 text-left hover:bg-[#1A1916] transition-colors group"
-            >
-              <div className="min-w-0">
-                <span className="text-[13px] text-[#EFECE6] group-hover:text-[#C89B54] transition-colors">
-                  {item.label}
-                </span>
-                <span className="ml-2 text-xs text-[#736D65] tabular">
-                  {formatNumber(item.count_overall)}
-                </span>
-              </div>
-              <div className="flex items-baseline gap-2.5 shrink-0 tabular">
-                <span className="text-[13px] font-semibold text-[#D6D1C7]">
-                  {formatPct(item.share.overall)}
-                </span>
-                {item.share.status === "ok" && item.share.delta !== null ? (
-                  <DeltaReadout
-                    comparison={item.share}
-                    higherIsBetter={higherIsBetter}
-                    suffix="%"
-                  />
-                ) : (
-                  <span className="text-[11px] text-[#5C5750]">—</span>
-                )}
-              </div>
-            </button>
-          ))}
+          {nonZero.map((item) => {
+            const isDirectional =
+              isLossColumn && DIRECTIONAL_LOSS_CATEGORIES.has(item.category);
+            return (
+              <button
+                key={item.category}
+                type="button"
+                onClick={() => onDrilldown(item.drilldown)}
+                className="w-full py-2 px-1 -mx-1 rounded-[3px] flex items-center justify-between gap-2 text-left hover:bg-[#1A1916] transition-colors group"
+              >
+                <div className="min-w-0">
+                  <span className="text-[13px] text-[#EFECE6] group-hover:text-[#C89B54] transition-colors">
+                    {item.label}
+                  </span>
+                  <span className="ml-2 text-xs text-[#736D65] tabular">
+                    {formatNumber(item.count_overall)}
+                  </span>
+                </div>
+                <div className="flex items-baseline gap-2.5 shrink-0 tabular">
+                  <span className="text-[13px] font-semibold text-[#D6D1C7]">
+                    {formatPct(item.share.overall)}
+                  </span>
+                  {item.share.status === "ok" && item.share.delta !== null ? (
+                    <DeltaReadout
+                      comparison={item.share}
+                      higherIsBetter={false}
+                      directional={isDirectional}
+                      suffix=" pp"
+                    />
+                  ) : (
+                    <span className="text-[11px] text-[#736D65]">—</span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -350,21 +362,21 @@ export function ArchiveTrendsSection({
             title="Wins"
             totalOverall={terminations.wins_total.overall}
             items={terminations.win_categories}
-            higherIsBetter
+            isLossColumn={false}
             onDrilldown={onDrilldown}
           />
           <TerminationColumn
             title="Losses"
             totalOverall={terminations.losses_total.overall}
             items={terminations.loss_categories}
-            higherIsBetter={false}
+            isLossColumn
             onDrilldown={onDrilldown}
           />
           <TerminationColumn
             title="Draws"
             totalOverall={terminations.draws_total.overall}
             items={terminations.draw_categories}
-            higherIsBetter
+            isLossColumn={false}
             onDrilldown={onDrilldown}
           />
         </div>

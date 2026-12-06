@@ -15,6 +15,7 @@ interface EngineTrendsSectionProps {
   engine: EngineTrends;
   analysisStatus: AnalysisStatus | null;
   analysisBusy: boolean;
+  analysisError: string | null;
   onAnalyzeLatest50: () => Promise<void>;
   onResumeAnalysis: () => Promise<void>;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
@@ -61,6 +62,7 @@ export function EngineTrendsSection({
   engine,
   analysisStatus,
   analysisBusy,
+  analysisError,
   onAnalyzeLatest50,
   onResumeAnalysis,
   onDrilldown,
@@ -151,6 +153,16 @@ export function EngineTrendsSection({
             </button>
           </div>
         </div>
+
+        {/* Inline error feedback for Analyze latest 50 / Resume analysis */}
+        {analysisError && (
+          <div
+            role="alert"
+            className="px-4 py-2.5 bg-[#281919] border border-[#5A2B2B] rounded-[4px] text-xs text-[#E39A9A]"
+          >
+            {analysisError}
+          </div>
+        )}
 
         {/* Honest low/partial coverage callout */}
         {!coverage.has_sufficient_comparison_coverage && (
@@ -488,9 +500,38 @@ export function EngineTrendsSection({
           {/* Time Management & Time-Trouble Impact (FR-011) */}
           <div className="border-t border-[#24211D] pt-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-[#24211D]">
-              <h3 className="text-xs font-bold uppercase tracking-[0.05em] text-[#9A948A]">
-                Time management &amp; time trouble
-              </h3>
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-[0.05em] text-[#9A948A]">
+                  Time management &amp; time trouble
+                </h3>
+                {time_management.status !== "not_applicable" &&
+                  time_management.overall.clocked_analyzed_games > 0 && (
+                    <span className="text-xs tabular">
+                      {time_management.overall.within_slice_status === "ok" &&
+                      time_management.overall.penalty_error_rate_delta !== null ? (
+                        <span
+                          className={`font-semibold ${
+                            time_management.overall.penalty_error_rate_delta >= 5
+                              ? "text-[#CA6C6C]"
+                              : time_management.overall.penalty_error_rate_delta < 0
+                                ? "text-[#68A27E]"
+                                : "text-[#9A948A]"
+                          }`}
+                        >
+                          Low-clock penalty{" "}
+                          {formatSignedDelta(
+                            time_management.overall.penalty_error_rate_delta,
+                            " pp"
+                          )}
+                        </span>
+                      ) : (
+                        <span className="text-[#736D65]">
+                          Low-clock penalty: insufficient data
+                        </span>
+                      )}
+                    </span>
+                  )}
+              </div>
               {time_management.status !== "not_applicable" &&
                 time_management.drilldown.expected_count > 0 && (
                   <button
@@ -557,7 +598,7 @@ export function EngineTrendsSection({
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#736D65] tabular">
                     {time_management.overall.tt_error_rate_per_100 !== null
-                      ? `${time_management.overall.tt_error_rate_per_100.toFixed(1)} blunders+mistakes / 100 moves`
+                      ? `${time_management.overall.tt_error_rate_per_100.toFixed(1)} blunders + mistakes / 100 moves`
                       : "—"}{" "}
                     · {formatNumber(time_management.overall.tt_moves)} moves in{" "}
                     {formatNumber(time_management.overall.tt_games)}{" "}
@@ -577,7 +618,7 @@ export function EngineTrendsSection({
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#736D65] tabular">
                     {time_management.overall.normal_error_rate_per_100 !== null
-                      ? `${time_management.overall.normal_error_rate_per_100.toFixed(1)} blunders+mistakes / 100 moves`
+                      ? `${time_management.overall.normal_error_rate_per_100.toFixed(1)} blunders + mistakes / 100 moves`
                       : "—"}{" "}
                     · {formatNumber(time_management.overall.normal_moves)} moves
                     in {formatNumber(time_management.overall.normal_games)}{" "}

@@ -72,6 +72,50 @@ def test_precision_family_precedence_and_contradiction_suppression() -> None:
     ranked_suppressed = select_and_rank_key_signals([acpl_reg], eligible_overall_accuracy_delta=1.2)
     assert ranked_suppressed == []
 
+    # Opposite direction: ACPL claims improvement while eligible accuracy fell (-1.1)
+    acpl_imp = SignalCandidate(
+        signal_id="delta:player_acpl",
+        category="accuracy",
+        metric_key="player_acpl",
+        direction="improvement",
+        confidence="moderate",
+        effect_ratio=2.0,
+        unit="cp",
+        headline="h",
+        detail="d",
+        drilldown=_DUMMY_DD,
+    )
+    assert select_and_rank_key_signals([acpl_imp], eligible_overall_accuracy_delta=-1.1) == []
+
+
+def test_time_trouble_delta_suppresses_chronic_time_trouble_penalty() -> None:
+    tt_delta = SignalCandidate(
+        signal_id="delta:time_trouble_game_rate_pct",
+        category="time_management",
+        metric_key="time_trouble_game_rate_pct",
+        direction="improvement",
+        confidence="moderate",
+        effect_ratio=1.5,
+        unit="pp",
+        headline="h",
+        detail="d",
+        drilldown=_DUMMY_DD,
+    )
+    tt_chronic = SignalCandidate(
+        signal_id="chronic:time_trouble_penalty",
+        category="time_management",
+        metric_key="chronic_time_trouble_penalty",
+        direction="persistent_pattern",
+        confidence="high",
+        effect_ratio=3.0,
+        unit="pp",
+        headline="h",
+        detail="d",
+        drilldown=_DUMMY_DD,
+    )
+    ranked = select_and_rank_key_signals([tt_delta, tt_chronic])
+    assert [s.signal_id for s in ranked] == ["delta:time_trouble_game_rate_pct"]
+
 
 def test_error_family_and_delta_vs_persistent_suppression() -> None:
     bm = SignalCandidate(

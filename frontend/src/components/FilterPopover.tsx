@@ -9,6 +9,7 @@ import { countNonSearchFilters, isDateRangeInvalid } from "../utils/format";
 
 interface FilterPopoverProps {
   filters: GameFiltersState;
+  hasActiveDrilldown?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onChange: (next: GameFiltersState) => void;
@@ -21,6 +22,7 @@ const SELECT_CLASS =
 
 export function FilterPopover({
   filters,
+  hasActiveDrilldown = false,
   open,
   onOpenChange,
   onChange,
@@ -29,7 +31,10 @@ export function FilterPopover({
 }: FilterPopoverProps) {
   const nonSearchCount = countNonSearchFilters(filters);
   const dateInvalid = isDateRangeInvalid(filters.dateFrom, filters.dateTo);
-  const hasAnyFilter = nonSearchCount > 0 || filters.search.trim().length > 0;
+  const hasAnyFilter =
+    nonSearchCount > 0 ||
+    filters.search.trim().length > 0 ||
+    hasActiveDrilldown;
 
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
@@ -215,7 +220,10 @@ export function FilterPopover({
             <button
               type="button"
               disabled={!hasAnyFilter}
-              onClick={onReset}
+              onClick={() => {
+                onReset();
+                onOpenChange(false);
+              }}
               className="text-xs font-semibold text-[#C89B54] hover:underline disabled:opacity-45 disabled:no-underline disabled:cursor-not-allowed"
             >
               Reset filters

@@ -16,12 +16,12 @@ _APOSTROPHE_RE = re.compile(r"['’`]")
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _BASE_SPLIT_RE = re.compile(r"[:,\u2014\u2013]")
 
-# Ordered most-specific-first canonical family rules matched against normalized opening names.
-# Each entry is (family_key, display_name, tuple_of_normalized_patterns).
-# Matching uses word-boundary containment on space-padded normalized text so e.g.
-# "sicilian defense najdorf english attack" matches "sicilian" BEFORE "english".
-_CANONICAL_OPENING_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    # Specific Indian / Queen's Pawn / Gambits before broader prefixes
+# Pass 1: Ordered prefix-match rules (most-specific-first).
+# Matches `normalized == pattern or normalized.startswith(f"{pattern} ")`, preventing
+# sub-variation names (e.g. "Four Knights Game: Italian Variation", "English Opening:
+# Reversed Sicilian", "Petrov's Defense: French Attack") from hijacking the parent family.
+_PREFIX_OPENING_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    # Specific Queen's Pawn / Indian / Gambits before broader prefixes
     (
         "queens-gambit-declined",
         "Queen's Gambit Declined",
@@ -80,7 +80,7 @@ _CANONICAL_OPENING_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
         "kings-indian-defense",
         "King's Indian Defense",
-        ("kings indian",),
+        ("kings indian defense", "kings indian"),
     ),
     (
         "grunfeld-defense",
@@ -147,11 +147,11 @@ _CANONICAL_OPENING_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "Englund Gambit",
         ("englund gambit",),
     ),
-    # Major 1.e4 defenses and openings (before generic king's pawn / english)
+    # Major 1.e4 defenses & openings
     (
         "sicilian-defense",
         "Sicilian Defense",
-        ("closed sicilian", "sicilian"),
+        ("closed sicilian", "alapin sicilian", "sicilian"),
     ),
     (
         "caro-kann-defense",
@@ -269,7 +269,12 @@ _CANONICAL_OPENING_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "Center Game",
         ("center game", "danish gambit"),
     ),
-    # Flank openings
+    # Flank openings — explicit English Defense BEFORE English Opening!
+    (
+        "english-defense",
+        "English Defense",
+        ("english defense",),
+    ),
     (
         "english-opening",
         "English Opening",
@@ -313,15 +318,45 @@ _CANONICAL_OPENING_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ),
 )
 
+# Pass 2: Safe unambiguous containment fallback ONLY for transposed/prefixed forms
+# that cannot collide with unrelated variation names.
+_CONTAINMENT_OPENING_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "sicilian-defense",
+        "Sicilian Defense",
+        ("closed sicilian", "alapin sicilian", "grand prix attack", "smith morra"),
+    ),
+    ("caro-kann-defense", "Caro-Kann Defense", ("caro kann",)),
+    ("london-system", "London System", ("london system",)),
+    ("queens-gambit-declined", "Queen's Gambit Declined", ("queens gambit declined",)),
+    ("queens-gambit-accepted", "Queen's Gambit Accepted", ("queens gambit accepted",)),
+    ("slav-defense", "Slav Defense", ("semi slav", "slav defense")),
+    ("nimzo-indian-defense", "Nimzo-Indian Defense", ("nimzo indian",)),
+    ("queens-indian-defense", "Queen's Indian Defense", ("queens indian defense",)),
+    ("kings-indian-defense", "King's Indian Defense", ("kings indian defense",)),
+    ("grunfeld-defense", "Grünfeld Defense", ("grunfeld", "gruenfeld")),
+    ("benoni-defense", "Benoni Defense", ("benoni",)),
+    ("ruy-lopez", "Ruy Lopez", ("ruy lopez",)),
+    (
+        "italian-game",
+        "Italian Game",
+        ("giuoco piano", "giuoco pianissimo", "two knights defense", "evans gambit", "fried liver"),
+    ),
+    ("philidor-defense", "Philidor Defense", ("philidor defense",)),
+    ("pirc-defense", "Pirc Defense", ("pirc defense",)),
+    ("alekhine-defense", "Alekhine's Defense", ("alekhines defense", "alekhine defense")),
+    ("catalan-opening", "Catalan Opening", ("catalan opening",)),
+    ("bird-opening", "Bird's Opening", ("birds opening", "bird opening")),
+)
+
 _CANONICAL_DISPLAY_BY_KEY: dict[str, str] = {
-    key: display for key, display, _ in _CANONICAL_OPENING_RULES
+    key: display for key, display, _ in _PREFIX_OPENING_RULES
 }
 
 
 def normalize_opening_text(raw: str) -> str:
     """Step 1: lowercase, strip apostrophes, fold punctuation to spaces, collapse whitespace."""
     lowered = raw.strip().lower()
-    # Fold accented Latin characters common in chess opening names (Réti, Grünfeld)
     lowered = (
         lowered.replace("é", "e")
         .replace("è", "e")
@@ -338,7 +373,7 @@ def _resolve_from_eco_code(eco_code: str) -> tuple[str, str]:
     """Deterministic ECO-code family table (Step 3b)."""
     code = eco_code.strip().upper()
     if len(code) != 3 or code[0] not in "ABCDE" or not code[1:].isdigit():
-        slug = _NON_ALNUM_RE.sub("-", code.lower()).strip("-")[:MAX_FAMILY_KEY_LEN]
+        slug = _NON_ALNUM_RE.sub("-", code.lower()).strip("-")[: MAX_FAMILY_KEY_LEN - 4].strip("-")
         return (
             f"eco-{slug}" if slug else UNCLASSIFIED_KEY,
             f"ECO {code}" if slug else UNCLASSIFIED_DISPLAY,
@@ -400,9 +435,7 @@ def _resolve_from_eco_code(eco_code: str) -> tuple[str, str]:
             return ("philidor-defense", "Philidor Defense")
         if 42 <= num <= 43:
             return ("petrov-defense", "Petrov's Defense")
-        if num == 44:
-            return ("scotch-game", "Scotch Game")
-        if num == 45:
+        if 44 <= num <= 45:
             return ("scotch-game", "Scotch Game")
         if num == 46:
             return ("three-knights-game", "Three Knights Game")
@@ -453,8 +486,15 @@ def resolve_opening_family(
     if cleaned_name and cleaned_name != "?":
         normalized = normalize_opening_text(cleaned_name)
         if normalized:
+            # Pass 1 (highest priority): prefix match on canonical family opening names
+            for family_key, display_name, patterns in _PREFIX_OPENING_RULES:
+                for pattern in patterns:
+                    if normalized == pattern or normalized.startswith(f"{pattern} "):
+                        return (family_key, display_name)
+
+            # Pass 2: safe unambiguous containment fallback for transposed/prefixed variations
             padded = f" {normalized} "
-            for family_key, display_name, patterns in _CANONICAL_OPENING_RULES:
+            for family_key, display_name, patterns in _CONTAINMENT_OPENING_RULES:
                 for pattern in patterns:
                     if f" {pattern} " in padded:
                         return (family_key, display_name)

@@ -249,7 +249,38 @@ export function RatingTrajectoryChart({
           </p>
         </div>
       ) : (
-        <div className="mt-3 relative">
+        <div
+          className="mt-3 relative rounded-[4px] focus:outline-none"
+          tabIndex={0}
+          role="region"
+          aria-label={`${activePoolLabel} rating chart. Use left and right arrow keys to inspect data points.`}
+          onFocus={() => {
+            if (hoveredIndex === null && points.length > 0) {
+              setHoveredIndex(points.length - 1);
+            }
+          }}
+          onBlur={() => setHoveredIndex(null)}
+          onKeyDown={(e) => {
+            if (points.length === 0) return;
+            if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              setHoveredIndex((prev) =>
+                prev === null ? points.length - 1 : Math.max(0, prev - 1)
+              );
+            } else if (e.key === "ArrowRight") {
+              e.preventDefault();
+              setHoveredIndex((prev) =>
+                prev === null ? 0 : Math.min(points.length - 1, prev + 1)
+              );
+            } else if (e.key === "Home") {
+              e.preventDefault();
+              setHoveredIndex(0);
+            } else if (e.key === "End") {
+              e.preventDefault();
+              setHoveredIndex(points.length - 1);
+            }
+          }}
+        >
           <svg
             viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
             role="img"

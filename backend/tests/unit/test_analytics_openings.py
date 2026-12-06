@@ -87,6 +87,104 @@ def test_ordered_specificity_prevents_substring_misclassification() -> None:
     )
 
 
+def test_real_chesscom_cross_family_variation_collisions_do_not_misclassify() -> None:
+    cases = [
+        ("English Defense", "A40", ("english-defense", "English Defense")),
+        ("English Defense: Poli Gambit", "A40", ("english-defense", "English Defense")),
+        (
+            "Four Knights Game: Italian Variation",
+            "C50",
+            ("four-knights-game", "Four Knights Game"),
+        ),
+        (
+            "Four Knights Game: Spanish Variation",
+            "C48",
+            ("four-knights-game", "Four Knights Game"),
+        ),
+        (
+            "Four Knights Game: Scotch Variation",
+            "C47",
+            ("four-knights-game", "Four Knights Game"),
+        ),
+        (
+            "English Opening: Four Knights System",
+            "A28",
+            ("english-opening", "English Opening"),
+        ),
+        (
+            "English Opening: Reversed Sicilian",
+            "A20",
+            ("english-opening", "English Opening"),
+        ),
+        (
+            "English Opening: Caro-Kann Defensive System",
+            "A11",
+            ("english-opening", "English Opening"),
+        ),
+        (
+            "English Opening: Anglo-Dutch",
+            "A10",
+            ("english-opening", "English Opening"),
+        ),
+        (
+            "English Opening: Anglo-Scandinavian",
+            "A10",
+            ("english-opening", "English Opening"),
+        ),
+        (
+            "Petrov's Defense: French Attack",
+            "C42",
+            ("petrov-defense", "Petrov's Defense"),
+        ),
+        (
+            "Petrov's Defense: Italian Variation",
+            "C42",
+            ("petrov-defense", "Petrov's Defense"),
+        ),
+        (
+            "King's Gambit Accepted: Modern Defense",
+            "C36",
+            ("kings-gambit", "King's Gambit"),
+        ),
+        (
+            "King's Gambit Accepted: Scandinavian",
+            "C34",
+            ("kings-gambit", "King's Gambit"),
+        ),
+        (
+            "Bishop's Opening: Vienna Hybrid",
+            "C24",
+            ("bishops-opening", "Bishop's Opening"),
+        ),
+        (
+            "French Defense: King's Indian Attack",
+            "C00",
+            ("french-defense", "French Defense"),
+        ),
+        (
+            "Sicilian Defense: King's Indian Attack",
+            "B20",
+            ("sicilian-defense", "Sicilian Defense"),
+        ),
+        (
+            "Réti Opening: Anglo-Slav",
+            "A12",
+            ("reti-opening", "Réti Opening"),
+        ),
+    ]
+    for opening_name, eco, expected in cases:
+        assert resolve_opening_family(opening_name, eco) == expected, (
+            f"Misclassified {opening_name!r} ({eco})"
+        )
+
+
+def test_eco_fallback_respects_max_family_key_length() -> None:
+    huge_eco = "X" * 150
+    key, _ = resolve_opening_family(None, huge_eco)
+    assert key.startswith("eco-")
+    assert len(key) <= 96
+
+
 def test_deterministic_fallbacks_base_name_eco_and_unclassified() -> None:
     # 3a: unknown opening name uses base name before ':' or ','
     assert resolve_opening_family("Bongcloud Attack: Hotbox Variation", None) == (

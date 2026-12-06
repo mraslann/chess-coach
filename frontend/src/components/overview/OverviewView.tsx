@@ -32,6 +32,7 @@ interface OverviewViewProps {
   isSyncing: boolean;
   analysisStatus: AnalysisStatus | null;
   analysisBusy: boolean;
+  analysisError: string | null;
   onRetry: () => void;
   onSyncNow: () => void;
   onAnalyzeLatest50: () => Promise<void>;
@@ -76,6 +77,7 @@ export function OverviewView({
   isSyncing,
   analysisStatus,
   analysisBusy,
+  analysisError,
   onRetry,
   onSyncNow,
   onAnalyzeLatest50,
@@ -234,6 +236,27 @@ export function OverviewView({
           </div>
         </header>
 
+        {/* Non-blocking inline refresh/filter error strip when stale data is still visible */}
+        {error && data && (
+          <div
+            role="alert"
+            className="mt-4 px-4 py-2.5 bg-[#281919] border border-[#5A2B2B] rounded-[4px] flex flex-wrap items-center justify-between gap-2 text-xs text-[#E39A9A]"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="leading-snug">{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="h-6 px-2.5 rounded-[4px] bg-[#1A1916] hover:bg-[#25231F] border border-[#4A2E2E] text-xs font-semibold text-[#EFECE6] inline-flex items-center gap-1.5 shrink-0 transition-colors"
+            >
+              <RefreshCw className="w-3 h-3" aria-hidden="true" />
+              <span>Try again</span>
+            </button>
+          </div>
+        )}
+
         {/* Body States */}
         {loading && !data ? (
           <div
@@ -380,6 +403,7 @@ export function OverviewView({
               engine={data.engine}
               analysisStatus={analysisStatus}
               analysisBusy={analysisBusy}
+              analysisError={analysisError}
               onAnalyzeLatest50={onAnalyzeLatest50}
               onResumeAnalysis={onResumeAnalysis}
               onDrilldown={onDrilldown}
