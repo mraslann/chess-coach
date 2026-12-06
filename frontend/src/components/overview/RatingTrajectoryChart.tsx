@@ -93,7 +93,17 @@ export function RatingTrajectoryChart({
   onDrilldown,
 }: RatingTrajectoryChartProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [splitMode, setSplitMode] = useState<"color" | "speed">("color");
   const titleId = useId();
+
+  const canToggleSplit =
+    colorBreakdown.length > 1 && timeControlBreakdown.length > 1;
+  const effectiveSplit: "color" | "speed" | "baseline" =
+    colorBreakdown.length > 1 && (!canToggleSplit || splitMode === "color")
+      ? "color"
+      : timeControlBreakdown.length > 1
+        ? "speed"
+        : "baseline";
 
   const points = trajectory.points;
   const activePoolLabel = trajectory.active_time_class
@@ -600,106 +610,150 @@ export function RatingTrajectoryChart({
           </div>
         </div>
 
-        {/* Right 5 cols: Color Split (or Time Control Split when filtered to single color) */}
-        <div className="sm:col-span-5 sm:pl-6 sm:border-l sm:border-[#201E1A] space-y-2.5 text-[13px] min-w-0">
-          {colorBreakdown.length > 1 ? (
-            colorBreakdown.map((item) => {
-              const barPct = Math.max(
-                0,
-                Math.min(100, item.overall.score_pct ?? 0)
-              );
-              return (
-                <button
-                  key={item.color}
-                  type="button"
-                  disabled={item.overall.total === 0}
-                  onClick={() => onDrilldown(item.drilldown)}
-                  className="w-full text-left group disabled:opacity-50"
-                >
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="flex items-center gap-2 text-[#D5D0C7] group-hover:text-[#EFECE6] transition-colors">
-                      <span
-                        aria-hidden="true"
-                        className={`w-2.5 h-2.5 rounded-[2px] inline-block ${
-                          item.color === "white"
-                            ? "bg-[#DFD5C5]"
-                            : "bg-[#2D2A26] border border-[#6E6860]"
-                        }`}
-                      />
-                      {item.color === "white" ? "White" : "Black"}
-                    </span>
-                    <span className="tabular text-[#EFECE6] font-medium">
-                      {formatPct(item.overall.score_pct)}
-                      {item.recent.total > 0 && (
-                        <span className="text-[#78726A] font-normal ml-1.5">
-                          recent {formatPct(item.recent.score_pct)}
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="h-[3px] bg-[#23201C] rounded-full overflow-hidden">
-                    <div
-                      className={`h-full ${
-                        item.color === "white"
-                          ? "bg-[#DFD5C5]/75"
-                          : "bg-[#8E887E]"
-                      }`}
-                      style={{ width: `${barPct}%` }}
-                    />
-                  </div>
-                </button>
-              );
-            })
-          ) : timeControlBreakdown.length > 1 ? (
-            timeControlBreakdown.slice(0, 3).map((item) => {
-              const barPct = Math.max(
-                0,
-                Math.min(100, item.overall.score_pct ?? 0)
-              );
-              return (
-                <button
-                  key={item.time_class}
-                  type="button"
-                  onClick={() => onDrilldown(item.drilldown)}
-                  className="w-full text-left group"
-                >
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="text-[#D5D0C7] group-hover:text-[#EFECE6] transition-colors">
-                      {formatTimeClass(item.time_class)}{" "}
-                      <span className="text-[#78726A] text-[12px] tabular">
-                        {formatNumber(item.overall.total)}
-                      </span>
-                    </span>
-                    <span className="tabular text-[#EFECE6] font-medium">
-                      {formatPct(item.overall.score_pct)}
-                    </span>
-                  </div>
-                  <div className="h-[3px] bg-[#23201C] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#C89B54]/70"
-                      style={{ width: `${barPct}%` }}
-                    />
-                  </div>
-                </button>
-              );
-            })
-          ) : (
-            <div className="space-y-1 text-[12.5px] text-[#8E887E] tabular">
-              <div className="flex items-baseline justify-between">
-                <span>Prior baseline</span>
-                <span className="text-[#EFECE6] font-medium">
-                  {formatPct(record.baseline.score_pct)}
-                </span>
-              </div>
-              <p className="text-[12px] text-[#78726A]">
-                {formatNumber(record.baseline.wins)}W ·{" "}
-                {formatNumber(record.baseline.draws)}D ·{" "}
-                {formatNumber(record.baseline.losses)}L across{" "}
-                {formatNumber(record.baseline.total)}{" "}
-                {record.baseline.total === 1 ? "game" : "games"}
-              </p>
+        {/* Right 5 cols: Color / Speed Split */}
+        <div className="sm:col-span-5 sm:pl-6 sm:border-l sm:border-[#201E1A] text-[13px] min-w-0">
+          {canToggleSplit && (
+            <div
+              role="group"
+              aria-label="Breakdown dimension"
+              className="flex items-center gap-4 border-b border-[#201E1A] mb-2.5"
+            >
+              {(
+                [
+                  ["color", "By color"],
+                  ["speed", "By speed"],
+                ] as const
+              ).map(([mode, label]) => {
+                const isSelected = splitMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSplitMode(mode)}
+                    className={`pb-1 -mb-px border-b-[1.5px] text-[12px] transition-colors ${
+                      isSelected
+                        ? "border-[#C89B54] text-[#EFECE6] font-semibold"
+                        : "border-transparent text-[#8E887E] hover:text-[#D5D0C7]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           )}
+
+          <div className="space-y-2.5">
+            {effectiveSplit === "color" ? (
+              colorBreakdown.map((item) => {
+                const barPct = Math.max(
+                  0,
+                  Math.min(100, item.overall.score_pct ?? 0)
+                );
+                return (
+                  <button
+                    key={item.color}
+                    type="button"
+                    disabled={item.overall.total === 0}
+                    onClick={() => onDrilldown(item.drilldown)}
+                    className="w-full text-left group disabled:opacity-50"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="flex items-center gap-2 text-[#D5D0C7] group-hover:text-[#EFECE6] transition-colors">
+                        <span
+                          aria-hidden="true"
+                          className={`w-2.5 h-2.5 rounded-[2px] inline-block ${
+                            item.color === "white"
+                              ? "bg-[#DFD5C5]"
+                              : "bg-[#2D2A26] border border-[#6E6860]"
+                          }`}
+                        />
+                        <span>
+                          {item.color === "white" ? "White" : "Black"}
+                        </span>
+                        <span className="text-[#78726A] text-[12px] tabular">
+                          {formatNumber(item.overall.total)}
+                        </span>
+                      </span>
+                      <span className="tabular text-[#EFECE6] font-medium">
+                        {formatPct(item.overall.score_pct)}
+                        {item.recent.total > 0 && (
+                          <span className="text-[#78726A] font-normal ml-1.5">
+                            recent {formatPct(item.recent.score_pct)}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="h-[3px] bg-[#23201C] rounded-full overflow-hidden">
+                      <div
+                        className={`h-full ${
+                          item.color === "white"
+                            ? "bg-[#DFD5C5]/75"
+                            : "bg-[#8E887E]"
+                        }`}
+                        style={{ width: `${barPct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })
+            ) : effectiveSplit === "speed" ? (
+              timeControlBreakdown.map((item) => {
+                const barPct = Math.max(
+                  0,
+                  Math.min(100, item.overall.score_pct ?? 0)
+                );
+                return (
+                  <button
+                    key={item.time_class}
+                    type="button"
+                    onClick={() => onDrilldown(item.drilldown)}
+                    className="w-full text-left group"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[#D5D0C7] group-hover:text-[#EFECE6] transition-colors">
+                        {formatTimeClass(item.time_class)}{" "}
+                        <span className="text-[#78726A] text-[12px] tabular ml-0.5">
+                          {formatNumber(item.overall.total)}
+                        </span>
+                      </span>
+                      <span className="tabular text-[#EFECE6] font-medium">
+                        {formatPct(item.overall.score_pct)}
+                        {item.recent.total > 0 && (
+                          <span className="text-[#78726A] font-normal ml-1.5">
+                            recent {formatPct(item.recent.score_pct)}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="h-[3px] bg-[#23201C] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#C89B54]/70"
+                        style={{ width: `${barPct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="space-y-1 text-[12.5px] text-[#8E887E] tabular">
+                <div className="flex items-baseline justify-between">
+                  <span>Prior baseline</span>
+                  <span className="text-[#EFECE6] font-medium">
+                    {formatPct(record.baseline.score_pct)}
+                  </span>
+                </div>
+                <p className="text-[12px] text-[#78726A]">
+                  {formatNumber(record.baseline.wins)}W ·{" "}
+                  {formatNumber(record.baseline.draws)}D ·{" "}
+                  {formatNumber(record.baseline.losses)}L across{" "}
+                  {formatNumber(record.baseline.total)}{" "}
+                  {record.baseline.total === 1 ? "game" : "games"}
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -687,6 +687,28 @@ export function EngineTrendsSection({
                 </p>
               ) : (
                 <div className="space-y-3 pt-0.5 text-[13px] tabular">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-[12.5px] pb-2 border-b border-[#1E1C19]">
+                    <span className="text-[#9A948A]">
+                      <strong className="text-[#EFECE6] font-medium">
+                        {formatPct(
+                          time_management.overall.time_trouble_game_rate_pct
+                        )}
+                      </strong>{" "}
+                      of{" "}
+                      {formatNumber(
+                        time_management.overall.clocked_analyzed_games
+                      )}{" "}
+                      live{" "}
+                      {time_management.overall.clocked_analyzed_games === 1
+                        ? "game"
+                        : "games"}
+                    </span>
+                    <GuardedDelta
+                      comparison={time_management.game_rate_comparison}
+                      higherIsBetter={false}
+                    />
+                  </div>
+
                   <div>
                     <div className="flex items-baseline justify-between gap-2 mb-1">
                       <span className="text-[#C7C1B8]">
