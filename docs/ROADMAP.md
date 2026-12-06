@@ -17,12 +17,12 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 - **Exit Criteria:** Imported games analyze cleanly in the background with user-controlled depth and pause/resume, 90 automated tests (including real Stockfish 17.1 UCI integration) pass, and users can step through every move with synchronized board, clocks, eval bar, and annotations.
 
 ### Spec 003 — Player Overview & Overall vs. Recent Trends (The Wedge)
-- **Status:** Planned (Next)
-- **Scope:** The primary landing experience: statistically grounded comparison of **Overall / Baseline** vs. **Recent Window** (last $N$ games / $D$ days) across openings, colors, time controls, game phases, conversion/defense, and time management. Explicit sample-size & confidence guards, clean data visualization, deterministic rule-based insight highlights, and one-click drill-down to supporting games.
-- **Exit Criteria:** User immediately sees *where* their recent ~1500 play is improving or slipping compared to their baseline, with zero misleading low-N claims and direct links to the exact games behind every insight.
+- **Status:** Complete (Merged — `0d9ede8`)
+- **Scope:** The primary landing experience: two-tab (`Overview` | `Games`) Top Studio Bar, dual-layer Archive-Wide + Engine-Backed longitudinal analytics comparing strictly disjoint **Recent** vs. **Prior Baseline** windows (`Last 30/50 games`, `Last 30/90 days`) sliced by Time Control, Color, and Rated Scope. Includes single-pool Rating Trajectory with `By color | By speed` score splits, two-pass canonical Opening Family consolidation (`opening_family_key`) with stacked W/D/L bars, Termination Profile, Phase Accuracy bars with prior-baseline ticks, Move Error profile, Winning-Position Conversion, Defensive Resilience, live-clock Time-Trouble rollups, strict sample-size/confidence guards, deterministic ranked `Notable shifts` (`KeySignal` contract), honest partial-coverage UX with one-click `Analyze latest 50`, and 100% count-parity one-click drill-downs into the Board-First Studio.
+- **Exit Criteria:** User immediately sees *where* their recent ~1500 play is improving or slipping compared to their baseline, with zero misleading low-N claims, `< 1.0s` performance at 5,000+ analyzed games, 121 passing tests, and direct links to the exact games behind every insight.
 
 ### Spec 004 — Interactive Game Workbench
-- **Status:** Planned
+- **Status:** Planned (Next)
 - **Scope:** Encapsulated Lichess `chessground` board, move list with variation exploration, evaluation bar/graph, clock chart, phase breakdown, critical-moment stepper, and deep links from Spec 003 trend cards directly to the exact move in a game.
 - **Exit Criteria:** Fast, responsive, keyboard-navigable game replay and "what-if" move exploration backed by server-side Stockfish evaluation, verified visually with Playwright.
 
