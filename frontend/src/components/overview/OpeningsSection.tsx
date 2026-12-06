@@ -250,7 +250,7 @@ export function OpeningsSection({
                       className={`py-3 text-right tabular text-[13px] whitespace-nowrap ${deltaColor}`}
                     >
                       {hasVerifiedDelta
-                        ? formatSignedDelta(row.delta_score_pct, " pp")
+                        ? formatSignedDelta(row.delta_score_pct, "%")
                         : "—"}
                     </td>
                   </tr>

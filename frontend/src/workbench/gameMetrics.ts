@@ -30,6 +30,20 @@ export interface EvalChartPoint {
   evalMate: number | null;
   isCritical: boolean;
   classification: MoveClassification | null;
+  winProbLoss: number | null;
+}
+
+export interface EvalChartHighlights {
+  /** Player-perspective best moment (ply 1..N) when player reached >= 60% win prob. */
+  playerPeak: EvalChartPoint | null;
+  /** Player-perspective worst moment (ply 1..N) when player fell to <= 40% win prob. */
+  playerWorst: EvalChartPoint | null;
+  /** Highest White-advantage point on the chart (ply 1..N) when >= 60%. */
+  whitePeak: EvalChartPoint | null;
+  /** Highest Black-advantage point on the chart (ply 1..N) when <= 40%. */
+  blackPeak: EvalChartPoint | null;
+  /** Largest single-move win-probability swing (>= 15%) across the game. */
+  biggestSwing: { point: EvalChartPoint; swingPct: number } | null;
 }
 
 export interface ClockChartPoint {
@@ -40,6 +54,23 @@ export interface ClockChartPoint {
   timeSpentSec: number | null;
   clockRemainingSec: number | null;
   isTimeTrouble: boolean;
+  classification: MoveClassification | null;
+}
+
+export interface ClockMovePair {
+  moveNumber: number;
+  white: ClockChartPoint | null;
+  black: ClockChartPoint | null;
+}
+
+export interface ClockChartHighlights {
+  niceScaleMaxSec: number;
+  playerAvgSec: number | null;
+  playerLongest: ClockChartPoint | null;
+  overallLongest: ClockChartPoint | null;
+  longThinkThresholdSec: number | null;
+  /** Longest linked-player move (>= 2x avg and >= 15s) that ended in a mistake or blunder. */
+  worstLongThinkError: ClockChartPoint | null;
 }
 
 export interface ClockChartSeries {
@@ -204,6 +235,7 @@ export function buildEvalSeries(detail: GameDetail | null): EvalChartPoint[] {
       evalMate: summary?.initial_eval_mate ?? null,
       isCritical: false,
       classification: null,
+      winProbLoss: null,
     },
   ];
 
@@ -232,10 +264,79 @@ export function buildEvalSeries(detail: GameDetail | null): EvalChartPoint[] {
       evalMate: ply.eval_mate ?? null,
       isCritical: ply.is_critical === true,
       classification: ply.classification ?? null,
+      winProbLoss:
+        ply.win_prob_loss !== null &&
+        ply.win_prob_loss !== undefined &&
+        Number.isFinite(ply.win_prob_loss)
+          ? ply.win_prob_loss
+          : null,
     });
   }
 
   return points;
+}
+
+export function computeEvalHighlights(
+  points: EvalChartPoint[],
+  playerColor: PlayerColor
+): EvalChartHighlights {
+  if (points.length <= 1) {
+    return {
+      playerPeak: null,
+      playerWorst: null,
+      whitePeak: null,
+      blackPeak: null,
+      biggestSwing: null,
+    };
+  }
+
+  const playerWp = (pt: EvalChartPoint) =>
+    playerColor === "white" ? pt.winProbWhite : 100 - pt.winProbWhite;
+
+  let bestWhite: EvalChartPoint | null = null;
+  let bestBlack: EvalChartPoint | null = null;
+  let bestPlayer: EvalChartPoint | null = null;
+  let worstPlayer: EvalChartPoint | null = null;
+  let biggestSwing: { point: EvalChartPoint; swingPct: number } | null = null;
+
+  for (let i = 1; i < points.length; i += 1) {
+    const pt = points[i];
+    const prev = points[i - 1];
+
+    if (pt.winProbWhite >= 60 && (!bestWhite || pt.winProbWhite > bestWhite.winProbWhite)) {
+      bestWhite = pt;
+    }
+    if (pt.winProbWhite <= 40 && (!bestBlack || pt.winProbWhite < bestBlack.winProbWhite)) {
+      bestBlack = pt;
+    }
+
+    const pWp = playerWp(pt);
+    if (pWp >= 60 && (!bestPlayer || pWp > playerWp(bestPlayer))) {
+      bestPlayer = pt;
+    }
+    if (pWp <= 40 && (!worstPlayer || pWp < playerWp(worstPlayer))) {
+      worstPlayer = pt;
+    }
+
+    const swing = Math.abs(pt.winProbWhite - prev.winProbWhite);
+    if (swing >= 15) {
+      if (
+        !biggestSwing ||
+        (pt.isCritical && !biggestSwing.point.isCritical) ||
+        (pt.isCritical === biggestSwing.point.isCritical && swing > biggestSwing.swingPct)
+      ) {
+        biggestSwing = { point: pt, swingPct: swing };
+      }
+    }
+  }
+
+  return {
+    playerPeak: bestPlayer,
+    playerWorst: worstPlayer,
+    whitePeak: bestWhite,
+    blackPeak: bestBlack,
+    biggestSwing,
+  };
 }
 
 /**
@@ -293,6 +394,7 @@ export function buildClockSeries(detail: GameDetail | null): ClockChartSeries {
       timeSpentSec: spent,
       clockRemainingSec: ply.clock_remaining_sec,
       isTimeTrouble: Boolean(hasEval && ply.is_time_trouble === true),
+      classification: hasEval ? (ply.classification ?? null) : null,
     });
   }
 
@@ -310,6 +412,117 @@ export function buildClockSeries(detail: GameDetail | null): ClockChartSeries {
     reason: null,
     points,
     maxTimeSpentSec: maxSpent > 0 ? maxSpent : 1,
+  };
+}
+
+export function pickNiceClockScale(maxSec: number): number {
+  const safe = Math.max(1, maxSec);
+  const candidates = [
+    10, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200, 1800, 3600,
+  ];
+  for (const step of candidates) {
+    if (safe <= step) return step;
+  }
+  return Math.ceil(safe / 300) * 300;
+}
+
+export function buildClockMovePairs(points: ClockChartPoint[]): ClockMovePair[] {
+  const pairs: ClockMovePair[] = [];
+  for (const pt of points) {
+    const last = pairs[pairs.length - 1];
+    if (
+      last &&
+      last.moveNumber === pt.moveNumber &&
+      ((pt.side === "black" && last.black === null) ||
+        (pt.side === "white" && last.white === null))
+    ) {
+      if (pt.side === "white") {
+        last.white = pt;
+      } else {
+        last.black = pt;
+      }
+    } else {
+      pairs.push({
+        moveNumber: pt.moveNumber,
+        white: pt.side === "white" ? pt : null,
+        black: pt.side === "black" ? pt : null,
+      });
+    }
+  }
+  return pairs;
+}
+
+export function computeClockHighlights(
+  series: ClockChartSeries,
+  playerColor: PlayerColor
+): ClockChartHighlights {
+  const niceScaleMaxSec = pickNiceClockScale(series.maxTimeSpentSec);
+  if (!series.available || series.points.length === 0) {
+    return {
+      niceScaleMaxSec,
+      playerAvgSec: null,
+      playerLongest: null,
+      overallLongest: null,
+      longThinkThresholdSec: null,
+      worstLongThinkError: null,
+    };
+  }
+
+  let playerSum = 0;
+  let playerCount = 0;
+  let playerLongest: ClockChartPoint | null = null;
+  let overallLongest: ClockChartPoint | null = null;
+
+  for (const pt of series.points) {
+    if (pt.timeSpentSec === null) continue;
+    if (
+      !overallLongest ||
+      (overallLongest.timeSpentSec ?? -1) < pt.timeSpentSec
+    ) {
+      overallLongest = pt;
+    }
+    if (pt.side === playerColor) {
+      playerSum += pt.timeSpentSec;
+      playerCount += 1;
+      if (
+        !playerLongest ||
+        (playerLongest.timeSpentSec ?? -1) < pt.timeSpentSec
+      ) {
+        playerLongest = pt;
+      }
+    }
+  }
+
+  const playerAvgSec = playerCount > 0 ? playerSum / playerCount : null;
+  const longThinkThresholdSec =
+    playerAvgSec !== null ? Math.max(playerAvgSec * 2.0, 15) : null;
+
+  let worstLongThinkError: ClockChartPoint | null = null;
+  if (longThinkThresholdSec !== null) {
+    for (const pt of series.points) {
+      if (
+        pt.side === playerColor &&
+        pt.timeSpentSec !== null &&
+        pt.timeSpentSec >= longThinkThresholdSec &&
+        (pt.classification === "blunder" || pt.classification === "mistake")
+      ) {
+        if (
+          !worstLongThinkError ||
+          pt.timeSpentSec > (worstLongThinkError.timeSpentSec ?? -1)
+        ) {
+          worstLongThinkError = pt;
+        }
+      }
+    }
+  }
+
+  return {
+    niceScaleMaxSec,
+    playerAvgSec,
+    playerLongest,
+    overallLongest,
+    longThinkThresholdSec,
+    worstLongThinkError,
   };
 }
 

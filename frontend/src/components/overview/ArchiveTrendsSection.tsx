@@ -99,7 +99,7 @@ function TerminationBarGroup({
                     {formatPct(item.share.overall)}
                     {hasVerifiedDelta ? (
                       <span className={`text-[12px] ml-1.5 ${deltaColor}`}>
-                        {formatSignedDelta(item.share.delta, " pp")}
+                        {formatSignedDelta(item.share.delta, "%")}
                       </span>
                     ) : (
                       <span className="text-[#78726A] text-[12px] ml-1.5">

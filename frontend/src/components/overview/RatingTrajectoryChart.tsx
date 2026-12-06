@@ -548,7 +548,7 @@ export function RatingTrajectoryChart({
                 <span
                   className={`text-[13px] font-medium tabular ${scoreDeltaColor}`}
                 >
-                  {formatSignedDelta(scoreComparison.delta, " pp")}
+                  {formatSignedDelta(scoreComparison.delta, "%")}
                 </span>
               ) : (
                 <span className="text-[12px] text-[#78726A] tabular">

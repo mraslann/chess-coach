@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { GameDetail, GamePly } from "../../api/types";
 import {
+  buildClockMovePairs,
   buildClockSeries,
   buildEvalSeries,
   buildPhaseBreakdown,
+  computeClockHighlights,
+  computeEvalHighlights,
   getCriticalPlies,
   getCriticalStepperState,
+  pickNiceClockScale,
 } from "../gameMetrics";
 
 function makePly(
@@ -216,5 +220,58 @@ describe("gameMetrics", () => {
     );
     const customSeries = buildEvalSeries(customFenGame);
     expect(customSeries[customSeries.length - 1].moveNumber).toBe(41);
+  });
+
+  it("computes Eval peak, worst, and biggest-swing highlights across White and Black perspectives", () => {
+    const detail = makeDetail(
+      [
+        makePly(1, { eval_win_prob_white: 54, eval_cp: 30 }),
+        makePly(2, { eval_win_prob_white: 88, eval_cp: 420 }),
+        makePly(3, { eval_win_prob_white: 45, eval_cp: -40, is_critical: true }),
+        makePly(4, { eval_win_prob_white: 18, eval_cp: -380 }),
+      ],
+      { player_color: "black" }
+    );
+    const series = buildEvalSeries(detail);
+    const hl = computeEvalHighlights(series, "black");
+    expect(hl.whitePeak?.plyNumber).toBe(2);
+    expect(hl.blackPeak?.plyNumber).toBe(4);
+    expect(hl.playerPeak?.plyNumber).toBe(4); // Black's peak = lowest White win prob
+    expect(hl.playerWorst?.plyNumber).toBe(2); // Black's worst = highest White win prob
+    expect(hl.biggestSwing?.point.plyNumber).toBe(3);
+  });
+
+  it("groups mirrored clock move pairs and highlights longest think and long-think errors", () => {
+    expect(pickNiceClockScale(7)).toBe(10);
+    expect(pickNiceClockScale(52)).toBe(60);
+    expect(pickNiceClockScale(82)).toBe(90);
+
+    const detail = makeDetail(
+      [
+        makePly(1, { side_to_move: "white", time_spent_sec: null }),
+        makePly(2, { side_to_move: "black", time_spent_sec: null }),
+        makePly(3, { side_to_move: "white", time_spent_sec: 8 }),
+        makePly(4, { side_to_move: "black", time_spent_sec: 10 }),
+        makePly(5, { side_to_move: "white", time_spent_sec: 12 }),
+        makePly(6, { side_to_move: "black", time_spent_sec: 14 }),
+        makePly(7, {
+          side_to_move: "white",
+          time_spent_sec: 64,
+          classification: "mistake",
+        }),
+        makePly(8, { side_to_move: "black", time_spent_sec: 12 }),
+      ],
+      { player_color: "white" }
+    );
+    const clockSeries = buildClockSeries(detail);
+    const pairs = buildClockMovePairs(clockSeries.points);
+    expect(pairs).toHaveLength(4);
+    expect(pairs[3].white?.plyNumber).toBe(7);
+    expect(pairs[3].black?.plyNumber).toBe(8);
+
+    const hl = computeClockHighlights(clockSeries, "white");
+    expect(hl.niceScaleMaxSec).toBe(90);
+    expect(hl.playerLongest?.plyNumber).toBe(7);
+    expect(hl.worstLongThinkError?.plyNumber).toBe(7);
   });
 });

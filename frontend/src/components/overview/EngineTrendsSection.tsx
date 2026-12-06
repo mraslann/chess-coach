@@ -28,7 +28,7 @@ function clampPct(value: number | null): number {
 function GuardedDelta({
   comparison,
   higherIsBetter = true,
-  suffix = " pp",
+  suffix = "%",
   decimals = 1,
   neutralThreshold = 0,
   insufficientText = "Insufficient data",
@@ -360,7 +360,7 @@ export function EngineTrendsSection({
                               <span
                                 className={`text-[12.5px] font-medium ml-2 ${deltaColorClass}`}
                               >
-                                {formatSignedDelta(cmp.delta, " pp")}
+                                {formatSignedDelta(cmp.delta, "%")}
                               </span>
                             </>
                           ) : (

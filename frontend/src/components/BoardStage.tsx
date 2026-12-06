@@ -1754,6 +1754,7 @@ export function BoardStage({
               <WorkbenchCharts
                 evalPoints={evalChartPoints}
                 clockSeries={clockChartSeries}
+                playerColor={game.player_color}
                 activeMainLinePly={activeMainLinePly}
                 inVariation={inVariation}
                 onJumpToPly={handleJumpMainLine}
