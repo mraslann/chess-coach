@@ -46,5 +46,5 @@ Open `http://localhost:5173` (no AI API keys required).
 
 ## Status
 
-- **Completed:** Spec 001 (`Project Foundation, Chess.com Ingestion & Board-First Studio`), Spec 002 (`Deterministic Stockfish Analysis Pipeline, Depth Slider & Move-by-Move Replay`), Spec 003 (`Player Overview & Overall vs. Recent Trends`)
-- **Next:** Spec 004 (`Interactive Game Workbench`)
+- **Completed:** Spec 001 (`Project Foundation, Chess.com Ingestion & Board-First Studio`), Spec 002 (`Deterministic Stockfish Analysis Pipeline, Depth Slider & Move-by-Move Replay`), Spec 003 (`Player Overview & Overall vs. Recent Trends`), Spec 004 (`Interactive Game Workbench`)
+- **Next:** Spec 005 (`Provider-Agnostic AI Coach & Model Evaluation Harness`)

@@ -22,12 +22,12 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 - **Exit Criteria:** User immediately sees *where* their recent ~1500 play is improving or slipping compared to their baseline, with zero misleading low-N claims, `< 1.0s` performance at 5,000+ analyzed games, 121 passing tests, and direct links to the exact games behind every insight.
 
 ### Spec 004 — Interactive Game Workbench
-- **Status:** Planned (Next)
-- **Scope:** Encapsulated Lichess `chessground` board, move list with variation exploration, evaluation bar/graph, clock chart, phase breakdown, critical-moment stepper, and deep links from Spec 003 trend cards directly to the exact move in a game.
-- **Exit Criteria:** Fast, responsive, keyboard-navigable game replay and "what-if" move exploration backed by server-side Stockfish evaluation, verified visually with Playwright.
+- **Status:** Complete (Merged — `ccd67e6`)
+- **Scope:** Interactive drag-and-drop & click-to-move "what-if" exploration on the encapsulated Lichess `chessground` Hero board (`ADR-006`) with smooth reduced-motion-safe piece & EvalBar animations, inline `Q`/`R`/`B`/`N` pawn promotion picker, session-scoped nested variation trees with one-click `"Better:"` & MultiPV line previews, dedicated thread-safe local Stockfish 17.1 interactive position evaluator (`POST /api/analysis/evaluate-position`, full move-stack repetition/50-move history, zero-subprocess terminal fast path, hang watchdog), toggleable Warm Study Room brass best-move arrow, synchronized Flip Board (`F`), interactive Evaluation & Clock Usage SVG charts, Critical-Moment Stepper (`[`/`]`), Per-Game Phase Breakdown, and 8-rule deterministic Overview-to-Move turning-point deep links.
+- **Exit Criteria:** Fast, responsive, keyboard-navigable game replay and "what-if" move exploration backed by server-side Stockfish evaluation, 129 backend + 22 frontend tests passing, verified visually across desktop/tablet/mobile with Playwright.
 
 ### Spec 005 — Provider-Agnostic AI Coach (Game-by-Game + Trends) & Model Evaluation Harness
-- **Status:** Planned
+- **Status:** Planned (Next)
 - **Scope:**
   - Unified LLM adapter (Gemini API free tier / Google AI Pro credits, Amazon Bedrock / Ergo, OpenAI-compatible) + 5 deterministic read-only chess tools (`evaluate_position`, `analyze_candidate_line`, `get_game_context`, `query_player_patterns`, `lookup_opening_or_tablebase`).
   - Repeatable 25–30 case coaching benchmark harness comparing candidate models (Gemini vs. Amazon Ergo) on real ~1500 games.
