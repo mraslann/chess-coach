@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.analysis.queue import (
@@ -11,8 +11,18 @@ from app.analysis.queue import (
     get_analysis_status,
     update_analysis_settings,
 )
-from app.api import get_app_settings, get_db_session, get_local_user
+from app.api import (
+    get_app_settings,
+    get_db_session,
+    get_interactive_evaluator,
+    get_local_user,
+)
 from app.config import Settings
+from app.engine.interactive_evaluator import (
+    InteractiveEngineUnavailableError,
+    InteractivePositionEvaluator,
+    PositionValidationError,
+)
 from app.models import User
 from app.schemas import (
     AnalysisSettingsUpdateRequest,
@@ -21,6 +31,8 @@ from app.schemas import (
     BatchEnqueueResponse,
     EnqueueGameAnalysisRequest,
     EnqueueGameAnalysisResponse,
+    EvaluatePositionRequest,
+    EvaluatePositionResponse,
 )
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
@@ -94,3 +106,33 @@ def trigger_batch_analysis(
         target_depth=payload.target_depth,
         depth_preset=payload.depth_preset,
     )
+
+
+@router.post("/evaluate-position", response_model=EvaluatePositionResponse)
+async def evaluate_position_endpoint(
+    payload: EvaluatePositionRequest,
+    request: Request,
+    evaluator: InteractivePositionEvaluator = Depends(get_interactive_evaluator),
+) -> EvaluatePositionResponse | Response:
+    try:
+        result = await evaluator.evaluate(
+            root_fen=payload.root_fen,
+            moves_uci=payload.moves_uci,
+            depth=payload.depth,
+            multipv=payload.multipv,
+            is_disconnected=request.is_disconnected,
+        )
+    except PositionValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from None
+    except InteractiveEngineUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from None
+
+    if result is None:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return result

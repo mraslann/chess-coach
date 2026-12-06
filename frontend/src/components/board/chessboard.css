@@ -36,6 +36,41 @@
   background-color: rgba(206, 178, 76, 0.44);
 }
 
+/* Restrained Warm Study Room interactive selection, legal move dots & check wash (zero gradients, zero Chess.com green) */
+.cc-board cg-board square.selected {
+  background-color: rgba(200, 155, 84, 0.42);
+}
+
+.cc-board cg-board square.move-dest {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cc-board cg-board square.move-dest::after {
+  content: "";
+  width: 26%;
+  height: 26%;
+  border-radius: 9999px;
+  background-color: rgba(24, 21, 18, 0.28);
+  pointer-events: none;
+}
+
+.cc-board cg-board square.move-dest.oc::after {
+  width: 86%;
+  height: 86%;
+  background-color: transparent;
+  box-shadow: inset 0 0 0 4px rgba(24, 21, 18, 0.32);
+}
+
+.cc-board cg-board square.move-dest:hover {
+  background-color: rgba(200, 155, 84, 0.24);
+}
+
+.cc-board cg-board square.check {
+  background-color: rgba(202, 108, 108, 0.46);
+}
+
 /* Crisp corner coordinates in Figtree 10px bold tabular-nums */
 .cc-board .cg-wrap coords {
   font-family: "Figtree", system-ui, -apple-system, sans-serif;
@@ -101,30 +136,36 @@
 }
 
 /* Self-hosted classic Staunton SVG pieces (warm ivory & oiled ebony) */
-.cc-board .cg-wrap piece {
+.cc-board .cg-wrap piece,
+.cc-promo-piece {
   background-size: 87% 87%;
   background-position: center;
   background-repeat: no-repeat;
   filter: drop-shadow(0 1px 1.2px rgba(0, 0, 0, 0.24));
 }
 
-.cc-board .cg-wrap piece.pawn.white {
+.cc-board .cg-wrap piece.pawn.white,
+.cc-promo-piece.pawn.white {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 45 45'%3E%3Cpath d='M22.5 9c-2.2 0-4 1.8-4 4 0 .9.3 1.7.8 2.4-2 .9-3.3 2.9-3.3 5.1 0 2 1 3.8 2.6 4.8-3 1.1-7.1 5.6-7.1 13.2h22c0-7.6-4.1-12.1-7.1-13.2 1.6-1 2.6-2.8 2.6-4.8 0-2.2-1.3-4.2-3.3-5.1.5-.7.8-1.5.8-2.4 0-2.2-1.8-4-4-4z' fill='%23F4EFE6' stroke='%2325201B' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
-.cc-board .cg-wrap piece.rook.white {
+.cc-board .cg-wrap piece.rook.white,
+.cc-promo-piece.rook.white {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 45 45'%3E%3Cg fill='%23F4EFE6' stroke='%2325201B' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5'/%3E%3Cpath d='M34 14l-3 3H14l-3-3'/%3E%3Cpath d='M31 17v12.5H14V17'/%3E%3Cpath d='M31 29.5l1.5 2.5h-20l1.5-2.5'/%3E%3C/g%3E%3C/svg%3E");
 }
 
-.cc-board .cg-wrap piece.knight.white {
+.cc-board .cg-wrap piece.knight.white,
+.cc-promo-piece.knight.white {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 45 45'%3E%3Cg fill='%23F4EFE6' stroke='%2325201B' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21'/%3E%3Cpath d='M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.04-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.99-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.99 2.5-3c1 0 1 3 1 3'/%3E%3Ccircle cx='15' cy='15.5' r='1' fill='%2325201B' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
 }
 
-.cc-board .cg-wrap piece.bishop.white {
+.cc-board .cg-wrap piece.bishop.white,
+.cc-promo-piece.bishop.white {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 45 45'%3E%3Cg fill='%23F4EFE6' stroke='%2325201B' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z'/%3E%3Cpath d='M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z'/%3E%3Ccircle cx='22.5' cy='8' r='2.2'/%3E%3Cpath d='M17.5 26h10M15 30h15M22.5 15.5v5M20 18h5' fill='none' stroke='%2325201B' stroke-width='1.3'/%3E%3C/g%3E%3C/svg%3E");
 }
 
-.cc-board .cg-wrap piece.queen.white {
+.cc-board .cg-wrap piece.queen.white,
+.cc-promo-piece.queen.white {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 45 45'%3E%3Cg fill='%23F4EFE6' stroke='%2325201B' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='6' cy='12' r='2.2'/%3E%3Ccircle cx='14' cy='9' r='2.2'/%3E%3Ccircle cx='22.5' cy='8' r='2.2'/%3E%3Ccircle cx='31' cy='9' r='2.2'/%3E%3Ccircle cx='39' cy='12' r='2.2'/%3E%3Cpath d='M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z'/%3E%3Cpath d='M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z'/%3E%3C/g%3E%3C/svg%3E");
 }
 
@@ -136,19 +177,23 @@
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 45 45'%3E%3Cpath d='M22.5 9c-2.2 0-4 1.8-4 4 0 .9.3 1.7.8 2.4-2 .9-3.3 2.9-3.3 5.1 0 2 1 3.8 2.6 4.8-3 1.1-7.1 5.6-7.1 13.2h22c0-7.6-4.1-12.1-7.1-13.2 1.6-1 2.6-2.8 2.6-4.8 0-2.2-1.3-4.2-3.3-5.1.5-.7.8-1.5.8-2.4 0-2.2-1.8-4-4-4z' fill='%23221E1B' stroke='%2312100E' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
-.cc-board .cg-wrap piece.rook.black {
+.cc-board .cg-wrap piece.rook.black,
+.cc-promo-piece.rook.black {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 45 45'%3E%3Cg fill='%23221E1B' stroke='%2312100E' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5'/%3E%3Cpath d='M34 14l-3 3H14l-3-3'/%3E%3Cpath d='M31 17v12.5H14V17'/%3E%3Cpath d='M31 29.5l1.5 2.5h-20l1.5-2.5'/%3E%3Cpath d='M14 17h17M14 29.5h17' stroke='%23A89F92' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
 }
 
-.cc-board .cg-wrap piece.knight.black {
+.cc-board .cg-wrap piece.knight.black,
+.cc-promo-piece.knight.black {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 45 45'%3E%3Cg fill='%23221E1B' stroke='%2312100E' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21'/%3E%3Cpath d='M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.04-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.99-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.99 2.5-3c1 0 1 3 1 3'/%3E%3Ccircle cx='15' cy='15.5' r='1' fill='%23A89F92' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
 }
 
-.cc-board .cg-wrap piece.bishop.black {
+.cc-board .cg-wrap piece.bishop.black,
+.cc-promo-piece.bishop.black {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 45 45'%3E%3Cg fill='%23221E1B' stroke='%2312100E' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z'/%3E%3Cpath d='M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z'/%3E%3Ccircle cx='22.5' cy='8' r='2.2'/%3E%3Cpath d='M17.5 26h10M15 30h15M22.5 15.5v5M20 18h5' fill='none' stroke='%23A89F92' stroke-width='1.3'/%3E%3C/g%3E%3C/svg%3E");
 }
 
-.cc-board .cg-wrap piece.queen.black {
+.cc-board .cg-wrap piece.queen.black,
+.cc-promo-piece.queen.black {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 45 45'%3E%3Cg fill='%23221E1B' stroke='%2312100E' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='6' cy='12' r='2.2'/%3E%3Ccircle cx='14' cy='9' r='2.2'/%3E%3Ccircle cx='22.5' cy='8' r='2.2'/%3E%3Ccircle cx='31' cy='9' r='2.2'/%3E%3Ccircle cx='39' cy='12' r='2.2'/%3E%3Cpath d='M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z'/%3E%3Cpath d='M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z'/%3E%3Cpath d='M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0' fill='none' stroke='%23A89F92' stroke-width='1.1'/%3E%3C/g%3E%3C/svg%3E");
 }
 

@@ -1160,6 +1160,7 @@ export function App() {
             detail={selectedDetail}
             detailLoading={detailLoading}
             detailError={detailError}
+            activeDrilldown={activeDrilldown}
             isVisible={activeTab === "games" && (isDesktop || mobileView === "board")}
             engineName={health?.engine.name?.trim() || "Stockfish 17.1"}
             defaultDepth={analysisStatus?.default_depth ?? 14}

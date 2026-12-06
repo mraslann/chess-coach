@@ -1,24 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  RefreshCw,
 } from "lucide-react";
+import {
+  evaluatePosition,
+  getErrorMessage,
+  isAbortError,
+} from "../api/client";
 import type {
   DepthPreset,
+  EvaluatePositionResponse,
   GameAnalysisSummary,
   GameDetail,
+  GameDrilldownDescriptor,
   GameListItem,
   GamePly,
+  PlayerColor,
+  TopPvLine,
 } from "../api/types";
 import {
-  STANDARD_START_FEN,
   buildMovePairRows,
   extractClocksAtPly,
-  extractPositionAtPly,
   formatAccuracy,
   formatClockSeconds,
   formatLocalDate,
@@ -32,17 +38,66 @@ import {
   getClassificationMeta,
   isNoteworthyClassification,
 } from "../utils/format";
+import {
+  getBoardLegalityState,
+  isPromotionMove,
+  type PromotionPiece,
+  uciToSquares,
+} from "../workbench/chessRules";
+import { resolveDeepLinkTarget } from "../workbench/deepLinkTarget";
+import {
+  buildClockSeries,
+  buildEvalSeries,
+  buildPhaseBreakdown,
+  getCriticalPlies,
+  getCriticalStepperState,
+} from "../workbench/gameMetrics";
+import {
+  backToMainLine,
+  canStepBackward,
+  canStepForward,
+  clearAllVariations,
+  createInitialVariationState,
+  deleteVariation,
+  getActiveBoardSnapshot,
+  getActiveLineMovesUci,
+  getActiveVariationNode,
+  getPositionCacheKey,
+  hasAnyVariations,
+  insertContinuationAtAnchor,
+  jumpToEnd,
+  jumpToMainLinePly,
+  jumpToStart,
+  jumpToVariationNode,
+  playMoveAtCursor,
+  stepBackward,
+  stepForward,
+  type VariationAnchor,
+  type WorkbenchVariationState,
+} from "../workbench/variationTree";
 import { AnalyzeGamePopover } from "./AnalyzeGamePopover";
 import { ChessBoard } from "./board/ChessBoard";
+import { PromotionPicker } from "./board/PromotionPicker";
 import { EvalBar } from "./EvalBar";
+import { EngineLinesStrip } from "./workbench/EngineLinesStrip";
+import { PhaseBreakdown } from "./workbench/PhaseBreakdown";
+import { VariationScoresheet } from "./workbench/VariationScoresheet";
+import { WorkbenchCharts } from "./workbench/WorkbenchCharts";
 
 type EmptyStageReason = "empty-archive" | "no-matches" | "unselected";
+
+interface PendingPromotion {
+  from: string;
+  to: string;
+  color: PlayerColor;
+}
 
 interface BoardStageProps {
   game: GameListItem | null;
   detail: GameDetail | null;
   detailLoading: boolean;
   detailError: string | null;
+  activeDrilldown: GameDrilldownDescriptor | null;
   isVisible: boolean;
   engineName: string;
   defaultDepth: number;
@@ -54,13 +109,21 @@ interface BoardStageProps {
   onRetryDetail: () => void;
   onRequestAnalyze: (
     gameId: number,
-    options?: { target_depth?: number; depth_preset?: DepthPreset; force?: boolean }
+    options?: {
+      target_depth?: number;
+      depth_preset?: DepthPreset;
+      force?: boolean;
+    }
   ) => Promise<void>;
   onSaveDefaultDepth: (depth: number) => Promise<void>;
   onBackToList?: () => void;
   emptyReason?: EmptyStageReason;
   className?: string;
 }
+
+const LIVE_EVAL_DEBOUNCE_MS = 180;
+const INTERACTIVE_EVAL_DEPTH = 14;
+const INTERACTIVE_MULTIPV = 3;
 
 function getEmptyStageCopy(emptyReason: EmptyStageReason): {
   heading: string;
@@ -85,34 +148,6 @@ function getEmptyStageCopy(emptyReason: EmptyStageReason): {
   }
 }
 
-function resolveActiveEval(
-  hasEvaluationData: boolean,
-  matchedDetail: GameDetail | null,
-  activePlyIndex: number,
-  summary: GameAnalysisSummary | null,
-  activePly: GamePly | null
-): {
-  winProbWhite: number | null;
-  evalCp: number | null;
-  evalMate: number | null;
-} {
-  if (!hasEvaluationData || !matchedDetail) {
-    return { winProbWhite: null, evalCp: null, evalMate: null };
-  }
-  if (activePlyIndex === 0) {
-    return {
-      winProbWhite: summary?.initial_eval_win_prob_white ?? null,
-      evalCp: summary?.initial_eval_cp ?? null,
-      evalMate: summary?.initial_eval_mate ?? null,
-    };
-  }
-  return {
-    winProbWhite: activePly?.eval_win_prob_white ?? null,
-    evalCp: activePly?.eval_cp ?? null,
-    evalMate: activePly?.eval_mate ?? null,
-  };
-}
-
 function getOutcomeColorClass(result: GameListItem["player_result"]): string {
   switch (result) {
     case "win":
@@ -129,11 +164,64 @@ function formatActiveAnalysisLabel(
   targetDepth: number | null,
   deepDepth: number
 ): string {
-  const isDeepTarget = targetDepth !== null && targetDepth > 0 && targetDepth >= deepDepth;
+  const isDeepTarget =
+    targetDepth !== null && targetDepth > 0 && targetDepth >= deepDepth;
   if (analysisStatus === "running") {
     return isDeepTarget ? `Analyzing (D${targetDepth})…` : "Analyzing…";
   }
   return isDeepTarget ? `Queued (D${targetDepth})` : "Queued";
+}
+
+function resolveStoredMainLineEval(
+  hasEvaluationData: boolean,
+  mainLinePly: number,
+  summary: GameAnalysisSummary | null,
+  activePly: GamePly | null
+): {
+  winProbWhite: number | null;
+  evalCp: number | null;
+  evalMate: number | null;
+} {
+  if (!hasEvaluationData) {
+    return { winProbWhite: null, evalCp: null, evalMate: null };
+  }
+  if (mainLinePly === 0) {
+    return {
+      winProbWhite: summary?.initial_eval_win_prob_white ?? null,
+      evalCp: summary?.initial_eval_cp ?? null,
+      evalMate: summary?.initial_eval_mate ?? null,
+    };
+  }
+  return {
+    winProbWhite: activePly?.eval_win_prob_white ?? null,
+    evalCp: activePly?.eval_cp ?? null,
+    evalMate: activePly?.eval_mate ?? null,
+  };
+}
+
+function parseFullmoveNumber(fen: string): number {
+  const parts = fen.trim().split(/\s+/);
+  if (parts.length >= 6) {
+    const parsed = Number.parseInt(parts[5], 10);
+    if (Number.isFinite(parsed) && parsed >= 1) return parsed;
+  }
+  return 1;
+}
+
+function computeInstantTerminalEval(
+  terminalReason: string | null,
+  turnColor: PlayerColor
+): {
+  winProbWhite: number;
+  evalCp: number | null;
+  evalMate: number | null;
+} {
+  if (terminalReason === "checkmate") {
+    // If it is Black's turn and Black is mated, White delivered checkmate (100.0)
+    const wp = turnColor === "black" ? 100.0 : 0.0;
+    return { winProbWhite: wp, evalCp: null, evalMate: 0 };
+  }
+  return { winProbWhite: 50.0, evalCp: 0, evalMate: null };
 }
 
 export function BoardStage({
@@ -141,6 +229,7 @@ export function BoardStage({
   detail,
   detailLoading,
   detailError,
+  activeDrilldown,
   isVisible,
   engineName,
   defaultDepth,
@@ -156,34 +245,87 @@ export function BoardStage({
   emptyReason = "unselected",
   className = "",
 }: BoardStageProps) {
-  const [selectedPly, setSelectedPly] = useState(0);
+  const [variationState, setVariationState] = useState<WorkbenchVariationState>(
+    () => createInitialVariationState(0, 0)
+  );
+  const [flipped, setFlipped] = useState(false);
+  const [showBestArrow, setShowBestArrow] = useState(true);
+  const [liveEngineEnabled, setLiveEngineEnabled] = useState(true);
+  const [pendingPromotion, setPendingPromotion] =
+    useState<PendingPromotion | null>(null);
+  const [boardSyncVersion, setBoardSyncVersion] = useState(0);
+  const [contextHint, setContextHint] = useState<string | null>(null);
+
+  // Per-game live on-demand Stockfish evaluation cache keyed by positionCacheKey
+  const [liveEvalCache, setLiveEvalCache] = useState<
+    Record<string, EvaluatePositionResponse>
+  >({});
+  const [liveEvaluatingKey, setLiveEvaluatingKey] = useState<string | null>(
+    null
+  );
+  const [liveEvalError, setLiveEvalError] = useState<string | null>(null);
+  const [manualEvalTrigger, setManualEvalTrigger] = useState<{
+    key: string;
+    nonce: number;
+  } | null>(null);
+
   const initializedForGameIdRef = useRef<number | null>(null);
   const scoresheetScrollRef = useRef<HTMLDivElement | null>(null);
   const activeMoveRef = useRef<HTMLButtonElement | null>(null);
+  const activePositionKeyRef = useRef<string>("");
 
   const gameId = game?.id ?? null;
   const matchedDetail =
     gameId !== null && detail && detail.id === gameId ? detail : null;
   const totalPlies = matchedDetail?.plies.length ?? 0;
 
-  // Reset selectedPly ONLY when switching to a different game (or when its
-  // initial detail payload first arrives). Preserve selectedPly whenever the
-  // SAME game's detail refreshes (e.g., live analysis completion).
+  // Reset variation state, orientation, live cache, and apply Overview deep-link
+  // ONLY when switching to a different game (never discard active cursor/variations
+  // when the SAME game refreshes in place after background analysis completes).
   useEffect(() => {
     if (gameId === null) {
       initializedForGameIdRef.current = null;
-      setSelectedPly(0);
+      setVariationState(createInitialVariationState(0, 0));
+      setFlipped(false);
+      setPendingPromotion(null);
+      setContextHint(null);
+      setLiveEvalCache({});
+      setLiveEvaluatingKey(null);
+      setLiveEvalError(null);
+      setManualEvalTrigger(null);
       return;
     }
 
     if (matchedDetail) {
       if (initializedForGameIdRef.current !== gameId) {
         initializedForGameIdRef.current = gameId;
-        setSelectedPly(matchedDetail.plies.length);
-      } else {
-        setSelectedPly((prev) =>
-          Math.max(0, Math.min(prev, matchedDetail.plies.length))
+        const deepLink = resolveDeepLinkTarget(matchedDetail, activeDrilldown);
+        setVariationState(
+          createInitialVariationState(
+            deepLink.targetPly,
+            matchedDetail.plies.length
+          )
         );
+        setContextHint(deepLink.contextHint);
+        setFlipped(false);
+        setPendingPromotion(null);
+        setLiveEvalCache({});
+        setLiveEvaluatingKey(null);
+        setLiveEvalError(null);
+        setManualEvalTrigger(null);
+      } else {
+        // Same game refreshed in place: preserve variation tree & cursor cleanly
+        setVariationState((prev) => {
+          const clampedMain = Math.max(
+            0,
+            Math.min(prev.cursor.mainLinePly, matchedDetail.plies.length)
+          );
+          if (clampedMain === prev.cursor.mainLinePly) return prev;
+          return {
+            ...prev,
+            cursor: { ...prev.cursor, mainLinePly: clampedMain },
+          };
+        });
       }
       return;
     }
@@ -194,16 +336,33 @@ export function BoardStage({
     ) {
       initializedForGameIdRef.current = null;
     }
-  }, [gameId, matchedDetail]);
+  }, [gameId, matchedDetail, activeDrilldown]);
 
-  let activePlyIndex = 0;
-  if (matchedDetail) {
-    if (initializedForGameIdRef.current !== matchedDetail.id) {
-      activePlyIndex = totalPlies;
-    } else {
-      activePlyIndex = Math.max(0, Math.min(selectedPly, totalPlies));
+  // Clear deep-link context hint immediately when drill-down banner is cleared
+  useEffect(() => {
+    if (!activeDrilldown) {
+      setContextHint(null);
     }
-  }
+  }, [activeDrilldown]);
+
+  const effectiveVariationState = useMemo(() => {
+    if (!matchedDetail) {
+      return createInitialVariationState(0, 0);
+    }
+    if (initializedForGameIdRef.current !== matchedDetail.id) {
+      const deepLink = resolveDeepLinkTarget(matchedDetail, activeDrilldown);
+      return createInitialVariationState(
+        deepLink.targetPly,
+        matchedDetail.plies.length
+      );
+    }
+    return variationState;
+  }, [matchedDetail, variationState, activeDrilldown]);
+
+  const inVariation = effectiveVariationState.cursor.mode === "variation";
+  const activeMainLinePly = effectiveVariationState.cursor.mainLinePly;
+  const activeVariationNode = getActiveVariationNode(effectiveVariationState);
+  const anyVariations = hasAnyVariations(effectiveVariationState);
 
   const movePairRows = useMemo(
     () =>
@@ -222,26 +381,325 @@ export function BoardStage({
     return map;
   }, [movePairRows]);
 
-  function jumpToPly(nextPly: number): void {
+  const activeMovesUci = useMemo(
+    () =>
+      matchedDetail
+        ? getActiveLineMovesUci(effectiveVariationState, matchedDetail)
+        : [],
+    [effectiveVariationState, matchedDetail]
+  );
+
+  const activePositionKey = useMemo(
+    () =>
+      matchedDetail
+        ? getPositionCacheKey(matchedDetail.initial_fen, activeMovesUci)
+        : "",
+    [matchedDetail, activeMovesUci]
+  );
+  activePositionKeyRef.current = activePositionKey;
+
+  const boardSnapshot = useMemo(() => {
+    if (!matchedDetail) {
+      return {
+        fen:
+          game?.initial_fen ||
+          "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        lastMove: undefined,
+      };
+    }
+    return getActiveBoardSnapshot(effectiveVariationState, matchedDetail);
+  }, [matchedDetail, effectiveVariationState, game?.initial_fen]);
+
+  const legality = useMemo(
+    () =>
+      matchedDetail
+        ? getBoardLegalityState(matchedDetail.initial_fen, activeMovesUci)
+        : getBoardLegalityState(game?.initial_fen, []),
+    [matchedDetail, activeMovesUci, game?.initial_fen]
+  );
+
+  const criticalPlies = useMemo(
+    () => getCriticalPlies(matchedDetail),
+    [matchedDetail]
+  );
+  const criticalStepper = useMemo(
+    () =>
+      getCriticalStepperState(criticalPlies, activeMainLinePly, inVariation),
+    [criticalPlies, activeMainLinePly, inVariation]
+  );
+
+  const evalChartPoints = useMemo(
+    () => buildEvalSeries(matchedDetail),
+    [matchedDetail]
+  );
+  const clockChartSeries = useMemo(
+    () => buildClockSeries(matchedDetail),
+    [matchedDetail]
+  );
+  const phaseItems = useMemo(
+    () => buildPhaseBreakdown(matchedDetail),
+    [matchedDetail]
+  );
+
+  const analysisStatus = matchedDetail?.analysis_status ?? game?.analysis_status ?? "pending";
+  const isAnalyzed = analysisStatus === "analyzed";
+  const isQueuedOrRunning =
+    analysisStatus === "queued" || analysisStatus === "running";
+  const summary = matchedDetail?.analysis_summary ?? null;
+  // Preserve prior persisted evaluations & charts during Re-analyze upgrades
+  const hasEvaluationData = isAnalyzed || Boolean(summary);
+
+  const cachedLiveEval = activePositionKey
+    ? liveEvalCache[activePositionKey] ?? null
+    : null;
+
+  // Debounced, cancellable on-demand local Stockfish evaluation:
+  // - Auto-triggers inside custom variations when liveEngineEnabled === true
+  // - Never auto-fires on analyzed main-line positions (including m === N)
+  // - Fires on explicit "Evaluate position" trigger for m === N or unanalyzed positions
+  const shouldAutoEvaluate = Boolean(
+    matchedDetail &&
+      inVariation &&
+      liveEngineEnabled &&
+      !legality.isTerminal &&
+      !cachedLiveEval
+  );
+  const isManualRequested = Boolean(
+    matchedDetail &&
+      manualEvalTrigger &&
+      manualEvalTrigger.key === activePositionKey &&
+      !legality.isTerminal &&
+      !cachedLiveEval
+  );
+
+  useEffect(() => {
+    setLiveEvalError(null);
+    if (!matchedDetail || !activePositionKey) {
+      setLiveEvaluatingKey(null);
+      return;
+    }
+    if (!shouldAutoEvaluate && !isManualRequested) {
+      setLiveEvaluatingKey((prev) =>
+        prev === activePositionKey ? null : prev
+      );
+      return;
+    }
+
+    const requestKey = activePositionKey;
+    const rootFen = matchedDetail.initial_fen ?? null;
+    const movesCopy = [...activeMovesUci];
+    const controller = new AbortController();
+    const delayMs = isManualRequested ? 0 : LIVE_EVAL_DEBOUNCE_MS;
+
+    const timerId = window.setTimeout(() => {
+      setLiveEvaluatingKey(requestKey);
+      setLiveEvalError(null);
+
+      evaluatePosition(
+        {
+          root_fen: rootFen,
+          moves_uci: movesCopy,
+          depth: INTERACTIVE_EVAL_DEPTH,
+          multipv: INTERACTIVE_MULTIPV,
+        },
+        controller.signal
+      )
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setLiveEvalCache((prev) => ({
+            ...prev,
+            [requestKey]: result,
+          }));
+          if (activePositionKeyRef.current === requestKey) {
+            setLiveEvalError(null);
+          }
+        })
+        .catch((err) => {
+          if (isAbortError(err) || controller.signal.aborted) return;
+          if (activePositionKeyRef.current === requestKey) {
+            setLiveEvalError(
+              getErrorMessage(
+                err,
+                "Local Stockfish evaluation unavailable."
+              )
+            );
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setLiveEvaluatingKey((prev) =>
+              prev === requestKey ? null : prev
+            );
+          }
+        });
+    }, delayMs);
+
+    return () => {
+      window.clearTimeout(timerId);
+      controller.abort();
+    };
+  }, [
+    matchedDetail,
+    activePositionKey,
+    activeMovesUci,
+    shouldAutoEvaluate,
+    isManualRequested,
+    manualEvalTrigger,
+  ]);
+
+  const handleJumpMainLine = useCallback(
+    (nextPly: number) => {
+      if (!matchedDetail) return;
+      initializedForGameIdRef.current = matchedDetail.id;
+      setPendingPromotion(null);
+      setVariationState((prev) =>
+        jumpToMainLinePly(prev, matchedDetail.plies.length, nextPly)
+      );
+    },
+    [matchedDetail]
+  );
+
+  const handleJumpVariation = useCallback(
+    (nodeId: string) => {
+      if (!matchedDetail) return;
+      initializedForGameIdRef.current = matchedDetail.id;
+      setPendingPromotion(null);
+      setVariationState((prev) => jumpToVariationNode(prev, nodeId));
+    },
+    [matchedDetail]
+  );
+
+  const handleDeleteVariation = useCallback(
+    (nodeId: string) => {
+      if (!matchedDetail) return;
+      initializedForGameIdRef.current = matchedDetail.id;
+      setPendingPromotion(null);
+      setVariationState((prev) => deleteVariation(prev, nodeId));
+    },
+    [matchedDetail]
+  );
+
+  const handleBackToMainLine = useCallback(() => {
     if (!matchedDetail) return;
     initializedForGameIdRef.current = matchedDetail.id;
-    setSelectedPly(Math.max(0, Math.min(nextPly, matchedDetail.plies.length)));
-  }
+    setPendingPromotion(null);
+    setVariationState((prev) =>
+      backToMainLine(prev, matchedDetail.plies.length)
+    );
+  }, [matchedDetail]);
+
+  const handleClearVariations = useCallback(() => {
+    if (!matchedDetail) return;
+    initializedForGameIdRef.current = matchedDetail.id;
+    setPendingPromotion(null);
+    setVariationState((prev) =>
+      clearAllVariations(prev, matchedDetail.plies.length)
+    );
+  }, [matchedDetail]);
+
+  const handleBoardMove = useCallback(
+    (from: string, to: string) => {
+      if (!matchedDetail) return;
+      initializedForGameIdRef.current = matchedDetail.id;
+      const baseState = effectiveVariationState;
+      const moves = getActiveLineMovesUci(baseState, matchedDetail);
+
+      if (isPromotionMove(matchedDetail.initial_fen, moves, from, to)) {
+        setPendingPromotion({
+          from,
+          to,
+          color: legality.turnColor,
+        });
+        return;
+      }
+
+      const nextState = playMoveAtCursor(baseState, matchedDetail, from, to);
+      if (nextState === baseState) {
+        setBoardSyncVersion((v) => v + 1);
+        return;
+      }
+      setVariationState(nextState);
+    },
+    [matchedDetail, effectiveVariationState, legality.turnColor]
+  );
+
+  const handleSelectPromotion = useCallback(
+    (piece: PromotionPiece) => {
+      if (!matchedDetail || !pendingPromotion) return;
+      initializedForGameIdRef.current = matchedDetail.id;
+      const { from, to } = pendingPromotion;
+      setPendingPromotion(null);
+      setVariationState((prev) =>
+        playMoveAtCursor(prev, matchedDetail, from, to, piece)
+      );
+    },
+    [matchedDetail, pendingPromotion]
+  );
+
+  const handleCancelPromotion = useCallback(() => {
+    setPendingPromotion(null);
+    setBoardSyncVersion((v) => v + 1);
+  }, []);
+
+  const handlePreviewPvFromCurrent = useCallback(
+    (sanLine: string[], landMoveIndex: number) => {
+      if (!matchedDetail || sanLine.length === 0) return;
+      initializedForGameIdRef.current = matchedDetail.id;
+      setPendingPromotion(null);
+      setVariationState((prev) => {
+        const anchor: VariationAnchor =
+          prev.cursor.mode === "variation" && prev.cursor.variationNodeId
+            ? { type: "variation", nodeId: prev.cursor.variationNodeId }
+            : { type: "main", mainLinePly: prev.cursor.mainLinePly };
+        return insertContinuationAtAnchor(
+          prev,
+          matchedDetail,
+          anchor,
+          sanLine,
+          landMoveIndex
+        );
+      });
+    },
+    [matchedDetail]
+  );
+
+  const handlePreviewBetterLine = useCallback(
+    (preMovePly: number, sanLine: string[], landMoveIndex = 0) => {
+      if (!matchedDetail || sanLine.length === 0) return;
+      initializedForGameIdRef.current = matchedDetail.id;
+      setPendingPromotion(null);
+      setVariationState((prev) =>
+        insertContinuationAtAnchor(
+          prev,
+          matchedDetail,
+          { type: "main", mainLinePly: Math.max(0, preMovePly) },
+          sanLine,
+          landMoveIndex
+        )
+      );
+    },
+    [matchedDetail]
+  );
+
+  const handleEvaluateOnDemand = useCallback(() => {
+    if (!activePositionKey) return;
+    setLiveEvalError(null);
+    setManualEvalTrigger((prev) => ({
+      key: activePositionKey,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }, [activePositionKey]);
 
   // Auto-scroll active move into view ONLY inside the scoresheet container
   useEffect(() => {
     const container = scoresheetScrollRef.current;
     const el = activeMoveRef.current;
-    if (!container) {
-      return;
-    }
-    if (activePlyIndex === 0) {
+    if (!container) return;
+    if (!inVariation && activeMainLinePly === 0) {
       container.scrollTop = 0;
       return;
     }
-    if (!el) {
-      return;
-    }
+    if (!el) return;
     const containerRect = container.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
     if (elRect.top < containerRect.top) {
@@ -249,19 +707,21 @@ export function BoardStage({
     } else if (elRect.bottom > containerRect.bottom) {
       container.scrollTop += elRect.bottom - containerRect.bottom + 8;
     }
-  }, [activePlyIndex, gameId]);
+  }, [activeMainLinePly, activeVariationNode?.id, inVariation, gameId]);
 
-  // Guarded keyboard replay navigation (ArrowLeft, ArrowRight, Home, End)
+  // Guarded Games-view keyboard shortcuts:
+  // ArrowLeft, ArrowRight, Home, End, F (flip), [ (prev critical), ] (next critical)
+  // Strictly ignores Ctrl/Cmd/Alt modifiers, inputs, dialogs, popovers, and PromotionPicker!
   useEffect(() => {
-    if (!isVisible || !matchedDetail || totalPlies === 0) {
+    if (!isVisible || !matchedDetail || pendingPromotion !== null) {
       return;
     }
 
-    const currentDetailId = matchedDetail.id;
-    const maxPly = totalPlies;
+    const detailId = matchedDetail.id;
+    const maxPly = matchedDetail.plies.length;
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      if (event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
 
@@ -285,28 +745,60 @@ export function BoardStage({
         return;
       }
 
+      if (event.key === "f" || event.key === "F") {
+        event.preventDefault();
+        setFlipped((prev) => !prev);
+        return;
+      }
+
+      if (event.shiftKey) {
+        return;
+      }
+
       if (event.key === "ArrowLeft") {
         event.preventDefault();
-        initializedForGameIdRef.current = currentDetailId;
-        setSelectedPly((prev) => Math.max(0, prev - 1));
+        initializedForGameIdRef.current = detailId;
+        setVariationState((prev) => stepBackward(prev, maxPly));
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
-        initializedForGameIdRef.current = currentDetailId;
-        setSelectedPly((prev) => Math.min(maxPly, prev + 1));
+        initializedForGameIdRef.current = detailId;
+        setVariationState((prev) => stepForward(prev, maxPly));
       } else if (event.key === "Home") {
         event.preventDefault();
-        initializedForGameIdRef.current = currentDetailId;
-        setSelectedPly(0);
+        initializedForGameIdRef.current = detailId;
+        setVariationState((prev) => jumpToStart(prev, maxPly));
       } else if (event.key === "End") {
         event.preventDefault();
-        initializedForGameIdRef.current = currentDetailId;
-        setSelectedPly(maxPly);
+        initializedForGameIdRef.current = detailId;
+        setVariationState((prev) => jumpToEnd(prev, maxPly));
+      } else if (event.key === "[") {
+        if (criticalStepper.prevPly !== null) {
+          event.preventDefault();
+          initializedForGameIdRef.current = detailId;
+          setVariationState((prev) =>
+            jumpToMainLinePly(prev, maxPly, criticalStepper.prevPly!)
+          );
+        }
+      } else if (event.key === "]") {
+        if (criticalStepper.nextPly !== null) {
+          event.preventDefault();
+          initializedForGameIdRef.current = detailId;
+          setVariationState((prev) =>
+            jumpToMainLinePly(prev, maxPly, criticalStepper.nextPly!)
+          );
+        }
       }
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isVisible, matchedDetail, totalPlies]);
+  }, [
+    isVisible,
+    matchedDetail,
+    pendingPromotion,
+    criticalStepper.prevPly,
+    criticalStepper.nextPly,
+  ]);
 
   if (!game) {
     const { heading: emptyHeading, body: emptyBody } =
@@ -341,48 +833,158 @@ export function BoardStage({
     );
   }
 
-  const activePly: GamePly | null =
-    matchedDetail && activePlyIndex >= 1
-      ? matchedDetail.plies[activePlyIndex - 1] ?? null
+  const activeMainPlyObj: GamePly | null =
+    matchedDetail && activeMainLinePly >= 1
+      ? matchedDetail.plies[activeMainLinePly - 1] ?? null
       : null;
 
-  const { fen, lastMove } = matchedDetail
-    ? extractPositionAtPly(matchedDetail, activePlyIndex)
-    : { fen: game.initial_fen || STANDARD_START_FEN, lastMove: undefined };
+  const orientation: PlayerColor = flipped
+    ? game.player_color === "white"
+      ? "black"
+      : "white"
+    : game.player_color;
 
-  const clocks = matchedDetail
-    ? extractClocksAtPly(matchedDetail, activePlyIndex)
-    : { whiteClock: null, blackClock: null };
+  const clocks =
+    matchedDetail && !inVariation
+      ? extractClocksAtPly(matchedDetail, activeMainLinePly)
+      : { whiteClock: null, blackClock: null };
 
-  const isPlayerWhite = game.player_color === "white";
-  const playerUsername = isPlayerWhite
-    ? game.white_username
-    : game.black_username;
-  const playerClock = isPlayerWhite ? clocks.whiteClock : clocks.blackClock;
-  const opponentClock = isPlayerWhite ? clocks.blackClock : clocks.whiteClock;
+  const whiteBar = {
+    color: "white" as PlayerColor,
+    username: game.white_username,
+    rating: game.white_rating,
+    clock: clocks.whiteClock,
+    isLinkedPlayer: game.player_color === "white",
+  };
+  const blackBar = {
+    color: "black" as PlayerColor,
+    username: game.black_username,
+    rating: game.black_rating,
+    clock: clocks.blackClock,
+    isLinkedPlayer: game.player_color === "black",
+  };
+  const topPlayer = orientation === "white" ? blackBar : whiteBar;
+  const bottomPlayer = orientation === "white" ? whiteBar : blackBar;
 
-  const analysisStatus = matchedDetail?.analysis_status ?? game.analysis_status;
-  const isAnalyzed = analysisStatus === "analyzed";
-  const isQueuedOrRunning =
-    analysisStatus === "queued" || analysisStatus === "running";
-  const summary = matchedDetail?.analysis_summary ?? null;
-  // Preserve prior evaluation visuals during Standard -> Deep re-analysis (FR-004)
-  const hasEvaluationData = isAnalyzed || Boolean(summary);
+  // Stored candidate lines FROM the currently displayed main-line position B_m (m < N)
+  const storedPvsFromCurrent: TopPvLine[] =
+    matchedDetail &&
+    hasEvaluationData &&
+    !inVariation &&
+    activeMainLinePly < matchedDetail.plies.length
+      ? (() => {
+          const nextPly = matchedDetail.plies[activeMainLinePly];
+          if (!nextPly) return [];
+          if (nextPly.top_pvs && nextPly.top_pvs.length > 0) {
+            return nextPly.top_pvs;
+          }
+          if (nextPly.best_move_uci && nextPly.best_move_san) {
+            return [
+              {
+                rank: 1,
+                move_uci: nextPly.best_move_uci,
+                move_san: nextPly.best_move_san,
+                san_line: [nextPly.best_move_san],
+                eval_cp:
+                  activeMainLinePly === 0
+                    ? summary?.initial_eval_cp ?? null
+                    : activeMainPlyObj?.eval_cp ?? null,
+                eval_mate:
+                  activeMainLinePly === 0
+                    ? summary?.initial_eval_mate ?? null
+                    : activeMainPlyObj?.eval_mate ?? null,
+                eval_win_prob_white:
+                  activeMainLinePly === 0
+                    ? summary?.initial_eval_win_prob_white ?? 50
+                    : activeMainPlyObj?.eval_win_prob_white ?? 50,
+              },
+            ];
+          }
+          return [];
+        })()
+      : [];
 
-  const {
-    winProbWhite: evalWinProbWhite,
-    evalCp,
-    evalMate,
-  } = resolveActiveEval(
+  // Resolve EvalBar + EngineLines + Best-Move Arrow cleanly
+  const storedMainEval = resolveStoredMainLineEval(
     hasEvaluationData,
-    matchedDetail,
-    activePlyIndex,
+    activeMainLinePly,
     summary,
-    activePly
+    activeMainPlyObj
   );
 
+  const isEvaluatingCurrent =
+    liveEvaluatingKey !== null && liveEvaluatingKey === activePositionKey;
+
+  let evalSource: "stored" | "live" | "none" = "none";
+  let evalWinProbWhite: number | null = null;
+  let evalCp: number | null = null;
+  let evalMate: number | null = null;
+  let activeCandidateLines: TopPvLine[] = [];
+  let activeEvalDepth: number | null = null;
+  let activeEvalEngine = engineName;
+
+  if (legality.isTerminal) {
+    const term = computeInstantTerminalEval(
+      legality.terminalReason,
+      legality.turnColor
+    );
+    evalSource = inVariation ? "live" : hasEvaluationData ? "stored" : "live";
+    evalWinProbWhite = term.winProbWhite;
+    evalCp = term.evalCp;
+    evalMate = term.evalMate;
+    activeCandidateLines = [];
+    activeEvalDepth = 0;
+  } else if (inVariation) {
+    if (cachedLiveEval) {
+      evalSource = "live";
+      evalWinProbWhite = cachedLiveEval.eval_win_prob_white;
+      evalCp = cachedLiveEval.eval_cp;
+      evalMate = cachedLiveEval.eval_mate;
+      activeCandidateLines = cachedLiveEval.top_pvs;
+      activeEvalDepth = cachedLiveEval.depth;
+      activeEvalEngine = cachedLiveEval.engine_name || engineName;
+    }
+  } else if (hasEvaluationData) {
+    // On analyzed main line: preserve stored evaluation bar (including Depth 20-24 on m === N!)
+    evalSource =
+      activeMainLinePly === totalPlies && cachedLiveEval ? "live" : "stored";
+    evalWinProbWhite = storedMainEval.winProbWhite;
+    evalCp = storedMainEval.evalCp;
+    evalMate = storedMainEval.evalMate;
+    activeEvalDepth =
+      summary?.analysis_depth ??
+      matchedDetail?.analysis_depth ??
+      game.analysis_depth ??
+      null;
+    activeEvalEngine = summary?.engine_name || engineName;
+    if (activeMainLinePly < totalPlies) {
+      activeCandidateLines = storedPvsFromCurrent;
+    } else if (cachedLiveEval) {
+      activeCandidateLines = cachedLiveEval.top_pvs;
+      activeEvalDepth = cachedLiveEval.depth;
+      activeEvalEngine = cachedLiveEval.engine_name || engineName;
+    }
+  } else if (cachedLiveEval) {
+    evalSource = "live";
+    evalWinProbWhite = cachedLiveEval.eval_win_prob_white;
+    evalCp = cachedLiveEval.eval_cp;
+    evalMate = cachedLiveEval.eval_mate;
+    activeCandidateLines = cachedLiveEval.top_pvs;
+    activeEvalDepth = cachedLiveEval.depth;
+    activeEvalEngine = cachedLiveEval.engine_name || engineName;
+  }
+
+  // Best-Move Arrow strictly from the currently displayed position B_m (FR-008)
+  const bestMoveArrow: [string, string] | null =
+    showBestArrow && !legality.isTerminal && activeCandidateLines.length > 0
+      ? uciToSquares(activeCandidateLines[0].move_uci)
+      : null;
+
   const analysisDepth =
-    summary?.analysis_depth ?? matchedDetail?.analysis_depth ?? game.analysis_depth ?? null;
+    summary?.analysis_depth ??
+    matchedDetail?.analysis_depth ??
+    game.analysis_depth ??
+    null;
   const targetDepth = matchedDetail?.analysis_target_depth ?? null;
   const hasAnalyzedPlies =
     isAnalyzed &&
@@ -390,62 +992,63 @@ export function BoardStage({
     analysisDepth !== null &&
     analysisDepth > 0;
 
-  const activeMoveNumber = activePly
-    ? moveNumberByPly.get(activePly.ply_number) ??
-      Math.max(1, Math.ceil(activePly.ply_number / 2))
+  const activeMainMoveNumber = activeMainPlyObj
+    ? moveNumberByPly.get(activeMainPlyObj.ply_number) ??
+      Math.max(1, Math.ceil(activeMainPlyObj.ply_number / 2))
     : null;
 
   let positionReadout = "Start";
-  if (totalPlies > 0) {
-    if (activePlyIndex === 0) {
+  if (inVariation && activeVariationNode) {
+    positionReadout = `Var · ${activeVariationNode.moveNumber}`;
+  } else if (totalPlies > 0) {
+    if (activeMainLinePly === 0) {
       positionReadout = "Start";
-    } else if (activePlyIndex === totalPlies) {
+    } else if (activeMainLinePly === totalPlies) {
       positionReadout = "Final";
-    } else if (activePly && activeMoveNumber !== null) {
-      positionReadout = `Move ${activeMoveNumber}`;
+    } else if (activeMainMoveNumber !== null) {
+      positionReadout = `Move ${activeMainMoveNumber}`;
     }
   }
 
-  // Best-move hint for noteworthy imperfect plies on analyzed games
+  // "Better:" hint strip (only on analyzed noteworthy error main-line plies when not in variation)
   const showBestMoveHint = Boolean(
-    hasEvaluationData &&
-      activePly &&
-      isNoteworthyClassification(activePly.classification)
+    !inVariation &&
+      hasEvaluationData &&
+      activeMainPlyObj &&
+      isNoteworthyClassification(activeMainPlyObj.classification)
   );
   const hintMeta =
-    showBestMoveHint && activePly
-      ? getClassificationMeta(activePly.classification)
+    showBestMoveHint && activeMainPlyObj
+      ? getClassificationMeta(activeMainPlyObj.classification)
       : null;
 
-  let hintLine = "";
-  if (showBestMoveHint && activePly) {
-    const pv0 = activePly.top_pvs?.[0];
-    if (pv0 && pv0.san_line && pv0.san_line.length > 0) {
-      hintLine = formatPvLine(
-        pv0.san_line,
-        activePly.ply_number,
-        activePly.side_to_move,
-        activeMoveNumber ?? undefined,
-        5
-      );
-    } else if (activePly.best_move_san) {
-      hintLine = formatPvLine(
-        [activePly.best_move_san],
-        activePly.ply_number,
-        activePly.side_to_move,
-        activeMoveNumber ?? undefined,
-        1
-      );
-    }
-  }
+  const betterSanMoves: string[] =
+    showBestMoveHint && activeMainPlyObj
+      ? activeMainPlyObj.top_pvs?.[0]?.san_line?.length
+        ? activeMainPlyObj.top_pvs[0].san_line
+        : activeMainPlyObj.best_move_san
+          ? [activeMainPlyObj.best_move_san]
+          : []
+      : [];
+
+  const hintLineFormatted =
+    showBestMoveHint && activeMainPlyObj && betterSanMoves.length > 0
+      ? formatPvLine(
+          betterSanMoves,
+          activeMainPlyObj.ply_number,
+          activeMainPlyObj.side_to_move,
+          activeMainMoveNumber ?? undefined,
+          5
+        )
+      : "";
 
   const hintWinLossPct =
     showBestMoveHint &&
-    activePly &&
-    activePly.win_prob_loss !== null &&
-    activePly.win_prob_loss !== undefined &&
-    activePly.win_prob_loss >= 1
-      ? Math.round(activePly.win_prob_loss)
+    activeMainPlyObj &&
+    activeMainPlyObj.win_prob_loss !== null &&
+    activeMainPlyObj.win_prob_loss !== undefined &&
+    activeMainPlyObj.win_prob_loss >= 1
+      ? Math.round(activeMainPlyObj.win_prob_loss)
       : null;
 
   const playerAccuracyLabel = hasEvaluationData
@@ -456,7 +1059,6 @@ export function BoardStage({
     : null;
 
   const outcomeColor = getOutcomeColorClass(game.player_result);
-
   const openingTitle = game.opening_name || "Standard chess";
   const speedPart = `${formatTimeClass(game.time_class)} ${formatTimeControl(game.time_control)}${!game.rated ? " · Unrated" : ""}`;
   const subtitle = [
@@ -466,128 +1068,23 @@ export function BoardStage({
     formatMoveCount(game.move_count),
   ].join(" · ");
 
-  const atStart = activePlyIndex <= 0 || totalPlies === 0;
-  const atEnd = activePlyIndex >= totalPlies || totalPlies === 0;
+  const backDisabled = !canStepBackward(effectiveVariationState);
+  const forwardDisabled = !canStepForward(effectiveVariationState, totalPlies);
+  const startDisabled = !inVariation && activeMainLinePly <= 0;
+  const endDisabled = inVariation
+    ? !canStepForward(effectiveVariationState, totalPlies)
+    : activeMainLinePly >= totalPlies;
 
-  function renderMoveCell(ply: GamePly | null, isWhiteCell: boolean) {
-    if (!ply) {
-      return (
-        <span className="px-1.5 py-1 text-[#5A554E] select-none">
-          {isWhiteCell ? "…" : ""}
-        </span>
-      );
-    }
+  const canEvaluateOnDemand = Boolean(
+    matchedDetail &&
+      !legality.isTerminal &&
+      !cachedLiveEval &&
+      (inVariation
+        ? !liveEngineEnabled
+        : !hasEvaluationData || activeMainLinePly === totalPlies)
+  );
 
-    const isActive = activePlyIndex === ply.ply_number;
-    const clsMeta =
-      hasEvaluationData && isNoteworthyClassification(ply.classification)
-        ? getClassificationMeta(ply.classification)
-        : null;
-    const isCritical = Boolean(hasEvaluationData && ply.is_critical);
-
-    let moveToneClass: string;
-    if (isActive) {
-      moveToneClass = "bg-[#27241F] text-[#EFECE6]";
-    } else if (isWhiteCell) {
-      moveToneClass = "text-[#EFECE6] hover:bg-[#1B1A17]";
-    } else {
-      moveToneClass = "text-[#BDB7AD] hover:bg-[#1B1A17] hover:text-[#EFECE6]";
-    }
-
-    return (
-      <button
-        type="button"
-        ref={isActive ? activeMoveRef : undefined}
-        onClick={() => jumpToPly(ply.ply_number)}
-        aria-current={isActive ? "step" : undefined}
-        className={`relative w-full text-left px-1.5 py-1 rounded-[3px] font-semibold transition-colors flex items-baseline gap-0.5 min-w-0 ${moveToneClass}`}
-      >
-        {isCritical && (
-          <span
-            aria-hidden="true"
-            title="Critical moment"
-            className="absolute left-0 top-1 bottom-1 w-[2px] rounded-full bg-[#C89B54]/85"
-          />
-        )}
-        <span className="truncate">{ply.san}</span>
-        {clsMeta && clsMeta.symbol && (
-          <span
-            title={clsMeta.label}
-            style={{ color: clsMeta.ink }}
-            className="text-[11px] font-bold shrink-0 leading-none"
-          >
-            {clsMeta.symbol}
-          </span>
-        )}
-      </button>
-    );
-  }
-
-  function renderScoresheetBody() {
-    if (detailError && !matchedDetail) {
-      return (
-        <div
-          role="alert"
-          className="mt-2 bg-[#1A1916] border border-[#5A2B2B] rounded-[4px] px-3 py-3 text-xs text-[#E39A9A] space-y-2"
-        >
-          <p className="leading-snug">{detailError}</p>
-          <button
-            type="button"
-            onClick={onRetryDetail}
-            className="inline-flex items-center gap-1.5 font-semibold text-[#EFECE6] hover:text-[#C89B54] transition-colors"
-          >
-            <RefreshCw className="w-3 h-3" aria-hidden="true" />
-            <span>Retry</span>
-          </button>
-        </div>
-      );
-    }
-
-    if (detailLoading && !matchedDetail) {
-      return (
-        <div className="divide-y divide-[#1C1A17] animate-pulse">
-          {Array.from({ length: 8 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="grid grid-cols-[34px_1fr_1fr] items-center py-2 px-1 gap-1.5"
-            >
-              <div className="h-3 w-5 rounded-[2px] bg-[#22201C]" />
-              <div className="h-3 w-12 rounded-[2px] bg-[#25231F]" />
-              <div className="h-3 w-12 rounded-[2px] bg-[#22201C]" />
-            </div>
-          ))}
-        </div>
-      );
-    }
-
-    if (movePairRows.length === 0) {
-      return (
-        <div className="py-6 text-xs text-[#7D776E] text-center">
-          No moves recorded for this game.
-        </div>
-      );
-    }
-
-    return (
-      <div
-        aria-label="Game scoresheet"
-        className="divide-y divide-[#1C1A17] text-[13px]"
-      >
-        {movePairRows.map((row) => (
-          <div
-            key={row.moveNumber}
-            className="grid grid-cols-[34px_1fr_1fr] items-center py-0.5 gap-1"
-          >
-            <span className="tabular text-xs text-[#68635B] pl-1 select-none">
-              {row.moveNumber}.
-            </span>
-            {renderMoveCell(row.white, true)}
-            {renderMoveCell(row.black, false)}
-          </div>
-        ))}
-      </div>
-    );
-  }
+  const startMoveNumForPv = parseFullmoveNumber(boardSnapshot.fen);
 
   return (
     <section
@@ -611,372 +1108,642 @@ export function BoardStage({
         </div>
       )}
 
-      {/* Clean single game header */}
-      <div className="shrink-0 px-5 sm:px-7 pt-4 sm:pt-5 pb-3.5 sm:pb-4 flex items-baseline justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-baseline gap-2.5 min-w-0">
-            {game.eco_code && (
-              <span className="text-xs font-bold text-[#C89B54] tabular shrink-0">
-                {game.eco_code}
-              </span>
-            )}
-            <h1
-              title={openingTitle}
-              className="text-[18px] sm:text-[19px] font-bold tracking-[-0.025em] text-[#EFECE6] truncate"
-            >
-              {openingTitle}
-            </h1>
-          </div>
-          <p className="mt-0.5 text-xs text-[#8E887E] tabular">{subtitle}</p>
-        </div>
-
-        {game.external_url && (
-          <a
-            href={game.external_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="shrink-0 text-xs font-semibold text-[#8E887E] hover:text-[#EFECE6] transition-colors whitespace-nowrap"
-          >
-            Open on Chess.com ↗
-          </a>
-        )}
-      </div>
-
-      {/* Main stage body: Hero chessboard + EvalBar + side-by-side full-height scoresheet */}
-      <div className="flex-1 min-h-0 px-4 sm:px-6 xl:px-8 pb-6 flex flex-col lg:flex-row items-center lg:items-start justify-start lg:justify-center gap-6 xl:gap-8 overflow-y-auto">
-        {/* Hero Board Column */}
-        <div className="w-full max-w-[508px] lg:flex-1 lg:max-w-[460px] xl:max-w-[548px] shrink-0 flex flex-col">
-          {/* Opponent Player Bar (aligned flush with 8x8 board) */}
-          <div className="pl-[30px] sm:pl-[32px] flex items-center justify-between gap-2 mb-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                aria-hidden="true"
-                className={`w-3 h-3 rounded-[2px] shrink-0 ${
-                  isPlayerWhite
-                    ? "border border-[#524D45] bg-[#1E1C19]"
-                    : "border border-[#9E988E] bg-[#EFECE6]"
-                }`}
-              />
-              <span
-                title={game.opponent_username}
-                className="text-[14.5px] font-semibold text-[#EFECE6] truncate"
-              >
-                {game.opponent_username}
-              </span>
-              {game.opponent_rating !== null && (
-                <span className="text-xs font-semibold text-[#8E887E] tabular shrink-0">
-                  {game.opponent_rating}
-                </span>
-              )}
+      {/* Scrollable Main Study Canvas (Hero Board Stage above the fold + Charts & Phase Breakdown below) */}
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="max-w-[1060px] mx-auto w-full px-4 sm:px-7 pt-4 pb-12">
+          {/* Clean Single Game Header + Understated Inline Turning-Point Context Hint */}
+          <div className="flex flex-wrap items-baseline justify-between gap-3 pb-3.5">
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-2.5 min-w-0">
+                {game.eco_code && (
+                  <span className="text-xs font-bold text-[#C89B54] tabular shrink-0">
+                    {game.eco_code}
+                  </span>
+                )}
+                <h1
+                  title={openingTitle}
+                  className="text-[18px] sm:text-[19px] font-bold tracking-[-0.025em] text-[#EFECE6] truncate"
+                >
+                  {openingTitle}
+                </h1>
+              </div>
+              <p className="mt-0.5 text-xs text-[#8E887E] tabular flex flex-wrap items-baseline gap-x-2">
+                <span>{subtitle}</span>
+                {contextHint && (
+                  <span
+                    data-deeplink-hint="true"
+                    className="text-[#C89B54] font-medium"
+                  >
+                    · {contextHint}
+                  </span>
+                )}
+              </p>
             </div>
-            <span
-              aria-label="Opponent remaining clock"
-              className="text-[13.5px] font-bold tabular text-[#A8A298] bg-[#1A1916] border border-[#2B2823] px-2.5 py-0.5 rounded-[3px] shrink-0"
-            >
-              {formatClockSeconds(opponentClock)}
-            </span>
+
+            {game.external_url && (
+              <a
+                href={game.external_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 text-xs font-semibold text-[#8E887E] hover:text-[#EFECE6] transition-colors whitespace-nowrap"
+              >
+                Open on Chess.com ↗
+              </a>
+            )}
           </div>
 
-          {/* Slim Warm Study Room Evaluation Bar + 8x8 Isolated Hero Chessboard */}
-          <div className="flex items-stretch gap-2 w-full">
-            <EvalBar
-              analyzed={hasEvaluationData}
-              orientation={game.player_color}
-              winProbWhite={evalWinProbWhite}
-              evalCp={evalCp}
-              evalMate={evalMate}
-            />
+          {/* HERO STAGE: EvalBar + 8x8 Interactive Board (Left) | Engine Lines + Scoresheet w/ Variations (Right) */}
+          <div className="flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 xl:gap-7 pb-7 border-b border-[#23201C]">
+            {/* Left: Hero Board Column (~500px) */}
+            <div className="w-full max-w-[504px] lg:flex-1 lg:max-w-[492px] xl:max-w-[512px] shrink-0 flex flex-col">
+              {/* Top Player Bar (aligned flush with 8x8 board) */}
+              <div className="pl-[30px] sm:pl-[32px] flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className={`w-3 h-3 rounded-[2px] shrink-0 ${
+                      topPlayer.color === "white"
+                        ? "border border-[#9E988E] bg-[#EFECE6]"
+                        : "border border-[#524D45] bg-[#1E1C19]"
+                    }`}
+                  />
+                  <span
+                    title={topPlayer.username}
+                    className="text-[14px] font-semibold text-[#EFECE6] truncate"
+                  >
+                    {topPlayer.username}
+                  </span>
+                  {topPlayer.rating !== null && (
+                    <span className="text-xs font-semibold text-[#8E887E] tabular shrink-0">
+                      {topPlayer.rating}
+                    </span>
+                  )}
+                  {topPlayer.isLinkedPlayer && (
+                    <span className={`text-xs font-bold shrink-0 ${outcomeColor}`}>
+                      {formatResultLabel(game.player_result)}
+                    </span>
+                  )}
+                </div>
+                <span
+                  aria-label="Top player remaining clock"
+                  data-clock-slot="top"
+                  className="text-[13px] font-semibold tabular text-[#A8A298] bg-[#1A1916] border border-[#2B2823] px-2.5 py-0.5 rounded-[3px] shrink-0"
+                >
+                  {inVariation ? "—" : formatClockSeconds(topPlayer.clock)}
+                </span>
+              </div>
 
-            <div className="relative flex-1 min-w-0 aspect-square border border-[#342F28] overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.45)]">
-              <ChessBoard
-                fen={fen}
-                orientation={game.player_color}
-                lastMove={lastMove}
-                viewOnly
+              {/* Slim Warm Study Room Evaluation Bar + 8x8 Isolated Interactive Chessboard */}
+              <div className="flex items-stretch gap-2 w-full">
+                <EvalBar
+                  analyzed={evalSource !== "none"}
+                  orientation={orientation}
+                  winProbWhite={evalWinProbWhite}
+                  evalCp={evalCp}
+                  evalMate={evalMate}
+                  isLive={inVariation || evalSource === "live"}
+                  isEvaluating={isEvaluatingCurrent}
+                />
+
+                <div className="relative flex-1 min-w-0 aspect-square border border-[#342F28] overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.45)]">
+                  <ChessBoard
+                    fen={boardSnapshot.fen}
+                    orientation={orientation}
+                    lastMove={boardSnapshot.lastMove}
+                    viewOnly={!matchedDetail || legality.isTerminal}
+                    turnColor={legality.turnColor}
+                    dests={legality.dests}
+                    inCheck={legality.inCheck}
+                    bestMoveArrow={bestMoveArrow}
+                    gameKey={matchedDetail?.id ?? game.id}
+                    syncVersion={boardSyncVersion}
+                    onMove={handleBoardMove}
+                  />
+
+                  {pendingPromotion && (
+                    <PromotionPicker
+                      color={pendingPromotion.color}
+                      targetSquare={pendingPromotion.to}
+                      orientation={orientation}
+                      onSelect={handleSelectPromotion}
+                      onCancel={handleCancelPromotion}
+                    />
+                  )}
+
+                  {detailLoading && !matchedDetail && (
+                    <div className="absolute inset-0 bg-[#121110]/35 flex items-center justify-center pointer-events-none z-20">
+                      <span className="px-2.5 py-1 rounded-[4px] bg-[#1A1916] border border-[#322E28] text-xs font-semibold text-[#EFECE6]">
+                        Loading position…
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Bottom Player Bar (aligned flush with 8x8 board) */}
+              <div className="pl-[30px] sm:pl-[32px] flex items-center justify-between gap-2 mt-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className={`w-3 h-3 rounded-[2px] shrink-0 ${
+                      bottomPlayer.color === "white"
+                        ? "border border-[#9E988E] bg-[#EFECE6]"
+                        : "border border-[#524D45] bg-[#1E1C19]"
+                    }`}
+                  />
+                  <span
+                    title={bottomPlayer.username}
+                    className="text-[14px] font-semibold text-[#EFECE6] truncate"
+                  >
+                    {bottomPlayer.username}
+                  </span>
+                  {bottomPlayer.rating !== null && (
+                    <span className="text-xs font-semibold text-[#8E887E] tabular shrink-0">
+                      {bottomPlayer.rating}
+                    </span>
+                  )}
+                  {bottomPlayer.isLinkedPlayer && (
+                    <span className={`text-xs font-bold shrink-0 ${outcomeColor}`}>
+                      {formatResultLabel(game.player_result)}
+                    </span>
+                  )}
+                </div>
+                <span
+                  aria-label="Bottom player remaining clock"
+                  data-clock-slot="bottom"
+                  className="text-[13px] font-semibold tabular text-[#EFECE6] bg-[#1A1916] border border-[#342F28] px-2.5 py-0.5 rounded-[3px] shrink-0"
+                >
+                  {inVariation ? "—" : formatClockSeconds(bottomPlayer.clock)}
+                </span>
+              </div>
+
+              {/* Quiet Board Controls + Critical-Moment Stepper (Flush with 8x8 board) */}
+              <div className="pl-[30px] sm:pl-[32px] mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div
+                  role="group"
+                  aria-label="Board tools"
+                  className="flex items-center gap-1.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={flipped}
+                    title="Flip board (F)"
+                    onClick={() => setFlipped((prev) => !prev)}
+                    className={`text-xs px-2.5 py-1 rounded-[4px] border transition-colors cursor-pointer ${
+                      flipped
+                        ? "text-[#EFECE6] border-[#C89B54]/55 bg-[#C89B54]/12"
+                        : "text-[#A8A298] border-[#272420] bg-[#171614] hover:text-[#EFECE6] hover:border-[#3D3932] hover:bg-[#1E1C19]"
+                    }`}
+                  >
+                    Flip
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showBestArrow}
+                    title="Toggle brass best-move arrow"
+                    onClick={() => setShowBestArrow((prev) => !prev)}
+                    className={`text-xs px-2.5 py-1 rounded-[4px] border transition-colors cursor-pointer ${
+                      showBestArrow
+                        ? "text-[#EFECE6] border-[#C89B54]/55 bg-[#C89B54]/12"
+                        : "text-[#A8A298] border-[#272420] bg-[#171614] hover:text-[#EFECE6] hover:border-[#3D3932] hover:bg-[#1E1C19]"
+                    }`}
+                  >
+                    Best arrow
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={liveEngineEnabled}
+                    title="Toggle live Stockfish evaluation for variations"
+                    onClick={() => setLiveEngineEnabled((prev) => !prev)}
+                    className={`text-xs px-2.5 py-1 rounded-[4px] border transition-colors cursor-pointer ${
+                      liveEngineEnabled
+                        ? "text-[#EFECE6] border-[#C89B54]/55 bg-[#C89B54]/12"
+                        : "text-[#A8A298] border-[#272420] bg-[#171614] hover:text-[#EFECE6] hover:border-[#3D3932] hover:bg-[#1E1C19]"
+                    }`}
+                  >
+                    Live engine
+                  </button>
+                </div>
+
+                {/* Critical-Moment Stepper (FR-011: ALL White+Black is_critical moves) */}
+                <div
+                  role="group"
+                  aria-label="Critical moment stepper"
+                  className="flex items-center gap-1.5 text-xs tabular"
+                >
+                  <span className="text-[#78726A] mr-0.5">Critical</span>
+                  <button
+                    type="button"
+                    aria-label="Previous critical moment"
+                    title="Previous critical moment ([)"
+                    disabled={criticalStepper.prevPly === null}
+                    onClick={() => {
+                      if (criticalStepper.prevPly !== null) {
+                        handleJumpMainLine(criticalStepper.prevPly);
+                      }
+                    }}
+                    className="px-2 py-1 rounded-[4px] border border-[#272420] bg-[#171614] text-[#A8A298] hover:text-[#EFECE6] hover:border-[#3D3932] hover:bg-[#1E1C19] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    Prev
+                  </button>
+                  <span
+                    data-critical-counter="true"
+                    className="text-[#EFECE6] font-medium px-1 min-w-[54px] text-center"
+                  >
+                    {!hasEvaluationData
+                      ? "—"
+                      : criticalStepper.total === 0
+                        ? "0 critical"
+                        : criticalStepper.currentIndex !== null
+                          ? `${criticalStepper.currentIndex} of ${criticalStepper.total}`
+                          : `${criticalStepper.total} critical`}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Next critical moment"
+                    title="Next critical moment (])"
+                    disabled={criticalStepper.nextPly === null}
+                    onClick={() => {
+                      if (criticalStepper.nextPly !== null) {
+                        handleJumpMainLine(criticalStepper.nextPly);
+                      }
+                    }}
+                    className="px-2 py-1 rounded-[4px] border border-[#272420] bg-[#171614] text-[#A8A298] hover:text-[#EFECE6] hover:border-[#3D3932] hover:bg-[#1E1C19] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Compact Engine Lines + Interactive Scoresheet w/ Inline Variations */}
+            <div className="w-full max-w-[504px] lg:w-[324px] xl:w-[336px] shrink-0 flex flex-col lg:h-[578px] border-t lg:border-t-0 lg:border-l border-[#24211D] pt-5 lg:pt-0 lg:pl-6">
+              {/* Live / Stored Engine Candidate Lines Strip */}
+              <EngineLinesStrip
+                source={evalSource}
+                inVariation={inVariation}
+                liveEngineEnabled={liveEngineEnabled}
+                isEvaluating={isEvaluatingCurrent}
+                evalError={liveEvalError}
+                isTerminal={legality.isTerminal}
+                terminalReason={legality.terminalReason}
+                engineName={activeEvalEngine}
+                depth={activeEvalDepth}
+                sideToMove={legality.turnColor}
+                startMoveNumber={startMoveNumForPv}
+                topPvs={activeCandidateLines}
+                canEvaluateOnDemand={canEvaluateOnDemand}
+                onEvaluateOnDemand={handleEvaluateOnDemand}
+                onPreviewPv={handlePreviewPvFromCurrent}
               />
-              {detailLoading && !matchedDetail && (
-                <div className="absolute inset-0 bg-[#121110]/35 flex items-center justify-center pointer-events-none">
-                  <span className="px-2.5 py-1 rounded-[4px] bg-[#1A1916] border border-[#322E28] text-xs font-semibold text-[#EFECE6]">
-                    Loading position…
+
+              {/* Scoresheet Header + Variation Actions + Contextual Analysis Control */}
+              <div className="flex items-center justify-between gap-2 py-2.5 border-b border-[#24211D]">
+                <div className="flex items-baseline gap-2 min-w-0">
+                  <span className="text-xs font-semibold text-[#EFECE6] shrink-0">
+                    Scoresheet
+                  </span>
+                  <span
+                    data-position-readout="true"
+                    className="text-[11px] text-[#7D776E] tabular truncate"
+                  >
+                    {positionReadout}
                   </span>
                 </div>
-              )}
-            </div>
-          </div>
 
-          {/* Your Player Bar (aligned flush with 8x8 board) */}
-          <div className="pl-[30px] sm:pl-[32px] flex items-center justify-between gap-2 mt-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                aria-hidden="true"
-                className={`w-3 h-3 rounded-[2px] shrink-0 ${
-                  isPlayerWhite
-                    ? "border border-[#9E988E] bg-[#EFECE6]"
-                    : "border border-[#524D45] bg-[#1E1C19]"
-                }`}
-              />
-              <span
-                title={playerUsername}
-                className="text-[14.5px] font-semibold text-[#EFECE6] truncate"
-              >
-                {playerUsername}
-              </span>
-              {game.player_rating !== null && (
-                <span className="text-xs font-semibold text-[#8E887E] tabular shrink-0">
-                  {game.player_rating}
-                </span>
-              )}
-              <span className={`text-xs font-bold shrink-0 ${outcomeColor}`}>
-                {formatResultLabel(game.player_result)}
-              </span>
-            </div>
-            <span
-              aria-label="Your remaining clock"
-              className="text-[13.5px] font-bold tabular text-[#EFECE6] bg-[#1A1916] border border-[#342F28] px-2.5 py-0.5 rounded-[3px] shrink-0"
-            >
-              {formatClockSeconds(playerClock)}
-            </span>
-          </div>
-        </div>
-
-        {/* Full-Height Two-Column Proportional Scoresheet Column */}
-        <div className="w-full max-w-[508px] lg:w-[260px] xl:w-[300px] shrink-0 flex flex-col lg:self-stretch lg:max-h-[584px] border-t lg:border-t-0 lg:border-l border-[#24211D] pt-5 lg:pt-0 lg:pl-6">
-          {/* Scoresheet Header + Contextual Analysis Control */}
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#24211D]">
-            <div className="flex items-baseline gap-2 min-w-0">
-              <span className="text-xs font-bold text-[#EFECE6] shrink-0">
-                Scoresheet
-              </span>
-              <span className="text-[11px] text-[#7D776E] tabular truncate">
-                {positionReadout}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {(analysisStatus === "pending" || analysisStatus === "failed") && (
-                <AnalyzeGamePopover
-                  triggerLabel={
-                    analysisStatus === "failed" ? "Retry analysis" : "Analyze"
-                  }
-                  triggerVariant="button"
-                  engineName={engineName}
-                  defaultDepth={defaultDepth}
-                  minDepth={minDepth}
-                  maxDepth={maxDepth}
-                  disabled={analysisActionLoading}
-                  onConfirm={async (chosenDepth, saveAsDefault) => {
-                    if (saveAsDefault) {
-                      await onSaveDefaultDepth(chosenDepth);
-                    }
-                    await onRequestAnalyze(game.id, {
-                      target_depth: chosenDepth,
-                    });
-                  }}
-                />
-              )}
-
-              {isQueuedOrRunning && (
-                <div className="flex items-center gap-2">
-                  <span
-                    aria-live="polite"
-                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#C89B54] tabular whitespace-nowrap"
-                  >
-                    <span
-                      className="w-1.5 h-1.5 rounded-full bg-[#C89B54] motion-safe:animate-pulse shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {formatActiveAnalysisLabel(
-                        analysisStatus,
-                        targetDepth,
-                        deepDepth
-                      )}
-                    </span>
-                  </span>
-                  {analysisStatus === "queued" && (
+                <div className="flex items-center gap-2 shrink-0 text-[11px]">
+                  {inVariation && (
                     <button
                       type="button"
-                      disabled={analysisActionLoading}
-                      onClick={() => {
-                        void onRequestAnalyze(game.id);
-                      }}
-                      className="text-[11px] font-semibold text-[#9A948A] hover:text-[#EFECE6] transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                      onClick={handleBackToMainLine}
+                      className="text-[#C89B54] hover:underline font-medium whitespace-nowrap cursor-pointer"
                     >
-                      Analyze now
+                      Back to game
+                    </button>
+                  )}
+
+                  {anyVariations && (
+                    <button
+                      type="button"
+                      onClick={handleClearVariations}
+                      className="text-[#8E887E] hover:text-[#EFECE6] whitespace-nowrap cursor-pointer"
+                    >
+                      Clear variations
+                    </button>
+                  )}
+
+                  {!anyVariations && (
+                    <>
+                      {(analysisStatus === "pending" ||
+                        analysisStatus === "failed") && (
+                        <AnalyzeGamePopover
+                          triggerLabel={
+                            analysisStatus === "failed"
+                              ? "Retry analysis"
+                              : "Analyze"
+                          }
+                          triggerVariant="button"
+                          engineName={engineName}
+                          defaultDepth={defaultDepth}
+                          minDepth={minDepth}
+                          maxDepth={maxDepth}
+                          disabled={analysisActionLoading}
+                          onConfirm={async (chosenDepth, saveAsDefault) => {
+                            if (saveAsDefault) {
+                              await onSaveDefaultDepth(chosenDepth);
+                            }
+                            await onRequestAnalyze(game.id, {
+                              target_depth: chosenDepth,
+                            });
+                          }}
+                        />
+                      )}
+
+                      {isQueuedOrRunning && (
+                        <div className="flex items-center gap-2">
+                          <span
+                            aria-live="polite"
+                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#C89B54] tabular whitespace-nowrap"
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-[#C89B54] motion-safe:animate-pulse shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {formatActiveAnalysisLabel(
+                                analysisStatus,
+                                targetDepth,
+                                deepDepth
+                              )}
+                            </span>
+                          </span>
+                          {analysisStatus === "queued" && (
+                            <button
+                              type="button"
+                              disabled={analysisActionLoading}
+                              onClick={() => {
+                                void onRequestAnalyze(game.id);
+                              }}
+                              className="text-[11px] font-semibold text-[#9A948A] hover:text-[#EFECE6] transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                            >
+                              Analyze now
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {isAnalyzed && (
+                        <div className="flex items-center gap-2">
+                          {analysisDepth !== null && analysisDepth > 0 && (
+                            <span className="text-[11px] text-[#7D776E] tabular whitespace-nowrap">
+                              Depth {analysisDepth}
+                            </span>
+                          )}
+                          {hasAnalyzedPlies && (
+                            <AnalyzeGamePopover
+                              triggerLabel="Re-analyze"
+                              triggerVariant="link"
+                              engineName={engineName}
+                              defaultDepth={defaultDepth}
+                              currentDepth={analysisDepth}
+                              minDepth={minDepth}
+                              maxDepth={maxDepth}
+                              disabled={analysisActionLoading}
+                              onConfirm={async (chosenDepth, saveAsDefault) => {
+                                if (saveAsDefault) {
+                                  await onSaveDefaultDepth(chosenDepth);
+                                }
+                                await onRequestAnalyze(game.id, {
+                                  target_depth: chosenDepth,
+                                  force: true,
+                                });
+                              }}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {analysisActionError && (
+                <div
+                  role="alert"
+                  className="mt-2 px-2.5 py-1.5 rounded-[3px] bg-[#281919] border border-[#5A2B2B] text-[11px] text-[#E39A9A] leading-snug"
+                >
+                  {analysisActionError}
+                </div>
+              )}
+
+              {/* Scrollable Two-Column Scoresheet with Recessed Inline Variations */}
+              <div
+                ref={scoresheetScrollRef}
+                className="flex-1 min-h-[180px] max-h-[300px] lg:max-h-none lg:min-h-0 overflow-y-auto py-1"
+              >
+                <VariationScoresheet
+                  movePairRows={movePairRows}
+                  variationState={effectiveVariationState}
+                  hasEvaluationData={hasEvaluationData}
+                  detailLoading={detailLoading}
+                  detailError={detailError}
+                  hasMatchedDetail={Boolean(matchedDetail)}
+                  activeMoveRef={activeMoveRef}
+                  onRetryDetail={onRetryDetail}
+                  onJumpMainLine={handleJumpMainLine}
+                  onJumpVariation={handleJumpVariation}
+                  onDeleteVariation={handleDeleteVariation}
+                />
+              </div>
+
+              {/* Failed analysis inline note */}
+              {analysisStatus === "failed" && matchedDetail?.analysis_error && (
+                <div
+                  role="alert"
+                  className="mt-1.5 px-2.5 py-2 rounded-[3px] bg-[#1A1916] border border-[#5A2B2B] text-[11.5px] text-[#E39A9A] space-y-1.5"
+                >
+                  <p className="leading-snug">{matchedDetail.analysis_error}</p>
+                  <button
+                    type="button"
+                    disabled={analysisActionLoading}
+                    onClick={() => {
+                      void onRequestAnalyze(game.id);
+                    }}
+                    className="font-semibold text-[#EFECE6] hover:text-[#C89B54] transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    Retry analysis
+                  </button>
+                </div>
+              )}
+
+              {/* Concise Noteworthy Error / "Better:" Preview Strip (FR-005) */}
+              {showBestMoveHint && hintMeta && activeMainPlyObj && (
+                <div
+                  aria-label="Best move suggestion"
+                  className="mt-2 pt-2.5 border-t border-[#23201C] text-xs space-y-1"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-semibold" style={{ color: hintMeta.ink }}>
+                      {hintMeta.label}
+                      {hintWinLossPct !== null && (
+                        <span className="text-[#8E887E] font-normal tabular">
+                          {" "}
+                          · −{hintWinLossPct}% win chance
+                        </span>
+                      )}
+                    </span>
+                    {betterSanMoves.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handlePreviewBetterLine(
+                            activeMainPlyObj.ply_number - 1,
+                            betterSanMoves,
+                            0
+                          )
+                        }
+                        className="text-[#C89B54] hover:underline font-medium shrink-0 cursor-pointer"
+                      >
+                        Preview line
+                      </button>
+                    )}
+                  </div>
+                  {hintLineFormatted && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handlePreviewBetterLine(
+                          activeMainPlyObj.ply_number - 1,
+                          betterSanMoves,
+                          0
+                        )
+                      }
+                      className="w-full text-left text-[12px] leading-snug text-[#9A948A] hover:text-[#EFECE6] tabular transition-colors cursor-pointer"
+                    >
+                      <span>Better: </span>
+                      <span className="font-medium text-[#EFECE6]">
+                        {hintLineFormatted}
+                      </span>
                     </button>
                   )}
                 </div>
               )}
 
-              {isAnalyzed && (
-                <div className="flex items-center gap-2">
-                  {analysisDepth !== null && analysisDepth > 0 && (
-                    <span className="text-[11px] text-[#7D776E] tabular whitespace-nowrap">
-                      Depth {analysisDepth}
-                    </span>
-                  )}
-                  {hasAnalyzedPlies && (
-                    <AnalyzeGamePopover
-                      triggerLabel="Re-analyze"
-                      triggerVariant="link"
-                      engineName={engineName}
-                      defaultDepth={defaultDepth}
-                      currentDepth={analysisDepth}
-                      minDepth={minDepth}
-                      maxDepth={maxDepth}
-                      disabled={analysisActionLoading}
-                      onConfirm={async (chosenDepth, saveAsDefault) => {
-                        if (saveAsDefault) {
-                          await onSaveDefaultDepth(chosenDepth);
-                        }
-                        await onRequestAnalyze(game.id, {
-                          target_depth: chosenDepth,
-                          force: true,
-                        });
-                      }}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {analysisActionError && (
-            <div
-              role="alert"
-              className="mt-2 px-2.5 py-1.5 rounded-[3px] bg-[#281919] border border-[#5A2B2B] text-[11px] text-[#E39A9A] leading-snug"
-            >
-              {analysisActionError}
-            </div>
-          )}
-
-          {/* Scrollable Two-Column Scoresheet */}
-          <div
-            ref={scoresheetScrollRef}
-            className="flex-1 min-h-[160px] max-h-[300px] lg:max-h-none lg:min-h-0 overflow-y-auto py-1"
-          >
-            {renderScoresheetBody()}
-          </div>
-
-          {/* Failed analysis inline note */}
-          {analysisStatus === "failed" && matchedDetail?.analysis_error && (
-            <div
-              role="alert"
-              className="mt-1.5 px-2.5 py-2 rounded-[3px] bg-[#1A1916] border border-[#5A2B2B] text-[11.5px] text-[#E39A9A] space-y-1.5"
-            >
-              <p className="leading-snug">{matchedDetail.analysis_error}</p>
-              <button
-                type="button"
-                disabled={analysisActionLoading}
-                onClick={() => {
-                  void onRequestAnalyze(game.id);
-                }}
-                className="inline-flex items-center gap-1.5 font-semibold text-[#EFECE6] hover:text-[#C89B54] transition-colors disabled:opacity-50"
+              {/* Quiet Replay Controls Strip (|< < > >|) */}
+              <div
+                role="group"
+                aria-label="Move replay controls"
+                className="mt-2.5 pt-2.5 border-t border-[#24211D] grid grid-cols-4 gap-1.5"
               >
-                <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                <span>Retry analysis</span>
-              </button>
-            </div>
-          )}
-
-          {/* Concise Best-Move Hint Strip (only on analyzed noteworthy error plies) */}
-          {showBestMoveHint && hintMeta && (
-            <div
-              aria-label="Best move suggestion"
-              className="mt-1 px-2.5 py-2 rounded-[3px] bg-[#171613] border border-[#272420] text-xs space-y-1"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className="font-bold"
-                  style={{ color: hintMeta.ink }}
+                <button
+                  type="button"
+                  aria-label="First position"
+                  title="First position (Home)"
+                  disabled={startDisabled}
+                  onClick={() => {
+                    if (!matchedDetail) return;
+                    setPendingPromotion(null);
+                    setVariationState((prev) =>
+                      jumpToStart(prev, matchedDetail.plies.length)
+                    );
+                  }}
+                  className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  {hintMeta.label}
-                </span>
-                {hintWinLossPct !== null && (
-                  <span className="text-[11px] text-[#8E887E] tabular">
-                    −{hintWinLossPct}% win chance
-                  </span>
-                )}
+                  <ChevronsLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Previous move"
+                  title="Previous move (Left arrow)"
+                  disabled={backDisabled}
+                  onClick={() => {
+                    if (!matchedDetail) return;
+                    setPendingPromotion(null);
+                    setVariationState((prev) =>
+                      stepBackward(prev, matchedDetail.plies.length)
+                    );
+                  }}
+                  className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next move"
+                  title="Next move (Right arrow)"
+                  disabled={forwardDisabled}
+                  onClick={() => {
+                    if (!matchedDetail) return;
+                    setPendingPromotion(null);
+                    setVariationState((prev) =>
+                      stepForward(prev, matchedDetail.plies.length)
+                    );
+                  }}
+                  className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Final position"
+                  title="Final position (End)"
+                  disabled={endDisabled}
+                  onClick={() => {
+                    if (!matchedDetail) return;
+                    setPendingPromotion(null);
+                    setVariationState((prev) =>
+                      jumpToEnd(prev, matchedDetail.plies.length)
+                    );
+                  }}
+                  className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronsRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               </div>
-              {hintLine && (
-                <p className="text-[12px] leading-snug text-[#D6D1C7] tabular">
-                  <span className="text-[#7D776E] font-semibold">Better: </span>
-                  <span className="font-semibold text-[#EFECE6]">
-                    {hintLine}
-                  </span>
-                </p>
-              )}
-            </div>
-          )}
 
-          {/* Quiet Replay Controls Strip (|< < > >|) */}
-          <div
-            role="group"
-            aria-label="Move replay controls"
-            className="mt-2 pt-2 border-t border-[#24211D] grid grid-cols-4 gap-1.5"
-          >
-            <button
-              type="button"
-              aria-label="First position"
-              title="First position (Home)"
-              disabled={atStart}
-              onClick={() => jumpToPly(0)}
-              className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-            >
-              <ChevronsLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Previous move"
-              title="Previous move (Left arrow)"
-              disabled={atStart}
-              onClick={() => jumpToPly(activePlyIndex - 1)}
-              className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Next move"
-              title="Next move (Right arrow)"
-              disabled={atEnd}
-              onClick={() => jumpToPly(activePlyIndex + 1)}
-              className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-            >
-              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Final position"
-              title="Final position (End)"
-              disabled={atEnd}
-              onClick={() => jumpToPly(totalPlies)}
-              className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-            >
-              <ChevronsRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+              {/* Stage Footer: Compact Accuracy Summary + Outcome & Move Count */}
+              <div className="mt-2.5 pt-2.5 border-t border-[#24211D] space-y-1 text-xs">
+                {playerAccuracyLabel && (
+                  <div className="flex items-center justify-between gap-2 tabular">
+                    <span className="text-[#7D776E]">Accuracy</span>
+                    <span className="text-[#8E887E]">
+                      <span className="font-semibold text-[#EFECE6]">
+                        You {playerAccuracyLabel}
+                      </span>
+                      {opponentAccuracyLabel && (
+                        <span> · Opp {opponentAccuracyLabel}</span>
+                      )}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 text-[#68635B]">
+                  <span className="truncate">{formatOutcomeSummary(game)}</span>
+                  <span className="tabular shrink-0">
+                    {formatMoveCount(game.move_count)}
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* Stage Footer: Compact Accuracy Summary + Outcome & Move Count */}
-          <div className="mt-2.5 pt-2.5 border-t border-[#24211D] space-y-1 text-xs">
-            {playerAccuracyLabel && (
-              <div className="flex items-center justify-between gap-2 tabular">
-                <span className="text-[#7D776E]">Accuracy</span>
-                <span className="text-[#8E887E]">
-                  <span className="font-semibold text-[#EFECE6]">
-                    You {playerAccuracyLabel}
-                  </span>
-                  {opponentAccuracyLabel && (
-                    <span> · Opp {opponentAccuracyLabel}</span>
-                  )}
-                </span>
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-2 text-[#68635B]">
-              <span className="truncate">{formatOutcomeSummary(game)}</span>
-              <span className="tabular shrink-0">
-                {formatMoveCount(game.move_count)}
-              </span>
+          {/* BELOW THE FOLD: Evaluation & Clock Charts (Left 7 cols) | Accuracy by Phase (Right 5 cols) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-6">
+            <div className="lg:col-span-7 min-w-0">
+              <WorkbenchCharts
+                evalPoints={evalChartPoints}
+                clockSeries={clockChartSeries}
+                activeMainLinePly={activeMainLinePly}
+                inVariation={inVariation}
+                onJumpToPly={handleJumpMainLine}
+              />
+            </div>
+
+            <div className="lg:col-span-5 lg:pl-7 lg:border-l lg:border-[#23201C] min-w-0">
+              <PhaseBreakdown
+                hasEvaluationData={hasEvaluationData}
+                items={phaseItems}
+                onJumpToPly={handleJumpMainLine}
+              />
             </div>
           </div>
         </div>

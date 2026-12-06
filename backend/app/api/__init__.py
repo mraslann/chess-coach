@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
+from app.engine.interactive_evaluator import InteractivePositionEvaluator
 from app.ingestion.base import PlatformAdapter
 from app.ingestion.sync_service import SyncManager
 from app.models import DEFAULT_LOCAL_USER_NAME, DEFAULT_LOCAL_USER_SLUG, User
@@ -49,6 +50,10 @@ def get_sync_manager(request: Request) -> SyncManager:
 
 def get_platform_adapter(request: Request) -> PlatformAdapter:
     return request.app.state.adapter_factory()
+
+
+def get_interactive_evaluator(request: Request) -> InteractivePositionEvaluator:
+    return request.app.state.interactive_evaluator
 
 
 def get_local_user(db: Session = Depends(get_db_session)) -> User:

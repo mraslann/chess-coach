@@ -253,6 +253,35 @@ class BatchEnqueueResponse(BaseModel):
     status: AnalysisStatusResponse
 
 
+TerminalReason = Literal[
+    "checkmate",
+    "stalemate",
+    "insufficient_material",
+    "fivefold_repetition",
+    "seventyfive_moves",
+]
+
+
+class EvaluatePositionRequest(BaseModel):
+    root_fen: str | None = None
+    moves_uci: list[str] = Field(default_factory=list, max_length=600)
+    depth: int = Field(default=14, ge=8, le=20)
+    multipv: int = Field(default=3, ge=1, le=5)
+
+
+class EvaluatePositionResponse(BaseModel):
+    fen: str
+    side_to_move: Literal["white", "black"]
+    eval_cp: int | None = None
+    eval_mate: int | None = None
+    eval_win_prob_white: float
+    is_terminal: bool = False
+    terminal_reason: TerminalReason | None = None
+    engine_name: str
+    depth: int
+    top_pvs: list[TopPvLineRead] = Field(default_factory=list)
+
+
 # ---------------------------------------------------------------------------
 # Spec 003: Player Overview & Overall vs. Recent Trends schemas
 # ---------------------------------------------------------------------------
