@@ -29,11 +29,11 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 ### Spec 005 — Provider-Agnostic AI Coach (Game-by-Game + Trends) & Model Evaluation Harness
 - **Status:** Planned (Next)
 - **Scope:**
-  - Unified LLM adapter (Gemini API free tier / Google AI Pro credits, Amazon Bedrock / Ergo, OpenAI-compatible) + 5 deterministic read-only chess tools (`evaluate_position`, `analyze_candidate_line`, `get_game_context`, `query_player_patterns`, `lookup_opening_or_tablebase`).
-  - Repeatable 25–30 case coaching benchmark harness comparing candidate models (Gemini vs. Amazon Ergo) on real ~1500 games.
-  - **Game-by-Game LLM Coaching:** Move-by-move critical-moment explanations (why a move failed, what was missed, what to look for), game-level opening/middlegame/endgame coaching narrative aware of the player's recurring patterns, and interactive Q&A on any move or variation inside the Spec 004 workbench.
-  - **Trend-Level LLM Coaching:** Actionable coaching suggestions synthesized from Spec 003's overall vs. recent trends with direct links to supporting games.
-- **Exit Criteria:** Benchmark report compares candidate models on accuracy, zero-hallucination hard gates, latency, and cost; both game-by-game AI coaching and trend-level coaching suggestions work seamlessly when a key is configured and degrade gracefully when absent.
+  - Unified 2-adapter LLM layer (**Google Gemini API** via `google-genai` + **OpenAI-compatible** supporting Groq, OpenRouter, Hugging Face Inference Router, Ollama, and OpenAI; zero-key graceful baseline) + 5 deterministic read-only chess tools (`evaluate_position`, `analyze_candidate_line`, `get_game_context`, `query_player_patterns`, `lookup_opening_or_tablebase` backed by bundled CC0 Lichess opening book + Syzygy endgame tablebase with local Stockfish fallback).
+  - Repeatable 25–30 case coaching benchmark harness comparing candidate models (e.g., Gemini Flash / Pro / Groq / OpenRouter) on real ~1500 games across openings, middlegames, endgames, clock usage, and trends.
+  - **Balanced Game-by-Game LLM Coaching (Mobile-First):** Opening, middlegame, and dedicated endgame coaching (deterministic endgame type classification + tablebase truth), "justified vs. wasted think" clock analysis, critical-moment explanations, and interactive Q&A on any move or variation inside the Spec 004 workbench.
+  - **Trend-Level & Repertoire Coaching:** Prioritized coaching across Endgames, Middlegames, Time Management, and 4-mode Opening recommendations (Double Down, Revise & Counter playing/facing, Hidden Gems, and Style-Matched New Openings with book starter lines clickable onto the board) with direct links to supporting games.
+- **Exit Criteria:** Benchmark report compares candidate models on accuracy, zero-hallucination hard gates, latency, and cost; both game-by-game AI coaching and trend-level coaching work cleanly on desktop and mobile (`375px`) when configured and degrade gracefully when absent.
 
 ---
 
@@ -47,6 +47,6 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 - **Status:** Future
 - **Scope:** Lichess NDJSON streaming sync (`clocks`, `evals`, `opening`), unified cross-platform player overview, and OAuth/token settings.
 
-### Spec 008 — Cloud Deployment Packaging (Optional)
+### Spec 008 — Cloud Deployment Packaging & Mobile PWA
 - **Status:** Future
-- **Scope:** Production Dockerfiles, Caddy/TLS or Railway/Fly.io + Neon deployment templates, and optional multi-user authentication.
+- **Scope:** Production Dockerfiles, free-tier cloud deployment templates (e.g., Cloudflare Pages/Vercel frontend + Neon/Supabase Postgres + container host for FastAPI/Stockfish), installable mobile PWA manifest/icons ("Add to Home Screen" phone experience), and multi-user authentication for public release.
