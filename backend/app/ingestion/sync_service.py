@@ -411,6 +411,7 @@ class SyncManager:
                 termination=parsed.termination,
                 eco_code=parsed.eco_code,
                 opening_name=parsed.opening_name,
+                opening_family_key=parsed.opening_family_key,
                 ply_count=parsed.ply_count,
                 pgn=parsed.pgn,
                 analysis_status="pending",

@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlparse
 import chess
 import chess.pgn
 
+from app.analytics.openings import resolve_opening_family
 from app.ingestion.base import ParsedGame, ParsedPly
 
 KNOWN_LOSS_CODES = frozenset({"checkmated", "resigned", "timeout", "abandoned", "lose"})
@@ -393,6 +394,7 @@ def parse_chesscom_game(
     )
 
     eco_code, opening_name = _extract_eco_and_opening(raw_game, headers)
+    opening_family_key, _ = resolve_opening_family(opening_name, eco_code)
 
     plies: list[ParsedPly] = []
     clocks_by_ply: dict[int, float | None] = {}
@@ -462,6 +464,7 @@ def parse_chesscom_game(
         termination=termination,
         eco_code=eco_code,
         opening_name=opening_name,
+        opening_family_key=opening_family_key,
         ply_count=len(plies),
         pgn=raw_pgn,
         plies=plies,

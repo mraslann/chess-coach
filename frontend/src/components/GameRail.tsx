@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, RefreshCw, X } from "lucide-react";
 import type {
+  GameDrilldownDescriptor,
   GameFiltersState,
   GameListItem,
   LinkedAccountSummary,
@@ -20,6 +21,8 @@ interface GameRailProps {
   selectedGameId: number | null;
   onSelectGame: (game: GameListItem) => void;
   filters: GameFiltersState;
+  activeDrilldown: GameDrilldownDescriptor | null;
+  onClearDrilldown: () => void;
   onFiltersChange: (next: GameFiltersState) => void;
   onResetFilters: () => void;
   activeFilterCount: number;
@@ -61,6 +64,8 @@ export function GameRail({
   selectedGameId,
   onSelectGame,
   filters,
+  activeDrilldown,
+  onClearDrilldown,
   onFiltersChange,
   onResetFilters,
   activeFilterCount,
@@ -171,6 +176,7 @@ export function GameRail({
 
         <FilterPopover
           filters={filters}
+          hasActiveDrilldown={Boolean(activeDrilldown)}
           open={filterOpen}
           onOpenChange={setFilterOpen}
           onChange={onFiltersChange}
@@ -178,7 +184,27 @@ export function GameRail({
         />
       </div>
 
-      {/* Inline UTC date validation strip when Filter popover is closed */}
+      {/* Active Overview evidence drill-down banner (FR-014) */}
+      {activeDrilldown && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="shrink-0 px-3 py-2 border-b border-[#4A3A22] bg-[#211B13] flex items-center justify-between gap-2 text-xs text-[#E8C98F]"
+        >
+          <span className="leading-snug min-w-0">
+            Showing {activeDrilldown.label}
+          </span>
+          <button
+            type="button"
+            onClick={onClearDrilldown}
+            className="font-semibold text-[#EFECE6] hover:text-[#C89B54] shrink-0 transition-colors"
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {/* Inline date validation strip when Filter popover is closed */}
       {dateInvalid && !filterOpen && (
         <div
           role="alert"

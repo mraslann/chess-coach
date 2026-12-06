@@ -7,9 +7,12 @@ import type {
   DepthPreset,
   EnqueueGameAnalysisResponse,
   GameDetail,
+  GameDrilldownDescriptor,
   GameFiltersState,
   HealthResponse,
   LinkedAccountSummary,
+  OverviewFilterSlice,
+  OverviewResponse,
   PaginatedGamesResponse,
   SyncMode,
   SyncRun,
@@ -190,6 +193,7 @@ export async function unlinkAccount(accountId: number): Promise<void> {
 
 export interface GetGamesParams {
   filters: GameFiltersState;
+  drilldown?: GameDrilldownDescriptor | null;
   page: number;
   pageSize?: number;
   signal?: AbortSignal;
@@ -197,6 +201,7 @@ export interface GetGamesParams {
 
 export async function getGames({
   filters,
+  drilldown = null,
   page,
   pageSize = 25,
   signal,
@@ -205,39 +210,122 @@ export async function getGames({
   params.set("page", String(page));
   params.set("page_size", String(pageSize));
 
-  if (filters.timeClass) {
-    params.set("time_class", filters.timeClass);
-  }
-  if (filters.color) {
-    params.set("color", filters.color);
-  }
-  if (filters.result) {
-    params.set("result", filters.result);
-  }
-  if (filters.dateFrom) {
-    const playedFrom = localDateInputToIso(filters.dateFrom, false);
-    if (playedFrom) {
-      params.set("played_from", playedFrom);
-    } else {
-      params.set("date_from", filters.dateFrom);
+  if (drilldown) {
+    if (drilldown.time_class) {
+      params.set("time_class", drilldown.time_class);
     }
-  }
-  if (filters.dateTo) {
-    const playedTo = localDateInputToIso(filters.dateTo, true);
-    if (playedTo) {
-      params.set("played_to", playedTo);
-    } else {
-      params.set("date_to", filters.dateTo);
+    if (drilldown.color) {
+      params.set("color", drilldown.color);
     }
-  }
-  if (filters.search.trim()) {
-    params.set("search", filters.search.trim());
+    if (drilldown.result) {
+      params.set("result", drilldown.result);
+    }
+    if (drilldown.rated !== null && drilldown.rated !== undefined) {
+      params.set("rated", String(drilldown.rated));
+    }
+    if (drilldown.snapshot_max_played_at) {
+      params.set("snapshot_max_played_at", drilldown.snapshot_max_played_at);
+    }
+    if (drilldown.snapshot_max_game_id !== null) {
+      params.set("snapshot_max_game_id", String(drilldown.snapshot_max_game_id));
+    }
+    if (drilldown.window_min_played_at) {
+      params.set("window_min_played_at", drilldown.window_min_played_at);
+    }
+    if (drilldown.window_min_game_id !== null) {
+      params.set("window_min_game_id", String(drilldown.window_min_game_id));
+    }
+    if (drilldown.window_before_played_at) {
+      params.set("window_before_played_at", drilldown.window_before_played_at);
+    }
+    if (drilldown.window_before_game_id !== null) {
+      params.set(
+        "window_before_game_id",
+        String(drilldown.window_before_game_id)
+      );
+    }
+    if (drilldown.played_from) {
+      params.set("played_from", drilldown.played_from);
+    }
+    if (drilldown.played_before) {
+      params.set("played_before", drilldown.played_before);
+    }
+    if (drilldown.opening_family) {
+      params.set("opening_family", drilldown.opening_family);
+    }
+    if (drilldown.termination_category) {
+      params.set("termination_category", drilldown.termination_category);
+    }
+    if (drilldown.analyzed_only) {
+      params.set("analyzed_only", "true");
+    }
+    if (drilldown.has_player_moves) {
+      params.set("has_player_moves", "true");
+    }
+    if (drilldown.phase_present) {
+      params.set("phase_present", drilldown.phase_present);
+    }
+    if (drilldown.conversion_bucket) {
+      params.set("conversion_bucket", drilldown.conversion_bucket);
+    }
+    if (drilldown.defense_bucket) {
+      params.set("defense_bucket", drilldown.defense_bucket);
+    }
+    if (drilldown.time_trouble_only) {
+      params.set("time_trouble_only", "true");
+    }
+  } else {
+    if (filters.timeClass) {
+      params.set("time_class", filters.timeClass);
+    }
+    if (filters.color) {
+      params.set("color", filters.color);
+    }
+    if (filters.result) {
+      params.set("result", filters.result);
+    }
+    if (filters.dateFrom) {
+      const playedFrom = localDateInputToIso(filters.dateFrom, false);
+      if (playedFrom) {
+        params.set("played_from", playedFrom);
+      } else {
+        params.set("date_from", filters.dateFrom);
+      }
+    }
+    if (filters.dateTo) {
+      const playedTo = localDateInputToIso(filters.dateTo, true);
+      if (playedTo) {
+        params.set("played_to", playedTo);
+      } else {
+        params.set("date_to", filters.dateTo);
+      }
+    }
+    if (filters.search.trim()) {
+      params.set("search", filters.search.trim());
+    }
   }
 
   return requestJson<PaginatedGamesResponse>(
     `/api/games?${params.toString()}`,
     { signal }
   );
+}
+
+export async function getOverview(
+  filters: OverviewFilterSlice,
+  signal?: AbortSignal
+): Promise<OverviewResponse> {
+  const params = new URLSearchParams();
+  params.set("time_class", filters.time_class);
+  params.set("color", filters.color);
+  params.set("rated", filters.rated);
+  params.set("window", filters.window);
+  if (filters.time_class === "all" && filters.rating_time_class) {
+    params.set("rating_time_class", filters.rating_time_class);
+  }
+  return requestJson<OverviewResponse>(`/api/overview?${params.toString()}`, {
+    signal,
+  });
 }
 
 export async function getGameDetail(

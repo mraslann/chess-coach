@@ -490,3 +490,57 @@ export function formatAccuracy(value: number | null | undefined): string | null 
   }
   return `${value.toFixed(1)}%`;
 }
+
+export function formatPct(
+  value: number | null | undefined,
+  decimals = 1
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  return `${value.toFixed(decimals)}%`;
+}
+
+export function formatSignedDelta(
+  value: number | null | undefined,
+  suffix = "",
+  decimals = 1
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  const rounded = Number(value.toFixed(decimals));
+  if (rounded === 0) {
+    return `0${decimals > 0 ? `.${"0".repeat(decimals)}` : ""}${suffix}`;
+  }
+  const sign = rounded > 0 ? "+" : "−";
+  return `${sign}${Math.abs(rounded).toFixed(decimals)}${suffix}`;
+}
+
+export function formatWindowLabel(windowKey: string): string {
+  switch (windowKey) {
+    case "last_30_games":
+      return "Last 30 games";
+    case "last_50_games":
+      return "Last 50 games";
+    case "last_30_days":
+      return "Last 30 days";
+    case "last_90_days":
+      return "Last 90 days";
+    default:
+      return windowKey;
+  }
+}
+
+export function formatConfidenceLabel(confidence: string): string {
+  switch (confidence) {
+    case "high":
+      return "High confidence";
+    case "moderate":
+      return "Moderate confidence";
+    case "low":
+      return "Low confidence";
+    default:
+      return "Insufficient data";
+  }
+}

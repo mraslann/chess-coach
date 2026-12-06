@@ -81,10 +81,17 @@ class GameSummaryMetrics:
     missed_opportunity_count: int
     critical_moments_count: int
     time_trouble_moves_count: int | None
-    peak_win_prob: float | None
-    worst_win_prob: float | None
-    peak_advantage_cp: int | None
-    worst_deficit_cp: int | None
+    tt_blunder_count: int | None = None
+    tt_mistake_count: int | None = None
+    tt_accuracy_sum: float | None = None
+    normal_clock_moves_count: int | None = None
+    normal_clock_blunder_count: int | None = None
+    normal_clock_mistake_count: int | None = None
+    normal_clock_accuracy_sum: float | None = None
+    peak_win_prob: float | None = None
+    worst_win_prob: float | None = None
+    peak_advantage_cp: int | None = None
+    worst_deficit_cp: int | None = None
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -323,9 +330,7 @@ def is_critical_moment(
     if already_decided_white or already_decided_black:
         return False
 
-    return win_prob_loss >= 15.0 or (
-        pv1_pv2_win_prob_gap >= 20.0 and win_prob_mover_before >= 25.0
-    )
+    return win_prob_loss >= 15.0 or (pv1_pv2_win_prob_gap >= 20.0 and win_prob_mover_before >= 25.0)
 
 
 def _parse_optional_float(raw: str) -> float | None:
@@ -436,6 +441,13 @@ def aggregate_game_summary(
             missed_opportunity_count=0,
             critical_moments_count=0,
             time_trouble_moves_count=None,
+            tt_blunder_count=None,
+            tt_mistake_count=None,
+            tt_accuracy_sum=None,
+            normal_clock_moves_count=None,
+            normal_clock_blunder_count=None,
+            normal_clock_mistake_count=None,
+            normal_clock_accuracy_sum=None,
             peak_win_prob=None,
             worst_win_prob=None,
             peak_advantage_cp=None,
@@ -451,9 +463,7 @@ def aggregate_game_summary(
     middlegame_accuracy = _mean_accuracy([p for p in player_plies if p.phase == "middlegame"])
     endgame_accuracy = _mean_accuracy([p for p in player_plies if p.phase == "endgame"])
 
-    player_acpl = (
-        sum(p.cpl for p in player_plies) / len(player_plies) if player_plies else None
-    )
+    player_acpl = sum(p.cpl for p in player_plies) / len(player_plies) if player_plies else None
 
     counts = {
         "best": 0,
@@ -469,15 +479,36 @@ def aggregate_game_summary(
     critical_moments_count = sum(1 for p in player_plies if p.is_critical)
 
     time_trouble_moves_count: int | None = None
+    tt_blunder_count: int | None = None
+    tt_mistake_count: int | None = None
+    tt_accuracy_sum: float | None = None
+    normal_clock_moves_count: int | None = None
+    normal_clock_blunder_count: int | None = None
+    normal_clock_mistake_count: int | None = None
+    normal_clock_accuracy_sum: float | None = None
     if (time_class or "").strip().lower() != "daily":
         clocked_player_plies = [p for p in player_plies if p.is_time_trouble is not None]
         if clocked_player_plies:
-            time_trouble_moves_count = sum(1 for p in clocked_player_plies if p.is_time_trouble)
+            tt_plies = [p for p in clocked_player_plies if p.is_time_trouble]
+            normal_plies = [p for p in clocked_player_plies if not p.is_time_trouble]
+            time_trouble_moves_count = len(tt_plies)
+            tt_blunder_count = sum(1 for p in tt_plies if p.classification == "blunder")
+            tt_mistake_count = sum(1 for p in tt_plies if p.classification == "mistake")
+            tt_accuracy_sum = sum(move_accuracy_from_loss(p.win_prob_loss) for p in tt_plies)
+            normal_clock_moves_count = len(normal_plies)
+            normal_clock_blunder_count = sum(
+                1 for p in normal_plies if p.classification == "blunder"
+            )
+            normal_clock_mistake_count = sum(
+                1 for p in normal_plies if p.classification == "mistake"
+            )
+            normal_clock_accuracy_sum = sum(
+                move_accuracy_from_loss(p.win_prob_loss) for p in normal_plies
+            )
 
     player_wps = [win_prob_for_side(p.eval_win_prob_white, player_color) for p in plies]
     player_cps = [
-        capped_side_cp(p.eval_cp, p.eval_mate, p.eval_win_prob_white, player_color)
-        for p in plies
+        capped_side_cp(p.eval_cp, p.eval_mate, p.eval_win_prob_white, player_color) for p in plies
     ]
 
     return GameSummaryMetrics(
@@ -501,6 +532,13 @@ def aggregate_game_summary(
         missed_opportunity_count=counts["missed_opportunity"],
         critical_moments_count=critical_moments_count,
         time_trouble_moves_count=time_trouble_moves_count,
+        tt_blunder_count=tt_blunder_count,
+        tt_mistake_count=tt_mistake_count,
+        tt_accuracy_sum=tt_accuracy_sum,
+        normal_clock_moves_count=normal_clock_moves_count,
+        normal_clock_blunder_count=normal_clock_blunder_count,
+        normal_clock_mistake_count=normal_clock_mistake_count,
+        normal_clock_accuracy_sum=normal_clock_accuracy_sum,
         peak_win_prob=max(player_wps),
         worst_win_prob=min(player_wps),
         peak_advantage_cp=max(player_cps),

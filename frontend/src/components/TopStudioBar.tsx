@@ -7,6 +7,7 @@ import type {
   LinkedAccountSummary,
   SyncMode,
   SyncRun,
+  WorkspaceTab,
 } from "../api/types";
 import {
   formatNumber,
@@ -17,6 +18,8 @@ import { BrandMark } from "./BrandMark";
 
 interface TopStudioBarProps {
   account: LinkedAccountSummary | null;
+  activeTab: WorkspaceTab;
+  onSelectTab: (tab: WorkspaceTab) => void;
   latestSync: SyncRun | null;
   health: HealthResponse | null;
   healthError: string | null;
@@ -117,6 +120,8 @@ function getEngineStatusDisplay(
 
 export function TopStudioBar({
   account,
+  activeTab,
+  onSelectTab,
   latestSync,
   health,
   healthError,
@@ -200,18 +205,56 @@ export function TopStudioBar({
 
   return (
     <>
-      <header className="h-[52px] shrink-0 px-4 sm:px-5 bg-[#161513] border-b border-[#272420] flex items-center justify-between gap-3 select-none">
-        {/* Left: Sightline Knight Brand Mark + Games Rail Toggle */}
-        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+      <header className="sticky top-0 z-30 h-[52px] shrink-0 px-3 sm:px-5 bg-[#161513] border-b border-[#272420] flex items-center justify-between gap-2 sm:gap-3 select-none">
+        {/* Left: Sightline Knight Brand Mark + Two-Tab Nav + Games Rail Toggle (Games tab only) */}
+        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
           <button
             type="button"
             onClick={onBrandClick}
-            className="flex items-center rounded-[4px] focus:outline-none"
+            aria-label="ChessCoach home"
+            className="flex items-center rounded-[4px] focus:outline-none shrink-0"
           >
-            <BrandMark />
+            <BrandMark compactOnMobile={Boolean(account)} />
           </button>
 
           {account && (
+            <nav
+              aria-label="Primary workspace navigation"
+              className="flex items-center h-[52px] pl-2.5 sm:pl-3 border-l border-[#272420] gap-1"
+            >
+              {(
+                [
+                  ["overview", "Overview"],
+                  ["games", "Games"],
+                ] as const
+              ).map(([tabKey, label]) => {
+                const isActive = activeTab === tabKey;
+                return (
+                  <button
+                    key={tabKey}
+                    type="button"
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={() => onSelectTab(tabKey)}
+                    className={`relative h-full px-2.5 sm:px-3 text-xs font-semibold transition-colors flex items-center ${
+                      isActive
+                        ? "text-[#EFECE6]"
+                        : "text-[#8E887E] hover:text-[#D6D1C7]"
+                    }`}
+                  >
+                    <span>{label}</span>
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-2 right-2 bottom-0 h-[2px] bg-[#C89B54]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          {account && activeTab === "games" && (
             <div className="hidden min-[900px]:flex items-center pl-3 border-l border-[#272420]">
               <button
                 type="button"
@@ -262,7 +305,7 @@ export function TopStudioBar({
               onClick={() => {
                 void onTriggerSync("incremental");
               }}
-              className="h-8 px-3 rounded-[4px] bg-[#211F1B] hover:bg-[#2A2722] border border-[#322E28] text-xs font-semibold text-[#EFECE6] transition-colors flex items-center gap-2 disabled:opacity-55 disabled:cursor-not-allowed"
+              className="hidden min-[520px]:flex h-8 px-3 rounded-[4px] bg-[#211F1B] hover:bg-[#2A2722] border border-[#322E28] text-xs font-semibold text-[#EFECE6] transition-colors items-center gap-2 disabled:opacity-55 disabled:cursor-not-allowed"
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncDotClass}`}

@@ -19,10 +19,12 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     desc,
+    event,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.analytics.openings import UNCLASSIFIED_KEY, resolve_opening_family
 from app.db import Base
 
 DEFAULT_LOCAL_USER_SLUG = "local"
@@ -201,17 +203,21 @@ class Game(Base):
             name="uq_games_user_platform_external_id",
         ),
         Index("ix_games_user_played_at_id_desc", "user_id", desc("played_at"), desc("id")),
+        Index(
+            "ix_games_user_rated_played_at_id_desc",
+            "user_id",
+            "rated",
+            desc("played_at"),
+            desc("id"),
+        ),
         Index("ix_games_user_time_class", "user_id", "time_class"),
         Index("ix_games_user_player_color", "user_id", "player_color"),
         Index("ix_games_user_player_result", "user_id", "player_result"),
         Index("ix_games_user_analysis_status", "user_id", "analysis_status"),
+        Index("ix_games_user_opening_family", "user_id", "opening_family_key"),
         CheckConstraint("ply_count >= 0", name="ck_games_ply_count"),
-        CheckConstraint(
-            "white_rating IS NULL OR white_rating >= 0", name="ck_games_white_rating"
-        ),
-        CheckConstraint(
-            "black_rating IS NULL OR black_rating >= 0", name="ck_games_black_rating"
-        ),
+        CheckConstraint("white_rating IS NULL OR white_rating >= 0", name="ck_games_white_rating"),
+        CheckConstraint("black_rating IS NULL OR black_rating >= 0", name="ck_games_black_rating"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -239,6 +245,12 @@ class Game(Base):
     termination: Mapped[str] = mapped_column(String(32), nullable=False)
     eco_code: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     opening_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    opening_family_key: Mapped[str] = mapped_column(
+        String(96),
+        nullable=False,
+        default=UNCLASSIFIED_KEY,
+        server_default=UNCLASSIFIED_KEY,
+    )
     ply_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     pgn: Mapped[str] = mapped_column(Text, nullable=False)
     analysis_status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
@@ -453,6 +465,34 @@ class GameAnalysisSummary(Base):
             name="ck_game_analysis_summaries_time_trouble_moves_count",
         ),
         CheckConstraint(
+            "tt_blunder_count IS NULL OR tt_blunder_count >= 0",
+            name="ck_game_analysis_summaries_tt_blunder_count",
+        ),
+        CheckConstraint(
+            "tt_mistake_count IS NULL OR tt_mistake_count >= 0",
+            name="ck_game_analysis_summaries_tt_mistake_count",
+        ),
+        CheckConstraint(
+            "tt_accuracy_sum IS NULL OR tt_accuracy_sum >= 0.0",
+            name="ck_game_analysis_summaries_tt_accuracy_sum",
+        ),
+        CheckConstraint(
+            "normal_clock_moves_count IS NULL OR normal_clock_moves_count >= 0",
+            name="ck_game_analysis_summaries_normal_clock_moves_count",
+        ),
+        CheckConstraint(
+            "normal_clock_blunder_count IS NULL OR normal_clock_blunder_count >= 0",
+            name="ck_game_analysis_summaries_normal_clock_blunder_count",
+        ),
+        CheckConstraint(
+            "normal_clock_mistake_count IS NULL OR normal_clock_mistake_count >= 0",
+            name="ck_game_analysis_summaries_normal_clock_mistake_count",
+        ),
+        CheckConstraint(
+            "normal_clock_accuracy_sum IS NULL OR normal_clock_accuracy_sum >= 0.0",
+            name="ck_game_analysis_summaries_normal_clock_accuracy_sum",
+        ),
+        CheckConstraint(
             "peak_win_prob IS NULL OR (peak_win_prob >= 0.0 AND peak_win_prob <= 100.0)",
             name="ck_game_analysis_summaries_peak_win_prob",
         ),
@@ -499,6 +539,13 @@ class GameAnalysisSummary(Base):
     missed_opportunity_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     critical_moments_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     time_trouble_moves_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tt_blunder_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tt_mistake_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tt_accuracy_sum: Mapped[float | None] = mapped_column(Float, nullable=True)
+    normal_clock_moves_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    normal_clock_blunder_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    normal_clock_mistake_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    normal_clock_accuracy_sum: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     peak_win_prob: Mapped[float | None] = mapped_column(Float, nullable=True)
     worst_win_prob: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -506,3 +553,11 @@ class GameAnalysisSummary(Base):
     worst_deficit_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     game: Mapped[Game] = relationship(back_populates="analysis_summary")
+
+
+@event.listens_for(Game, "before_insert")
+@event.listens_for(Game, "before_update")
+def _sync_game_opening_family_key(_mapper: Any, _connection: Any, target: Game) -> None:
+    """Keep Game.opening_family_key deterministically synchronized with opening_name & eco_code."""
+    family_key, _ = resolve_opening_family(target.opening_name, target.eco_code)
+    target.opening_family_key = family_key

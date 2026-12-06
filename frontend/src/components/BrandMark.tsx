@@ -35,11 +35,19 @@ export function SightlineKnightIcon({
   );
 }
 
-export function BrandMark() {
+interface BrandMarkProps {
+  compactOnMobile?: boolean;
+}
+
+export function BrandMark({ compactOnMobile = false }: BrandMarkProps) {
   return (
     <span className="inline-flex items-center gap-2.5">
       <SightlineKnightIcon size={22} />
-      <span className="text-[15.5px] font-bold tracking-[-0.025em] text-[#EFECE6]">
+      <span
+        className={`text-[15.5px] font-bold tracking-[-0.025em] text-[#EFECE6] ${
+          compactOnMobile ? "hidden min-[480px]:inline" : ""
+        }`.trim()}
+      >
         Chess<span className="font-normal text-[#B6B0A6]">Coach</span>
       </span>
     </span>

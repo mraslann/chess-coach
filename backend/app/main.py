@@ -15,6 +15,7 @@ from app.api.accounts import router as accounts_router
 from app.api.analysis import router as analysis_router
 from app.api.games import router as games_router
 from app.api.health import router as health_router
+from app.api.overview import router as overview_router
 from app.config import Settings, get_settings
 from app.db import get_session_factory
 from app.engine.health import EngineHealthResult, check_stockfish_health
@@ -80,6 +81,7 @@ def create_app(
     application.include_router(accounts_router)
     application.include_router(games_router)
     application.include_router(analysis_router)
+    application.include_router(overview_router)
 
     return application
 
