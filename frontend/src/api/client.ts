@@ -6,6 +6,8 @@ import type {
   BatchEnqueueResponse,
   DepthPreset,
   EnqueueGameAnalysisResponse,
+  EvaluatePositionRequest,
+  EvaluatePositionResponse,
   GameDetail,
   GameDrilldownDescriptor,
   GameFiltersState,
@@ -378,4 +380,18 @@ export async function enqueueBatchAnalysis(payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export async function evaluatePosition(
+  payload: EvaluatePositionRequest,
+  signal?: AbortSignal
+): Promise<EvaluatePositionResponse> {
+  return requestJson<EvaluatePositionResponse>(
+    "/api/analysis/evaluate-position",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      signal,
+    }
+  );
 }

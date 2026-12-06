@@ -19,6 +19,7 @@ from app.api.overview import router as overview_router
 from app.config import Settings, get_settings
 from app.db import get_session_factory
 from app.engine.health import EngineHealthResult, check_stockfish_health
+from app.engine.interactive_evaluator import InteractivePositionEvaluator
 from app.ingestion.base import PlatformAdapter
 from app.ingestion.chesscom import ChessComAdapter
 from app.ingestion.sync_service import SyncManager, reconcile_stale_sync_runs
@@ -31,6 +32,7 @@ def create_app(
     adapter_factory: Callable[[], PlatformAdapter] | None = None,
     sync_manager: SyncManager | None = None,
     engine_health_fn: Callable[[], EngineHealthResult] | None = None,
+    interactive_evaluator: InteractivePositionEvaluator | None = None,
 ) -> FastAPI:
     """Create and configure the Chess Coach FastAPI application."""
     resolved_settings = settings or get_settings()
@@ -46,6 +48,9 @@ def create_app(
     resolved_engine_health_fn = engine_health_fn or (
         lambda: check_stockfish_health(resolved_settings.stockfish_path)
     )
+    resolved_interactive_evaluator = interactive_evaluator or InteractivePositionEvaluator(
+        settings=resolved_settings
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -56,6 +61,7 @@ def create_app(
             yield
         finally:
             await application.state.sync_manager.cancel_all()
+            application.state.interactive_evaluator.close()
 
     application = FastAPI(
         title="Chess Coach API",
@@ -68,6 +74,7 @@ def create_app(
     application.state.adapter_factory = resolved_adapter_factory
     application.state.sync_manager = resolved_sync_manager
     application.state.engine_health_fn = resolved_engine_health_fn
+    application.state.interactive_evaluator = resolved_interactive_evaluator
 
     application.add_middleware(
         CORSMiddleware,

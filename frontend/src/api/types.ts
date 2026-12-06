@@ -157,6 +157,33 @@ export interface BatchEnqueueResponse {
   status: AnalysisStatus;
 }
 
+export type TerminalReason =
+  | "checkmate"
+  | "stalemate"
+  | "insufficient_material"
+  | "fivefold_repetition"
+  | "seventyfive_moves";
+
+export interface EvaluatePositionRequest {
+  root_fen?: string | null;
+  moves_uci: string[];
+  depth?: number;
+  multipv?: number;
+}
+
+export interface EvaluatePositionResponse {
+  fen: string;
+  side_to_move: PlayerColor;
+  eval_cp: number | null;
+  eval_mate: number | null;
+  eval_win_prob_white: number;
+  is_terminal: boolean;
+  terminal_reason: TerminalReason | null;
+  engine_name: string;
+  depth: number;
+  top_pvs: TopPvLine[];
+}
+
 export interface GameListItem {
   id: number;
   platform: string;

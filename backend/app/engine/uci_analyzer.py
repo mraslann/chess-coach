@@ -52,6 +52,7 @@ class PositionEvaluation:
     eval_win_prob_white: float
     top_pvs: list[PvLine]
     is_terminal: bool = False
+    depth: int | None = None
 
 
 class EngineAnalyzer(Protocol):
@@ -59,6 +60,9 @@ class EngineAnalyzer(Protocol):
 
     @property
     def engine_name(self) -> str: ...
+
+    @property
+    def cached_engine_name(self) -> str: ...
 
     def evaluate_position(
         self,
@@ -91,6 +95,7 @@ def evaluate_terminal_position(board: chess.Board) -> PositionEvaluation | None:
             eval_win_prob_white=wp_white,
             top_pvs=[],
             is_terminal=True,
+            depth=0,
         )
 
     if (
@@ -105,6 +110,7 @@ def evaluate_terminal_position(board: chess.Board) -> PositionEvaluation | None:
             eval_win_prob_white=50.0,
             top_pvs=[],
             is_terminal=True,
+            depth=0,
         )
 
     return None
@@ -172,6 +178,11 @@ class UCIEngineAnalyzer:
             with contextlib.suppress(EngineAnalysisError):
                 self._ensure_engine()
         return self._engine_name
+
+    @property
+    def cached_engine_name(self) -> str:
+        """Return known engine name without spawning a subprocess."""
+        return self._engine_name or "Stockfish"
 
     def _ensure_engine(self) -> chess.engine.SimpleEngine:
         if self._engine is not None:
@@ -247,8 +258,13 @@ class UCIEngineAnalyzer:
 
         top_pvs: list[PvLine] = []
         fallback_eval: tuple[int | None, int | None, float] | None = None
+        achieved_depth: int | None = None
 
         for info in infos_sorted:
+            if achieved_depth is None:
+                raw_depth = info.get("depth")
+                if isinstance(raw_depth, int) and raw_depth >= 0:
+                    achieved_depth = raw_depth
             score = info.get("score")
             if score is None:
                 continue
@@ -275,6 +291,8 @@ class UCIEngineAnalyzer:
                 )
             )
 
+        effective_achieved_depth = achieved_depth if achieved_depth is not None else depth
+
         if top_pvs:
             primary = top_pvs[0]
             return PositionEvaluation(
@@ -283,6 +301,7 @@ class UCIEngineAnalyzer:
                 eval_win_prob_white=primary.eval_win_prob_white,
                 top_pvs=top_pvs,
                 is_terminal=False,
+                depth=effective_achieved_depth,
             )
 
         if fallback_eval is not None:
@@ -292,9 +311,18 @@ class UCIEngineAnalyzer:
                 eval_win_prob_white=fallback_eval[2],
                 top_pvs=[],
                 is_terminal=False,
+                depth=effective_achieved_depth,
             )
 
         raise EngineAnalysisError("UCI engine returned no score information for position.")
+
+    def force_abort(self) -> None:
+        """Immediately close/kill an active engine subprocess to unblock a hung search."""
+        engine = self._engine
+        self._engine = None
+        if engine is not None:
+            with contextlib.suppress(Exception):
+                engine.close()
 
     def close(self) -> None:
         engine = self._engine
