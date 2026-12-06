@@ -4,6 +4,7 @@ import type {
   OpeningFamilyPerformance,
   OpeningRepertoire,
   OverviewColorFilter,
+  PlayerColor,
 } from "../../api/types";
 import {
   formatNumber,
@@ -48,156 +49,78 @@ function sortOpenings(
   return copy;
 }
 
-function OpeningColorTable({
-  title,
-  side,
-  rows,
-  sortMode,
-  showRare,
-  onDrilldown,
-}: {
-  title: string;
-  side: "white" | "black";
-  rows: OpeningFamilyPerformance[];
-  sortMode: OpeningSortMode;
-  showRare: boolean;
-  onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
-}) {
-  const visibleRows = useMemo(() => {
-    const filtered = showRare
-      ? rows
-      : rows.filter((r) => r.total_games >= 3);
-    const base = filtered.length > 0 ? filtered : rows;
-    return sortOpenings(base, sortMode);
-  }, [rows, showRare, sortMode]);
-
-  return (
-    <div className="min-w-0">
-      <div className="flex items-center gap-2 pb-2 border-b border-[#24211D]">
-        <span
-          aria-hidden="true"
-          className={`w-2.5 h-2.5 rounded-[2px] ${
-            side === "white"
-              ? "bg-[#EFECE6] border border-[#9E988E]"
-              : "bg-[#1E1C19] border border-[#524D45]"
-          }`}
-        />
-        <h3 className="text-xs font-bold uppercase tracking-[0.05em] text-[#9A948A]">
-          {title}
-        </h3>
-      </div>
-
-      {visibleRows.length === 0 ? (
-        <p className="py-4 text-xs text-[#68635B]">No games as {title.toLowerCase()} in this slice.</p>
-      ) : (
-        <div className="divide-y divide-[#1E1C18]">
-          {/* Compact column header */}
-          <div className="py-1.5 grid grid-cols-[minmax(0,1fr)_44px_54px_56px] sm:grid-cols-[minmax(0,1fr)_54px_62px_78px] gap-2 text-[11px] text-[#68635B]">
-            <span>Opening family</span>
-            <span className="text-right">Games</span>
-            <span className="text-right">Overall</span>
-            <span className="text-right">Recent Δ</span>
-          </div>
-
-          {visibleRows.map((row) => {
-            const hasVerifiedDelta =
-              row.confidence !== "insufficient" && row.delta_score_pct !== null;
-            const deltaColor =
-              !hasVerifiedDelta
-                ? "text-[#736D65]"
-                : (row.delta_score_pct ?? 0) > 0
-                  ? "text-[#68A27E]"
-                  : (row.delta_score_pct ?? 0) < 0
-                    ? "text-[#CA6C6C]"
-                    : "text-[#9A948A]";
-
-            return (
-              <button
-                key={`${row.color}:${row.family_key}`}
-                type="button"
-                onClick={() => onDrilldown(row.drilldown)}
-                className="w-full py-2.5 px-1 -mx-1 rounded-[3px] grid grid-cols-[minmax(0,1fr)_44px_54px_56px] sm:grid-cols-[minmax(0,1fr)_54px_62px_78px] gap-2 items-center text-left hover:bg-[#1A1916] transition-colors group"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-baseline gap-2 min-w-0">
-                    {row.eco_range && (
-                      <span className="text-[11px] font-bold text-[#C89B54] tabular shrink-0">
-                        {row.eco_range}
-                      </span>
-                    )}
-                    <span className="text-[13px] font-semibold text-[#EFECE6] group-hover:text-[#C89B54] truncate transition-colors">
-                      {row.display_name}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-[#736D65] tabular">
-                    {formatNumber(row.wins)}W · {formatNumber(row.draws)}D ·{" "}
-                    {formatNumber(row.losses)}L
-                    {row.recent_games > 0 && (
-                      <span>
-                        {" "}
-                        · Recent {formatPct(row.recent_score_pct)} ({row.recent_games})
-                      </span>
-                    )}
-                  </p>
-                </div>
-
-                <span className="text-right text-xs text-[#BDB7AD] tabular">
-                  {formatNumber(row.total_games)}
-                </span>
-
-                <span className="text-right text-[13px] font-semibold text-[#EFECE6] tabular">
-                  {formatPct(row.overall_score_pct)}
-                </span>
-
-                <span className={`text-right text-xs font-semibold tabular ${deltaColor}`}>
-                  {hasVerifiedDelta
-                    ? formatSignedDelta(row.delta_score_pct, " pp")
-                    : "Low n"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function OpeningsSection({
   openings,
   colorFilter,
   onDrilldown,
 }: OpeningsSectionProps) {
+  const [selectedSide, setSelectedSide] = useState<PlayerColor>("white");
   const [sortMode, setSortMode] = useState<OpeningSortMode>("volume");
   const [showRare, setShowRare] = useState(false);
 
-  const showWhite = colorFilter === "both" || colorFilter === "white";
-  const showBlack = colorFilter === "both" || colorFilter === "black";
+  const activeSide: PlayerColor =
+    colorFilter === "white"
+      ? "white"
+      : colorFilter === "black"
+        ? "black"
+        : selectedSide;
 
-  const rareCount =
-    (showWhite ? openings.white.filter((r) => r.total_games < 3).length : 0) +
-    (showBlack ? openings.black.filter((r) => r.total_games < 3).length : 0);
+  const activeRows = activeSide === "white" ? openings.white : openings.black;
+  const rareCount = activeRows.filter((r) => r.total_games < 3).length;
+  const hasMajorOpenings = activeRows.some((r) => r.total_games >= 3);
 
-  const hasMajorOpenings =
-    (showWhite && openings.white.some((r) => r.total_games >= 3)) ||
-    (showBlack && openings.black.some((r) => r.total_games >= 3));
+  const visibleRows = useMemo(() => {
+    const filtered = showRare
+      ? activeRows
+      : activeRows.filter((r) => r.total_games >= 3);
+    const base = filtered.length > 0 ? filtered : activeRows;
+    return sortOpenings(base, sortMode);
+  }, [activeRows, showRare, sortMode]);
 
   return (
     <section
       aria-labelledby="overview-openings-heading"
-      className="py-5 border-b border-[#272420]"
+      className="lg:col-span-7 min-w-0"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
+        <div className="flex flex-wrap items-baseline gap-6">
           <h2
             id="overview-openings-heading"
-            className="text-[15px] font-bold tracking-[-0.02em] text-[#EFECE6]"
+            className="text-[16px] font-semibold text-[#EFECE6]"
           >
-            Opening repertoire
+            Openings
           </h2>
-          <p className="mt-0.5 text-xs text-[#736D65]">
-            Consolidated by opening family · Click any line to inspect games
-          </p>
+
+          {colorFilter === "both" ? (
+            <div
+              role="group"
+              aria-label="Opening repertoire color"
+              className="flex items-center gap-4 border-b border-[#23201C]"
+            >
+              {(["white", "black"] as const).map((side) => {
+                const isSelected = activeSide === side;
+                return (
+                  <button
+                    key={side}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedSide(side)}
+                    className={`pt-0.5 pb-1.5 -mb-px border-b-[1.5px] text-[13px] transition-colors ${
+                      isSelected
+                        ? "border-[#C89B54] text-[#EFECE6] font-semibold"
+                        : "border-transparent text-[#8E887E] hover:text-[#D5D0C7]"
+                    }`}
+                  >
+                    {side === "white" ? "As White" : "As Black"}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <span className="text-[13px] text-[#8E887E]">
+              {activeSide === "white" ? "As White" : "As Black"}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -206,55 +129,137 @@ export function OpeningsSection({
           </label>
           <select
             id="overview-openings-sort"
+            aria-label="Sort openings"
             value={sortMode}
             onChange={(e) => setSortMode(e.target.value as OpeningSortMode)}
-            className="h-7 px-2.5 rounded-[4px] bg-[#161513] border border-[#2B2823] text-xs font-semibold text-[#D6D1C7] focus:outline-none"
+            className="bg-transparent border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] hover:text-[#EFECE6] rounded-[5px] py-[4px] pl-[10px] text-xs text-[#D5D0C7] transition-colors"
           >
             <option value="volume">Most played</option>
-            <option value="weakest">Weakest score</option>
-            <option value="strongest">Strongest score</option>
+            <option value="weakest">Lowest score</option>
+            <option value="strongest">Highest score</option>
           </select>
 
           {rareCount > 0 && hasMajorOpenings && (
             <button
               type="button"
               onClick={() => setShowRare((prev) => !prev)}
-              className="h-7 px-2.5 rounded-[4px] border border-[#2B2823] bg-[#161513] hover:bg-[#1E1C19] text-xs text-[#9A948A] hover:text-[#EFECE6] transition-colors tabular"
+              className="py-[4px] px-2.5 rounded-[5px] border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] text-xs text-[#9A948A] hover:text-[#EFECE6] transition-colors tabular"
             >
               {showRare
                 ? "Hide 1–2 game lines"
-                : `Show ${formatNumber(rareCount)} rare (1–2 games)`}
+                : `Show ${formatNumber(rareCount)} rare`}
             </button>
           )}
         </div>
       </div>
 
-      <div
-        className={`mt-4 grid grid-cols-1 ${
-          showWhite && showBlack ? "lg:grid-cols-2" : ""
-        } gap-7`}
-      >
-        {showWhite && (
-          <OpeningColorTable
-            title="As White"
-            side="white"
-            rows={openings.white}
-            sortMode={sortMode}
-            showRare={showRare}
-            onDrilldown={onDrilldown}
-          />
-        )}
-        {showBlack && (
-          <OpeningColorTable
-            title="As Black"
-            side="black"
-            rows={openings.black}
-            sortMode={sortMode}
-            showRare={showRare}
-            onDrilldown={onDrilldown}
-          />
-        )}
-      </div>
+      {visibleRows.length === 0 ? (
+        <p className="py-6 text-[13px] text-[#78726A]">
+          No games as {activeSide === "white" ? "White" : "Black"} in this
+          filter.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="text-[12px] text-[#78726A] border-b border-[#23201C]">
+                <th className="py-2 font-normal pr-3">Opening family</th>
+                <th className="py-2 font-normal text-right pr-4">Games</th>
+                <th className="py-2 font-normal w-[110px] hidden sm:table-cell pr-4">
+                  Results
+                </th>
+                <th className="py-2 font-normal text-right pr-4">Score</th>
+                <th className="py-2 font-normal text-right">Recent</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1D1B18] text-[13.5px]">
+              {visibleRows.map((row) => {
+                const total = Math.max(1, row.total_games);
+                const wPct = (row.wins / total) * 100;
+                const dPct = (row.draws / total) * 100;
+                const lPct = (row.losses / total) * 100;
+
+                const hasVerifiedDelta =
+                  row.confidence !== "insufficient" &&
+                  row.delta_score_pct !== null;
+                const deltaColor = !hasVerifiedDelta
+                  ? "text-[#6F6961]"
+                  : (row.delta_score_pct ?? 0) > 0
+                    ? "text-[#68A27E]"
+                    : (row.delta_score_pct ?? 0) < 0
+                      ? "text-[#CA6C6C]"
+                      : "text-[#9A948A]";
+
+                return (
+                  <tr
+                    key={`${row.color}:${row.family_key}`}
+                    onClick={() => onDrilldown(row.drilldown)}
+                    className="hover:bg-[#191714] transition-colors cursor-pointer"
+                  >
+                    <td className="py-3 pr-3">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDrilldown(row.drilldown);
+                        }}
+                        className="text-left focus-visible:outline-2 focus-visible:outline-[#C89B54] rounded-[2px]"
+                      >
+                        <span className="text-[#EFECE6] font-medium">
+                          {row.display_name}
+                        </span>
+                        {row.eco_range && (
+                          <span className="text-[12px] text-[#736D65] ml-2 tabular">
+                            {row.eco_range}
+                          </span>
+                        )}
+                      </button>
+                    </td>
+                    <td className="py-3 text-right pr-4 text-[#9A948A] tabular">
+                      {formatNumber(row.total_games)}
+                    </td>
+                    <td className="py-3 pr-4 hidden sm:table-cell">
+                      <div
+                        className="h-[4px] w-[96px] rounded-full overflow-hidden flex bg-[#23201C]"
+                        title={`${formatNumber(row.wins)}W ${formatNumber(row.draws)}D ${formatNumber(row.losses)}L`}
+                      >
+                        {wPct > 0 && (
+                          <div
+                            className="bg-[#68A27E]/85"
+                            style={{ width: `${wPct}%` }}
+                          />
+                        )}
+                        {dPct > 0 && (
+                          <div
+                            className="bg-[#6A655D]"
+                            style={{ width: `${dPct}%` }}
+                          />
+                        )}
+                        {lPct > 0 && (
+                          <div
+                            className="bg-[#CA6C6C]/80"
+                            style={{ width: `${lPct}%` }}
+                          />
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3 text-right pr-4 text-[#EFECE6] font-medium tabular">
+                      {formatPct(row.overall_score_pct)}
+                    </td>
+                    <td
+                      className={`py-3 text-right tabular text-[13px] whitespace-nowrap ${deltaColor}`}
+                    >
+                      {hasVerifiedDelta
+                        ? formatSignedDelta(row.delta_score_pct, " pp")
+                        : "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

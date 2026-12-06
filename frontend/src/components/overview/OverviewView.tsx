@@ -10,16 +10,15 @@ import type {
   OverviewTimeClassFilter,
   OverviewWindowType,
   TimeClass,
+  WindowPartitionSummary,
 } from "../../api/types";
 import { DEFAULT_OVERVIEW_FILTERS } from "../../api/types";
-import {
-  formatNumber,
-  formatWindowLabel,
-} from "../../utils/format";
+import { formatNumber, formatWindowLabel } from "../../utils/format";
 import { ArchiveTrendsSection } from "./ArchiveTrendsSection";
 import { EngineTrendsSection } from "./EngineTrendsSection";
 import { KeySignalsSection } from "./KeySignalsSection";
 import { OpeningsSection } from "./OpeningsSection";
+import { RatingTrajectoryChart } from "./RatingTrajectoryChart";
 
 interface OverviewViewProps {
   account: LinkedAccountSummary;
@@ -40,13 +39,14 @@ interface OverviewViewProps {
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
 }
 
-const TIME_CLASS_OPTIONS: { value: OverviewTimeClassFilter; label: string }[] = [
-  { value: "all", label: "All speeds" },
-  { value: "rapid", label: "Rapid" },
-  { value: "blitz", label: "Blitz" },
-  { value: "bullet", label: "Bullet" },
-  { value: "daily", label: "Daily" },
-];
+const TIME_CLASS_OPTIONS: { value: OverviewTimeClassFilter; label: string }[] =
+  [
+    { value: "all", label: "All speeds" },
+    { value: "rapid", label: "Rapid" },
+    { value: "blitz", label: "Blitz" },
+    { value: "bullet", label: "Bullet" },
+    { value: "daily", label: "Daily" },
+  ];
 
 const COLOR_OPTIONS: { value: OverviewColorFilter; label: string }[] = [
   { value: "both", label: "Both colors" },
@@ -65,6 +65,25 @@ const WINDOW_OPTIONS: { value: OverviewWindowType; label: string }[] = [
   { value: "last_30_days", label: "Last 30 days" },
   { value: "last_90_days", label: "Last 90 days" },
 ];
+
+const FILTER_SELECT_CLASS =
+  "bg-transparent border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] hover:text-[#EFECE6] rounded-[5px] py-[5px] pl-[10px] text-[13px] text-[#D5D0C7] leading-snug transition-colors";
+
+function buildComparisonSentence(partition: WindowPartitionSummary): string {
+  const baselineLabel = `${formatNumber(partition.baseline_games)} earlier ${
+    partition.baseline_games === 1 ? "game" : "games"
+  }`;
+
+  if (partition.window === "last_30_games" && partition.recent_games === 30) {
+    return `Comparing your last 30 games against ${baselineLabel}`;
+  }
+  if (partition.window === "last_50_games" && partition.recent_games === 50) {
+    return `Comparing your last 50 games against ${baselineLabel}`;
+  }
+  return `Comparing your ${formatWindowLabel(partition.window).toLowerCase()} (${formatNumber(partition.recent_games)} ${
+    partition.recent_games === 1 ? "game" : "games"
+  }) against ${baselineLabel}`;
+}
 
 export function OverviewView({
   account,
@@ -104,44 +123,43 @@ export function OverviewView({
     filters.window === "last_30_days" || filters.window === "last_90_days";
 
   return (
-    <main
-      aria-label="Player overview"
-      className="flex-1 bg-[#121110]"
-    >
-      <div className="max-w-[1040px] mx-auto px-4 sm:px-8 py-5 sm:py-7">
-        {/* Monograph Header + Slice Filter Bar */}
-        <header className="pb-5 border-b border-[#272420] space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
-            <div>
-              <h1 className="text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] text-[#EFECE6]">
-                Player overview
+    <main aria-label="Player overview" className="flex-1 bg-[#121110]">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-8 pt-6 sm:pt-7 pb-16">
+        {/* Compact Single-Row Title & Integrated Slice Filters */}
+        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#23201C]">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-3">
+              <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#EFECE6]">
+                Overview
               </h1>
-              <p className="mt-0.5 text-xs text-[#8E887E] tabular">
-                {account.display_username}
-                {partition && partition.overall_games > 0 && (
-                  <>
-                    {" "}
-                    · {formatNumber(partition.overall_games)}{" "}
-                    {partition.overall_games === 1 ? "game" : "games"} ·{" "}
-                    {formatWindowLabel(partition.window)} (
-                    {formatNumber(partition.recent_games)}) vs. prior baseline (
-                    {formatNumber(partition.baseline_games)})
-                  </>
-                )}
-              </p>
+              {partition && partition.overall_games > 0 && (
+                <span className="text-[13.5px] text-[#8E887E] tabular">
+                  {formatNumber(partition.overall_games)}{" "}
+                  {filters.rated === "rated_only"
+                    ? partition.overall_games === 1
+                      ? "rated game"
+                      : "rated games"
+                    : partition.overall_games === 1
+                      ? "matching game"
+                      : "matching games"}
+                </span>
+              )}
+              {refreshing && (
+                <span
+                  aria-live="polite"
+                  className="text-[12px] text-[#C89B54]"
+                >
+                  Updating…
+                </span>
+              )}
             </div>
-
-            {refreshing && (
-              <span
-                aria-live="polite"
-                className="text-[11px] font-semibold text-[#C89B54] shrink-0"
-              >
-                Updating…
-              </span>
-            )}
+            <p className="text-[13px] text-[#7A746C] mt-1 tabular">
+              {partition && partition.overall_games > 0
+                ? buildComparisonSentence(partition)
+                : account.display_username}
+            </p>
           </div>
 
-          {/* Orthogonal 4-Control Slice Bar */}
           <div
             role="region"
             aria-label="Overview filters"
@@ -159,7 +177,7 @@ export function OverviewView({
                   e.target.value as OverviewTimeClassFilter
                 )
               }
-              className="h-8 px-2.5 rounded-[4px] bg-[#161513] border border-[#2B2823] text-xs font-semibold text-[#EFECE6] focus:outline-none"
+              className={FILTER_SELECT_CLASS}
             >
               {TIME_CLASS_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -181,7 +199,7 @@ export function OverviewView({
                   color: e.target.value as OverviewColorFilter,
                 })
               }
-              className="h-8 px-2.5 rounded-[4px] bg-[#161513] border border-[#2B2823] text-xs font-semibold text-[#EFECE6] focus:outline-none"
+              className={FILTER_SELECT_CLASS}
             >
               {COLOR_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -203,7 +221,7 @@ export function OverviewView({
                   rated: e.target.value as OverviewRatedScope,
                 })
               }
-              className="h-8 px-2.5 rounded-[4px] bg-[#161513] border border-[#2B2823] text-xs font-semibold text-[#EFECE6] focus:outline-none"
+              className={FILTER_SELECT_CLASS}
             >
               {RATED_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -213,11 +231,11 @@ export function OverviewView({
             </select>
 
             <label htmlFor="overview-filter-window" className="sr-only">
-              Recent window
+              Comparison window
             </label>
             <select
               id="overview-filter-window"
-              aria-label="Recent window"
+              aria-label="Comparison window"
               value={filters.window}
               onChange={(e) =>
                 onFiltersChange({
@@ -225,7 +243,7 @@ export function OverviewView({
                   window: e.target.value as OverviewWindowType,
                 })
               }
-              className="h-8 px-2.5 rounded-[4px] bg-[#161513] border border-[#3B3327] text-xs font-semibold text-[#EFECE6] focus:outline-none"
+              className={FILTER_SELECT_CLASS}
             >
               {WINDOW_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -240,16 +258,19 @@ export function OverviewView({
         {error && data && (
           <div
             role="alert"
-            className="mt-4 px-4 py-2.5 bg-[#281919] border border-[#5A2B2B] rounded-[4px] flex flex-wrap items-center justify-between gap-2 text-xs text-[#E39A9A]"
+            className="mt-4 px-4 py-2.5 bg-[#281919] border border-[#5A2B2B] rounded-[5px] flex flex-wrap items-center justify-between gap-2 text-xs text-[#E39A9A]"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <AlertTriangle
+                className="w-3.5 h-3.5 shrink-0"
+                aria-hidden="true"
+              />
               <span className="leading-snug">{error}</span>
             </div>
             <button
               type="button"
               onClick={onRetry}
-              className="h-6 px-2.5 rounded-[4px] bg-[#1A1916] hover:bg-[#25231F] border border-[#4A2E2E] text-xs font-semibold text-[#EFECE6] inline-flex items-center gap-1.5 shrink-0 transition-colors"
+              className="h-6 px-2.5 rounded-[4px] bg-[#1A1916] hover:bg-[#25231F] border border-[#4A2E2E] text-xs font-medium text-[#EFECE6] inline-flex items-center gap-1.5 shrink-0 transition-colors"
             >
               <RefreshCw className="w-3 h-3" aria-hidden="true" />
               <span>Try again</span>
@@ -261,16 +282,21 @@ export function OverviewView({
         {loading && !data ? (
           <div
             aria-label="Loading player overview"
-            className="py-8 space-y-6 animate-pulse"
+            className="pt-7 space-y-10 animate-pulse"
           >
-            <div className="h-24 rounded-[4px] bg-[#161513] border border-[#24211D]" />
-            <div className="h-48 rounded-[4px] bg-[#161513] border border-[#24211D]" />
-            <div className="h-40 rounded-[4px] bg-[#161513] border border-[#24211D]" />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+              <div className="lg:col-span-8 h-72 rounded-[5px] bg-[#161513] border border-[#23201C]" />
+              <div className="lg:col-span-4 h-72 rounded-[5px] bg-[#161513] border border-[#23201C]" />
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+              <div className="lg:col-span-7 h-56 rounded-[5px] bg-[#161513] border border-[#23201C]" />
+              <div className="lg:col-span-5 h-56 rounded-[5px] bg-[#161513] border border-[#23201C]" />
+            </div>
           </div>
         ) : error && !data ? (
           <div
             role="alert"
-            className="my-10 p-6 bg-[#1A1916] border border-[#5A2B2B] rounded-[6px] text-center max-w-md mx-auto"
+            className="my-12 p-6 bg-[#161513] border border-[#5A2B2B] rounded-[6px] text-center max-w-md mx-auto"
           >
             <AlertTriangle
               className="w-5 h-5 text-[#CA6C6C] mx-auto mb-2"
@@ -285,7 +311,7 @@ export function OverviewView({
             <button
               type="button"
               onClick={onRetry}
-              className="mt-4 h-8 px-3.5 rounded-[4px] bg-[#24211D] hover:bg-[#2E2A25] border border-[#322E28] text-xs font-semibold text-[#EFECE6] inline-flex items-center gap-1.5 transition-colors"
+              className="mt-4 h-8 px-3.5 rounded-[5px] bg-[#24211D] hover:bg-[#2E2A25] border border-[#322E28] text-xs font-medium text-[#EFECE6] inline-flex items-center gap-1.5 transition-colors"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Try again</span>
@@ -293,12 +319,12 @@ export function OverviewView({
           </div>
         ) : data && data.partition.total_archive_games === 0 ? (
           <div className="my-12 p-8 bg-[#151412] border border-[#24211D] rounded-[6px] text-center max-w-md mx-auto">
-            <h2 className="text-[16px] font-bold text-[#EFECE6]">
+            <h2 className="text-[16px] font-semibold text-[#EFECE6]">
               {isSyncing
                 ? "Importing your archive…"
                 : "No standard games imported yet"}
             </h2>
-            <p className="mt-2 text-xs text-[#8E887E] leading-relaxed">
+            <p className="mt-2 text-[13px] text-[#8E887E] leading-relaxed">
               {isSyncing
                 ? "Monthly archives are downloading newest first. Overview trends will appear automatically as games arrive."
                 : `Sync your Chess.com archive for ${account.display_username} to unlock rating trajectories, opening trends, and engine analysis.`}
@@ -307,22 +333,25 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={onSyncNow}
-                className="mt-4 h-8 px-3.5 rounded-[4px] bg-[#231D14] hover:bg-[#2C2418] border border-[#4A3A22] text-xs font-semibold text-[#EFECE6] inline-flex items-center gap-1.5 transition-colors"
+                className="mt-4 px-3.5 py-1.5 rounded-[5px] border border-[#C89B54]/45 bg-[#C89B54]/10 hover:bg-[#C89B54]/18 text-[13px] font-medium text-[#EFECE6] inline-flex items-center gap-1.5 transition-colors"
               >
-                <RefreshCw className="w-3.5 h-3.5 text-[#C89B54]" aria-hidden="true" />
+                <RefreshCw
+                  className="w-3.5 h-3.5 text-[#C89B54]"
+                  aria-hidden="true"
+                />
                 <span>Sync games</span>
               </button>
             )}
           </div>
         ) : data && data.partition.overall_games === 0 ? (
           <div className="my-12 p-8 bg-[#151412] border border-[#24211D] rounded-[6px] text-center max-w-md mx-auto">
-            <h2 className="text-[16px] font-bold text-[#EFECE6]">
+            <h2 className="text-[16px] font-semibold text-[#EFECE6]">
               {filters.rated === "rated_only" &&
               data.partition.unrated_games_in_slice > 0
                 ? "No rated games match this filter"
                 : "No games match this filter"}
             </h2>
-            <p className="mt-2 text-xs text-[#8E887E] leading-relaxed">
+            <p className="mt-2 text-[13px] text-[#8E887E] leading-relaxed tabular">
               {filters.rated === "rated_only" &&
               data.partition.unrated_games_in_slice > 0
                 ? `Found ${formatNumber(data.partition.unrated_games_in_slice)} unrated ${data.partition.unrated_games_in_slice === 1 ? "game" : "games"} in this slice.`
@@ -336,7 +365,7 @@ export function OverviewView({
                   onClick={() =>
                     onFiltersChange({ ...filters, rated: "all" })
                   }
-                  className="h-8 px-3.5 rounded-[4px] bg-[#231D14] hover:bg-[#2C2418] border border-[#4A3A22] text-xs font-semibold text-[#EFECE6] transition-colors"
+                  className="px-3.5 py-1.5 rounded-[5px] border border-[#C89B54]/45 bg-[#C89B54]/10 hover:bg-[#C89B54]/18 text-[13px] font-medium text-[#EFECE6] transition-colors"
                 >
                   Include unrated games
                 </button>
@@ -344,7 +373,7 @@ export function OverviewView({
                 <button
                   type="button"
                   onClick={() => onFiltersChange(DEFAULT_OVERVIEW_FILTERS)}
-                  className="h-8 px-3.5 rounded-[4px] bg-[#24211D] hover:bg-[#2E2A25] border border-[#322E28] text-xs font-semibold text-[#EFECE6] transition-colors"
+                  className="px-3.5 py-1.5 rounded-[5px] bg-[#24211D] hover:bg-[#2E2A25] border border-[#322E28] text-[13px] font-medium text-[#EFECE6] transition-colors"
                 >
                   Reset filters
                 </button>
@@ -357,7 +386,7 @@ export function OverviewView({
             {isCalendarWindow &&
               data.partition.recent_games === 0 &&
               data.partition.baseline_games > 0 && (
-                <div className="mt-4 px-4 py-3 bg-[#161513] border border-[#3B3327] rounded-[4px] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="mt-5 px-4 py-3 bg-[#161513] border border-[#3B3327] rounded-[5px] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[13px]">
                   <span className="text-[#BDB7AD]">
                     No games completed in the{" "}
                     {formatWindowLabel(filters.window).toLowerCase()}. Switch to
@@ -369,36 +398,50 @@ export function OverviewView({
                     onClick={() =>
                       onFiltersChange({ ...filters, window: "last_30_games" })
                     }
-                    className="self-start sm:self-center shrink-0 px-2.5 py-1 rounded-[4px] bg-[#231D14] hover:bg-[#2C2418] border border-[#4A3A22] font-semibold text-[#EFECE6] transition-colors"
+                    className="self-start sm:self-center shrink-0 px-3 py-1 rounded-[5px] border border-[#C89B54]/45 bg-[#C89B54]/10 hover:bg-[#C89B54]/18 text-[12.5px] font-medium text-[#EFECE6] transition-colors"
                   >
                     Switch to Last 30 games
                   </button>
                 </div>
               )}
 
-            {/* 1. Key Signals */}
-            <KeySignalsSection
-              signals={data.key_signals}
-              partition={data.partition}
-              onDrilldown={onDrilldown}
-            />
+            {/* ABOVE THE FOLD: Asymmetric 2-Zone Hero (Rating & Record Left | Notable Shifts Right) */}
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 pt-7 pb-10 border-b border-[#23201C]">
+              <div className="lg:col-span-8 min-w-0">
+                <RatingTrajectoryChart
+                  trajectory={data.archive.rating_trajectory}
+                  record={data.archive.record}
+                  colorBreakdown={data.archive.color_breakdown}
+                  timeControlBreakdown={data.archive.time_control_breakdown}
+                  windowType={filters.window}
+                  showPoolSelector={filters.time_class === "all"}
+                  onSelectPool={handleSelectRatingPool}
+                  onDrilldown={onDrilldown}
+                />
+              </div>
 
-            {/* 2. Archive-Wide Trends (Record, Single-Pool Rating Trajectory, Terminations) */}
-            <ArchiveTrendsSection
-              archive={data.archive}
-              showPoolSelector={filters.time_class === "all"}
-              onSelectPool={handleSelectRatingPool}
-              onDrilldown={onDrilldown}
-            />
+              <KeySignalsSection
+                signals={data.key_signals}
+                partition={data.partition}
+                onDrilldown={onDrilldown}
+              />
+            </section>
 
-            {/* 3. Opening Repertoire (White & Black) */}
-            <OpeningsSection
-              openings={data.archive.openings}
-              colorFilter={filters.color}
-              onDrilldown={onDrilldown}
-            />
+            {/* CHAPTER 1: Openings (7 cols) & How Games End (5 cols) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 py-10 border-b border-[#23201C]">
+              <OpeningsSection
+                openings={data.archive.openings}
+                colorFilter={filters.color}
+                onDrilldown={onDrilldown}
+              />
 
-            {/* 4. Engine-Backed Trends */}
+              <ArchiveTrendsSection
+                terminations={data.archive.terminations}
+                onDrilldown={onDrilldown}
+              />
+            </div>
+
+            {/* CHAPTER 2: Engine Analysis */}
             <EngineTrendsSection
               engine={data.engine}
               analysisStatus={analysisStatus}
