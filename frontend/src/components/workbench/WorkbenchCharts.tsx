@@ -116,7 +116,7 @@ export function WorkbenchCharts({
 
     const clampedActive = Math.max(0, Math.min(activeMainLinePly, maxIdx));
     const cursorX = xFor(clampedActive);
-    const totalMovesLabel = `Move ${Math.max(1, Math.ceil(maxIdx / 2))}`;
+    const totalMovesLabel = `Move ${evalPoints[maxIdx].moveNumber}`;
 
     function indexFromClientX(svgEl: SVGSVGElement, clientX: number): number {
       const rect = svgEl.getBoundingClientRect();
@@ -142,11 +142,16 @@ export function WorkbenchCharts({
           onJumpToPly(evalPoints[idx].plyNumber);
         }}
         onKeyDown={(e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+            return;
+          }
           if (e.key === "ArrowLeft") {
             e.preventDefault();
+            e.stopPropagation();
             onJumpToPly(Math.max(0, clampedActive - 1));
           } else if (e.key === "ArrowRight") {
             e.preventDefault();
+            e.stopPropagation();
             onJumpToPly(Math.min(maxIdx, clampedActive + 1));
           }
         }}
@@ -274,11 +279,16 @@ export function WorkbenchCharts({
           onJumpToPly(pts[idx].plyNumber);
         }}
         onKeyDown={(e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+            return;
+          }
           if (e.key === "ArrowLeft") {
             e.preventDefault();
+            e.stopPropagation();
             onJumpToPly(Math.max(1, activeMainLinePly - 1));
           } else if (e.key === "ArrowRight") {
             e.preventDefault();
+            e.stopPropagation();
             onJumpToPly(Math.min(count, activeMainLinePly + 1));
           }
         }}

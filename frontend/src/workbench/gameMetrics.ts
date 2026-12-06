@@ -23,6 +23,7 @@ export interface PhaseBreakdownItem {
 
 export interface EvalChartPoint {
   plyNumber: number;
+  moveNumber: number;
   label: string;
   winProbWhite: number;
   evalCp: number | null;
@@ -192,9 +193,11 @@ export function buildEvalSeries(detail: GameDetail | null): EvalChartPoint[] {
       ? Math.max(0, Math.min(100, summary.initial_eval_win_prob_white))
       : 50.0;
 
+  const firstMoveNumber = moveNumbers.get(1) ?? 1;
   const points: EvalChartPoint[] = [
     {
       plyNumber: 0,
+      moveNumber: firstMoveNumber,
       label: "Start",
       winProbWhite: startWp,
       evalCp: summary?.initial_eval_cp ?? null,
@@ -222,6 +225,7 @@ export function buildEvalSeries(detail: GameDetail | null): EvalChartPoint[] {
 
     points.push({
       plyNumber: ply.ply_number,
+      moveNumber: moveNum,
       label: `${prefix} ${ply.san}`,
       winProbWhite: wp,
       evalCp: ply.eval_cp ?? null,

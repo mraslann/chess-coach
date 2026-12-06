@@ -203,5 +203,18 @@ describe("gameMetrics", () => {
     expect(series).toHaveLength(3); // Start + 2 plies
     expect(series[0].label).toBe("Start");
     expect(series[2].isCritical).toBe(true);
+    expect(series[2].moveNumber).toBe(1);
+
+    // Custom initial_fen starting at Move 40 preserves exact moveNumber for right-axis label
+    const customFenGame = makeDetail(
+      [
+        makePly(1, { side_to_move: "white", eval_win_prob_white: 92 }),
+        makePly(2, { side_to_move: "black", eval_win_prob_white: 95 }),
+        makePly(3, { side_to_move: "white", eval_win_prob_white: 98 }),
+      ],
+      { initial_fen: "4k3/P7/8/8/8/8/6PP/4K3 w - - 0 40" }
+    );
+    const customSeries = buildEvalSeries(customFenGame);
+    expect(customSeries[customSeries.length - 1].moveNumber).toBe(41);
   });
 });

@@ -426,6 +426,43 @@ export function formatEvalReadout(
   return null;
 }
 
+export interface FormattedPvToken {
+  label: string;
+  moveIndex: number;
+}
+
+export function buildPvTokens(
+  sanLine: string[],
+  sideToMove: PlayerColor,
+  startMoveNumber: number,
+  maxPlies = 6
+): FormattedPvToken[] {
+  const tokens: FormattedPvToken[] = [];
+  if (!sanLine || sanLine.length === 0) {
+    return tokens;
+  }
+
+  let moveNum = Math.max(1, startMoveNumber);
+  let side: PlayerColor = sideToMove;
+  const limit = Math.min(sanLine.length, maxPlies);
+
+  for (let i = 0; i < limit; i += 1) {
+    const san = sanLine[i];
+    if (side === "white") {
+      tokens.push({ label: `${moveNum}. ${san}`, moveIndex: i });
+      side = "black";
+    } else {
+      tokens.push({
+        label: i === 0 ? `${moveNum}… ${san}` : san,
+        moveIndex: i,
+      });
+      side = "white";
+      moveNum += 1;
+    }
+  }
+  return tokens;
+}
+
 export function formatPvLine(
   sanLine: string[],
   plyNumber: number,

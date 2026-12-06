@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from typing import Any
 
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.engine.interactive_evaluator import (
+    InteractiveEngineUnavailableError,
     InteractivePositionEvaluator,
     PositionValidationError,
     build_validated_board,
@@ -21,6 +23,7 @@ from app.engine.uci_analyzer import (
     EngineAnalysisError,
     PositionEvaluation,
     PvLine,
+    UCIEngineAnalyzer,
 )
 from app.main import create_app
 
@@ -34,10 +37,12 @@ class StubAnalyzer:
         name: str = "StubStockfish",
         fail_once: bool = False,
         delay_sec: float = 0.0,
+        achieved_depth: int | None = None,
     ) -> None:
         self._name = name
         self._fail_once = fail_once
         self._delay_sec = delay_sec
+        self._achieved_depth = achieved_depth
         self.calls: list[dict[str, Any]] = []
         self.active_count = 0
         self.max_concurrent = 0
@@ -45,6 +50,10 @@ class StubAnalyzer:
 
     @property
     def engine_name(self) -> str:
+        return self._name
+
+    @property
+    def cached_engine_name(self) -> str:
         return self._name
 
     def evaluate_position(
@@ -96,6 +105,7 @@ class StubAnalyzer:
                 eval_win_prob_white=53.8,
                 top_pvs=pvs,
                 is_terminal=False,
+                depth=self._achieved_depth if self._achieved_depth is not None else depth,
             )
         finally:
             self.active_count -= 1
@@ -359,6 +369,166 @@ def test_interactive_evaluator_serializes_concurrent_calls_and_skips_disconnecte
     # Each search receives a distinct game token for ucinewgame isolation
     assert stub.calls[0]["game"] is not stub.calls[1]["game"]
     assert detect_terminal_reason(chess.Board()) is None
+    evaluator.close()
+
+
+def test_cancelled_coroutine_cannot_race_second_request_into_analyzer(
+    valid_settings: Settings,
+) -> None:
+    """Cancelling a coroutine must still serialize thread access (max_concurrent == 1)."""
+    stub = StubAnalyzer(delay_sec=0.12, achieved_depth=11)
+    evaluator = InteractivePositionEvaluator(settings=valid_settings, analyzer=stub)
+
+    async def run_cancel_race() -> Any:
+        t1 = asyncio.create_task(
+            evaluator.evaluate(root_fen=None, moves_uci=["e2e4"], depth=14, multipv=2)
+        )
+        await asyncio.sleep(0.02)
+        t1.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t1
+        # Immediately fire request #2 while t1's OS thread is still inside StubAnalyzer
+        return await evaluator.evaluate(
+            root_fen=None, moves_uci=["d2d4"], depth=14, multipv=2
+        )
+
+    res2 = asyncio.run(run_cancel_race())
+    assert res2 is not None
+    # Achieved depth propagates faithfully (11 vs requested 14)
+    assert res2.depth == 11
+    assert stub.max_concurrent == 1
+    evaluator.close()
+
+
+def test_hard_watchdog_aborts_hung_engine_returns_503_and_recovers(
+    valid_settings: Settings,
+    session_factory: Any,
+    healthy_engine_probe: Any,
+) -> None:
+    """Hard wall-clock watchdog kills a hung UCI search, returns 503, and next request succeeds."""
+
+    class HangingOnceAnalyzer:
+        def __init__(self) -> None:
+            self._unblock = threading.Event()
+            self._hang_first = True
+            self.abort_count = 0
+
+        @property
+        def engine_name(self) -> str:
+            return "HangStub"
+
+        @property
+        def cached_engine_name(self) -> str:
+            return "HangStub"
+
+        def evaluate_position(
+            self,
+            board: chess.Board,
+            *,
+            depth: int,
+            multipv: int,
+            timeout_sec: float,
+            game: object | None = None,
+        ) -> PositionEvaluation:
+            if self._hang_first:
+                self._hang_first = False
+                self._unblock.wait(timeout=5.0)
+                raise EngineAnalysisError("Aborted hung subprocess")
+            move = next(iter(board.legal_moves))
+            san = board.san(move)
+            return PositionEvaluation(
+                eval_cp=15,
+                eval_mate=None,
+                eval_win_prob_white=51.4,
+                top_pvs=[
+                    PvLine(
+                        rank=1,
+                        move_uci=move.uci(),
+                        move_san=san,
+                        san_line=[san],
+                        eval_cp=15,
+                        eval_mate=None,
+                        eval_win_prob_white=51.4,
+                    )
+                ],
+                is_terminal=False,
+                depth=depth,
+            )
+
+        def force_abort(self) -> None:
+            self.abort_count += 1
+            self._unblock.set()
+
+        def close(self) -> None:
+            self._unblock.set()
+
+    hung = HangingOnceAnalyzer()
+    evaluator = InteractivePositionEvaluator(
+        settings=valid_settings,
+        analyzer=hung,
+        watchdog_timeout_sec=0.15,
+    )
+    app = create_app(
+        settings=valid_settings,
+        session_factory=session_factory,
+        engine_health_fn=lambda: healthy_engine_probe,
+        interactive_evaluator=evaluator,
+    )
+
+    with TestClient(app) as client:
+        r_hang = client.post(
+            "/api/analysis/evaluate-position",
+            json={"moves_uci": ["e2e4"], "depth": 10, "multipv": 2},
+        )
+        assert r_hang.status_code == 503
+        assert hung.abort_count >= 1
+
+        # Next request recovers cleanly on fresh search
+        r_ok = client.post(
+            "/api/analysis/evaluate-position",
+            json={"moves_uci": ["d2d4"], "depth": 10, "multipv": 2},
+        )
+        assert r_ok.status_code == 200
+        assert r_ok.json()["eval_cp"] == 15
+
+    assert InteractiveEngineUnavailableError is not None
+
+
+def test_real_uci_analyzer_terminal_fast_path_spawns_zero_subprocesses(
+    valid_settings: Settings,
+    session_factory: Any,
+    healthy_engine_probe: Any,
+) -> None:
+    """Evaluating automatic terminal states must NEVER spawn a real Stockfish subprocess."""
+    real_analyzer = UCIEngineAnalyzer(
+        binary_path=valid_settings.stockfish_path,
+        threads=1,
+        hash_mb=64,
+    )
+    evaluator = InteractivePositionEvaluator(
+        settings=valid_settings,
+        analyzer=real_analyzer,
+    )
+    app = create_app(
+        settings=valid_settings,
+        session_factory=session_factory,
+        engine_health_fn=lambda: healthy_engine_probe,
+        interactive_evaluator=evaluator,
+    )
+
+    with TestClient(app) as client:
+        r = client.post(
+            "/api/analysis/evaluate-position",
+            json={"moves_uci": ["f2f3", "e7e5", "g2g4", "d8h4"]},
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert body["is_terminal"] is True
+        assert body["terminal_reason"] == "checkmate"
+        assert body["depth"] == 0
+        assert body["top_pvs"] == []
+        # Crucial assertion: Stockfish subprocess was NEVER launched!
+        assert real_analyzer._engine is None
 
 
 # ---------------------------------------------------------------------------

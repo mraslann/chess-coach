@@ -24,13 +24,13 @@ import type {
 } from "../api/types";
 import {
   buildMovePairRows,
+  buildPvTokens,
   extractClocksAtPly,
   formatAccuracy,
   formatClockSeconds,
   formatLocalDate,
   formatMoveCount,
   formatOutcomeSummary,
-  formatPvLine,
   formatResultLabel,
   formatTermination,
   formatTimeClass,
@@ -537,6 +537,7 @@ export function BoardStage({
     return () => {
       window.clearTimeout(timerId);
       controller.abort();
+      setLiveEvaluatingKey((prev) => (prev === requestKey ? null : prev));
     };
   }, [
     matchedDetail,
@@ -928,7 +929,7 @@ export function BoardStage({
       legality.terminalReason,
       legality.turnColor
     );
-    evalSource = inVariation ? "live" : hasEvaluationData ? "stored" : "live";
+    evalSource = inVariation ? "live" : "stored";
     evalWinProbWhite = term.winProbWhite;
     evalCp = term.evalCp;
     evalMate = term.evalMate;
@@ -1031,16 +1032,15 @@ export function BoardStage({
           : []
       : [];
 
-  const hintLineFormatted =
+  const betterPvTokens =
     showBestMoveHint && activeMainPlyObj && betterSanMoves.length > 0
-      ? formatPvLine(
+      ? buildPvTokens(
           betterSanMoves,
-          activeMainPlyObj.ply_number,
           activeMainPlyObj.side_to_move,
-          activeMainMoveNumber ?? undefined,
+          activeMainMoveNumber ?? Math.max(1, Math.ceil(activeMainPlyObj.ply_number / 2)),
           5
         )
-      : "";
+      : [];
 
   const hintWinLossPct =
     showBestMoveHint &&
@@ -1215,7 +1215,11 @@ export function BoardStage({
                     dests={legality.dests}
                     inCheck={legality.inCheck}
                     bestMoveArrow={bestMoveArrow}
-                    gameKey={matchedDetail?.id ?? game.id}
+                    gameKey={
+                      matchedDetail
+                        ? `loaded-${matchedDetail.id}`
+                        : `loading-${game.id}`
+                    }
                     syncVersion={boardSyncVersion}
                     onMove={handleBoardMove}
                   />
@@ -1608,23 +1612,41 @@ export function BoardStage({
                       </button>
                     )}
                   </div>
-                  {hintLineFormatted && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handlePreviewBetterLine(
-                          activeMainPlyObj.ply_number - 1,
-                          betterSanMoves,
-                          0
-                        )
-                      }
-                      className="w-full text-left text-[12px] leading-snug text-[#9A948A] hover:text-[#EFECE6] tabular transition-colors cursor-pointer"
+                  {betterPvTokens.length > 0 && (
+                    <div
+                      data-better-tokens="true"
+                      className="flex flex-wrap items-baseline gap-x-1 gap-y-0.5 text-[12px] leading-snug text-[#9A948A] tabular"
                     >
-                      <span>Better: </span>
-                      <span className="font-medium text-[#EFECE6]">
-                        {hintLineFormatted}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handlePreviewBetterLine(
+                            activeMainPlyObj.ply_number - 1,
+                            betterSanMoves,
+                            0
+                          )
+                        }
+                        className="text-[#9A948A] hover:text-[#EFECE6] transition-colors cursor-pointer"
+                      >
+                        Better:
+                      </button>
+                      {betterPvTokens.map((tok) => (
+                        <button
+                          key={`better-${tok.moveIndex}`}
+                          type="button"
+                          onClick={() =>
+                            handlePreviewBetterLine(
+                              activeMainPlyObj.ply_number - 1,
+                              betterSanMoves,
+                              tok.moveIndex
+                            )
+                          }
+                          className="font-medium text-[#EFECE6] hover:text-[#C89B54] hover:underline transition-colors cursor-pointer"
+                        >
+                          {tok.label}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
               )}

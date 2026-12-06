@@ -1,6 +1,6 @@
 import { RefreshCw } from "lucide-react";
 import type { PlayerColor, TerminalReason, TopPvLine } from "../../api/types";
-import { formatEvalReadout } from "../../utils/format";
+import { buildPvTokens, formatEvalReadout } from "../../utils/format";
 
 export interface EngineLinesStripProps {
   source: "stored" | "live" | "none";
@@ -37,39 +37,6 @@ function formatTerminalLabel(reason: TerminalReason | null): string {
   }
 }
 
-interface FormattedPvToken {
-  label: string;
-  moveIndex: number;
-}
-
-function buildPvTokens(
-  sanLine: string[],
-  sideToMove: PlayerColor,
-  startMoveNumber: number,
-  maxPlies = 6
-): FormattedPvToken[] {
-  const tokens: FormattedPvToken[] = [];
-  let moveNum = Math.max(1, startMoveNumber);
-  let side: PlayerColor = sideToMove;
-  const limit = Math.min(sanLine.length, maxPlies);
-
-  for (let i = 0; i < limit; i += 1) {
-    const san = sanLine[i];
-    if (side === "white") {
-      tokens.push({ label: `${moveNum}. ${san}`, moveIndex: i });
-      side = "black";
-    } else {
-      tokens.push({
-        label: i === 0 ? `${moveNum}… ${san}` : san,
-        moveIndex: i,
-      });
-      side = "white";
-      moveNum += 1;
-    }
-  }
-  return tokens;
-}
-
 export function EngineLinesStrip({
   source,
   inVariation,
@@ -88,14 +55,19 @@ export function EngineLinesStrip({
   onPreviewPv,
 }: EngineLinesStripProps) {
   const title =
-    inVariation && !liveEngineEnabled && source !== "live"
-      ? "Live evaluation paused"
-      : source === "live" || inVariation
-        ? "Live variation"
-        : "Engine lines";
+    !inVariation && isTerminal
+      ? "Game over"
+      : inVariation && !liveEngineEnabled && source !== "live"
+        ? "Live evaluation paused"
+        : source === "live" || inVariation
+          ? "Live variation"
+          : "Engine lines";
 
   const metaParts: string[] = [engineName];
-  if (isEvaluating) {
+  if (!inVariation && isTerminal) {
+    metaParts.length = 0;
+    metaParts.push("Final position");
+  } else if (isEvaluating) {
     metaParts.push("Evaluating…");
   } else if (source === "live") {
     metaParts.push("Live");
