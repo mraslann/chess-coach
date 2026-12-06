@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = "0001_initial_foundation"
@@ -151,7 +152,12 @@ def upgrade() -> None:
         sa.Column("opening_name", sa.String(length=255), nullable=True),
         sa.Column("ply_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("pgn", sa.Text(), nullable=False),
-        sa.Column("analysis_status", sa.String(length=16), nullable=False, server_default="pending"),
+        sa.Column(
+            "analysis_status",
+            sa.String(length=16),
+            nullable=False,
+            server_default="pending",
+        ),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("ply_count >= 0", name="ck_games_ply_count"),
         sa.CheckConstraint(

@@ -353,6 +353,13 @@ def commit_game_analysis(
     summary_row.missed_opportunity_count = summary_data.missed_opportunity_count
     summary_row.critical_moments_count = summary_data.critical_moments_count
     summary_row.time_trouble_moves_count = summary_data.time_trouble_moves_count
+    summary_row.tt_blunder_count = summary_data.tt_blunder_count
+    summary_row.tt_mistake_count = summary_data.tt_mistake_count
+    summary_row.tt_accuracy_sum = summary_data.tt_accuracy_sum
+    summary_row.normal_clock_moves_count = summary_data.normal_clock_moves_count
+    summary_row.normal_clock_blunder_count = summary_data.normal_clock_blunder_count
+    summary_row.normal_clock_mistake_count = summary_data.normal_clock_mistake_count
+    summary_row.normal_clock_accuracy_sum = summary_data.normal_clock_accuracy_sum
     summary_row.peak_win_prob = summary_data.peak_win_prob
     summary_row.worst_win_prob = summary_data.worst_win_prob
     summary_row.peak_advantage_cp = summary_data.peak_advantage_cp

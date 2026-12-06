@@ -65,6 +65,7 @@ class ParsedGame:
     ply_count: int
     pgn: str
     plies: list[ParsedPly] = field(default_factory=list)
+    opening_family_key: str = "unclassified"
 
 
 class PlatformAdapter(Protocol):

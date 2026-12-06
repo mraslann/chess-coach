@@ -10,14 +10,27 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.analytics.overview_service import (
+    WINNING_CONVERSION_THRESHOLD,
+    WORSE_DEFENSE_THRESHOLD,
+)
+from app.analytics.terminations import (
+    CATEGORY_TO_CODES,
+    KNOWN_DECISIVE_CODES,
+    KNOWN_DRAW_CODES,
+)
 from app.api import get_db_session, get_local_user
-from app.models import AnalysisJob, Game, User
+from app.models import AnalysisJob, Game, GameAnalysisSummary, User
 from app.schemas import (
+    ConversionBucket,
+    DefenseBucket,
     GameAnalysisSummaryRead,
     GameDetail,
     GameListResponse,
+    GamePhase,
     GamePlyRead,
     GameSummary,
+    TerminationCategoryLiteral,
 )
 
 router = APIRouter(prefix="/api/games", tags=["games"])
@@ -89,10 +102,26 @@ def list_games(
     time_class: Literal["bullet", "blitz", "rapid", "daily"] | None = Query(default=None),
     color: Literal["white", "black"] | None = Query(default=None),
     result: Literal["win", "loss", "draw"] | None = Query(default=None),
+    rated: bool | None = Query(default=None),
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
     played_from: datetime | None = Query(default=None),
     played_to: datetime | None = Query(default=None),
+    played_before: datetime | None = Query(default=None),
+    snapshot_max_played_at: datetime | None = Query(default=None),
+    snapshot_max_game_id: int | None = Query(default=None, ge=1),
+    window_min_played_at: datetime | None = Query(default=None),
+    window_min_game_id: int | None = Query(default=None, ge=1),
+    window_before_played_at: datetime | None = Query(default=None),
+    window_before_game_id: int | None = Query(default=None, ge=1),
+    opening_family: str | None = Query(default=None),
+    termination_category: TerminationCategoryLiteral | None = Query(default=None),
+    analyzed_only: bool | None = Query(default=None),
+    has_player_moves: bool | None = Query(default=None),
+    phase_present: GamePhase | None = Query(default=None),
+    conversion_bucket: ConversionBucket | None = Query(default=None),
+    defense_bucket: DefenseBucket | None = Query(default=None),
+    time_trouble_only: bool | None = Query(default=None),
     search: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
@@ -124,6 +153,7 @@ def list_games(
         )
 
     filters = [Game.user_id == user.id]
+    needs_summary_join = False
 
     if time_class is not None:
         filters.append(Game.time_class == time_class)
@@ -131,10 +161,125 @@ def list_games(
         filters.append(Game.player_color == color)
     if result is not None:
         filters.append(Game.player_result == result)
+    if rated is not None:
+        filters.append(Game.rated.is_(rated))
     if start_dt is not None:
         filters.append(Game.played_at >= start_dt)
     if end_dt is not None:
         filters.append(Game.played_at <= end_dt)
+    if played_before is not None:
+        filters.append(Game.played_at < _to_utc(played_before))
+
+    # Immutable snapshot upper ceiling: (played_at, id) <= (max_ts, max_id)
+    if snapshot_max_played_at is not None:
+        snap_ts = _to_utc(snapshot_max_played_at)
+        if snapshot_max_game_id is not None:
+            filters.append(
+                and_(
+                    Game.played_at <= snap_ts,
+                    or_(Game.played_at < snap_ts, Game.id <= snapshot_max_game_id),
+                )
+            )
+        else:
+            filters.append(Game.played_at <= snap_ts)
+
+    # Count-window Recent inclusive lower bound: (played_at, id) >= (min_ts, min_id)
+    if window_min_played_at is not None:
+        min_ts = _to_utc(window_min_played_at)
+        if window_min_game_id is not None:
+            filters.append(
+                and_(
+                    Game.played_at >= min_ts,
+                    or_(Game.played_at > min_ts, Game.id >= window_min_game_id),
+                )
+            )
+        else:
+            filters.append(Game.played_at >= min_ts)
+
+    # Count-window Prior Baseline strict upper bound: (played_at, id) < (before_ts, before_id)
+    if window_before_played_at is not None:
+        before_ts = _to_utc(window_before_played_at)
+        if window_before_game_id is not None:
+            filters.append(
+                and_(
+                    Game.played_at <= before_ts,
+                    or_(Game.played_at < before_ts, Game.id < window_before_game_id),
+                )
+            )
+        else:
+            filters.append(Game.played_at < before_ts)
+
+    if opening_family is not None:
+        cleaned_family = opening_family.strip()
+        if cleaned_family:
+            filters.append(Game.opening_family_key == cleaned_family)
+
+    if termination_category is not None:
+        if termination_category == "other":
+            if result == "draw":
+                filters.append(Game.termination.notin_(KNOWN_DRAW_CODES))
+            elif result in ("win", "loss"):
+                filters.append(Game.termination.notin_(KNOWN_DECISIVE_CODES))
+            else:
+                filters.append(
+                    or_(
+                        and_(
+                            Game.player_result == "draw",
+                            Game.termination.notin_(KNOWN_DRAW_CODES),
+                        ),
+                        and_(
+                            Game.player_result != "draw",
+                            Game.termination.notin_(KNOWN_DECISIVE_CODES),
+                        ),
+                    )
+                )
+        else:
+            codes = CATEGORY_TO_CODES[termination_category]
+            filters.append(Game.termination.in_(codes))
+
+    require_analyzed = bool(
+        analyzed_only
+        or has_player_moves
+        or phase_present is not None
+        or conversion_bucket is not None
+        or defense_bucket is not None
+        or time_trouble_only
+    )
+    if require_analyzed:
+        needs_summary_join = True
+        filters.append(Game.analysis_status == "analyzed")
+        filters.append(Game.ply_count >= 1)
+
+    if has_player_moves:
+        filters.append(GameAnalysisSummary.player_accuracy.is_not(None))
+
+    if phase_present == "opening":
+        filters.append(GameAnalysisSummary.opening_accuracy.is_not(None))
+    elif phase_present == "middlegame":
+        filters.append(GameAnalysisSummary.middlegame_accuracy.is_not(None))
+    elif phase_present == "endgame":
+        filters.append(GameAnalysisSummary.endgame_accuracy.is_not(None))
+
+    if conversion_bucket is not None:
+        filters.append(GameAnalysisSummary.peak_win_prob.is_not(None))
+        filters.append(GameAnalysisSummary.peak_win_prob >= WINNING_CONVERSION_THRESHOLD)
+        if conversion_bucket == "winning_converted":
+            filters.append(Game.player_result == "win")
+        elif conversion_bucket == "winning_unconverted":
+            filters.append(Game.player_result.in_(("draw", "loss")))
+
+    if defense_bucket is not None:
+        filters.append(GameAnalysisSummary.worst_win_prob.is_not(None))
+        filters.append(GameAnalysisSummary.worst_win_prob <= WORSE_DEFENSE_THRESHOLD)
+        if defense_bucket == "worse_saved":
+            filters.append(Game.player_result.in_(("win", "draw")))
+        elif defense_bucket == "worse_lost":
+            filters.append(Game.player_result == "loss")
+
+    if time_trouble_only:
+        filters.append(Game.time_class != "daily")
+        filters.append(GameAnalysisSummary.time_trouble_moves_count.is_not(None))
+        filters.append(GameAnalysisSummary.time_trouble_moves_count > 0)
 
     cleaned_search = (search or "").strip()
     if cleaned_search:
@@ -155,14 +300,18 @@ def list_games(
             )
         )
 
-    total = int(db.scalar(select(func.count(Game.id)).where(*filters)) or 0)
+    count_stmt = select(func.count(Game.id)).select_from(Game)
+    list_stmt = select(Game).options(selectinload(Game.analysis_summary))
+    if needs_summary_join:
+        count_stmt = count_stmt.join(GameAnalysisSummary, GameAnalysisSummary.game_id == Game.id)
+        list_stmt = list_stmt.join(GameAnalysisSummary, GameAnalysisSummary.game_id == Game.id)
+
+    total = int(db.scalar(count_stmt.where(*filters)) or 0)
     total_pages = math.ceil(total / page_size) if total > 0 else 0
     offset = (page - 1) * page_size
 
     games = db.scalars(
-        select(Game)
-        .options(selectinload(Game.analysis_summary))
-        .where(*filters)
+        list_stmt.where(*filters)
         .order_by(Game.played_at.desc(), Game.id.desc())
         .offset(offset)
         .limit(page_size)

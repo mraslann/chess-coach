@@ -11,28 +11,35 @@ import {
   getGames,
   getHealth,
   getLatestSyncRun,
+  getOverview,
   isAbortError,
   triggerSync,
   unlinkAccount,
   updateAnalysisSettings,
 } from "./api/client";
 import {
+  DEFAULT_OVERVIEW_FILTERS,
   EMPTY_GAME_FILTERS,
   type AnalysisStatus,
   type BatchAnalysisScope,
   type DepthPreset,
   type GameDetail,
+  type GameDrilldownDescriptor,
   type GameFiltersState,
   type GameListItem,
   type HealthResponse,
   type LinkedAccountSummary,
+  type OverviewFilterSlice,
+  type OverviewResponse,
   type PaginatedGamesResponse,
   type SyncMode,
   type SyncRun,
+  type WorkspaceTab,
 } from "./api/types";
 import { BoardStage } from "./components/BoardStage";
 import { GameRail } from "./components/GameRail";
 import { OnboardingView } from "./components/OnboardingView";
+import { OverviewView } from "./components/overview/OverviewView";
 import { TopStudioBar } from "./components/TopStudioBar";
 import { UnlinkAccountDialog } from "./components/UnlinkAccountDialog";
 import {
@@ -105,7 +112,21 @@ export function App() {
     null
   );
 
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
+  const [overviewFilters, setOverviewFilters] = useState<OverviewFilterSlice>(
+    DEFAULT_OVERVIEW_FILTERS
+  );
+  const [overviewData, setOverviewData] = useState<OverviewResponse | null>(
+    null
+  );
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewRefreshing, setOverviewRefreshing] = useState(false);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [overviewRefreshNonce, setOverviewRefreshNonce] = useState(0);
+
   const [filters, setFilters] = useState<GameFiltersState>(EMPTY_GAME_FILTERS);
+  const [activeDrilldown, setActiveDrilldown] =
+    useState<GameDrilldownDescriptor | null>(null);
   const [page, setPage] = useState(1);
 
   const [gamesData, setGamesData] = useState<PaginatedGamesResponse | null>(
@@ -132,6 +153,7 @@ export function App() {
   const [unlinkOpen, setUnlinkOpen] = useState(false);
 
   const hasLoadedGamesRef = useRef(false);
+  const hasLoadedOverviewRef = useRef(false);
   const detailCacheRef = useRef<Map<number, GameDetail>>(new Map());
   const lastSyncProgressRef = useRef<{
     id: number;
@@ -204,6 +226,9 @@ export function App() {
 
         if (countChanged || selectedTransitioned) {
           setGamesRefreshNonce((n) => n + 1);
+        }
+        if (countChanged) {
+          setOverviewRefreshNonce((n) => n + 1);
         }
 
         if (
@@ -316,6 +341,7 @@ export function App() {
             };
             if (run.games_imported > 0 || run.archives_processed > 0) {
               setGamesRefreshNonce((n) => n + 1);
+              setOverviewRefreshNonce((n) => n + 1);
             }
           }
 
@@ -324,6 +350,7 @@ export function App() {
             await refreshAccounts();
             await refreshAnalysisStatus();
             setGamesRefreshNonce((n) => n + 1);
+            setOverviewRefreshNonce((n) => n + 1);
             return;
           }
         }
@@ -362,9 +389,51 @@ export function App() {
     return () => controller.abort();
   }, [accountId, refreshAnalysisStatus]);
 
-  const dateRangeInvalid = isDateRangeInvalid(filters.dateFrom, filters.dateTo);
+  // Fetch Player Overview silently in place whenever slice filters, account, or refresh nonce change
+  useEffect(() => {
+    if (accountId === null) {
+      hasLoadedOverviewRef.current = false;
+      setOverviewData(null);
+      setOverviewLoading(false);
+      setOverviewRefreshing(false);
+      setOverviewError(null);
+      return;
+    }
 
-  // Fetch games whenever filters, page, account, or refresh nonce change
+    const controller = new AbortController();
+    if (!hasLoadedOverviewRef.current) {
+      setOverviewLoading(true);
+    } else {
+      setOverviewRefreshing(true);
+    }
+    setOverviewError(null);
+
+    getOverview(overviewFilters, controller.signal)
+      .then((response) => {
+        hasLoadedOverviewRef.current = true;
+        setOverviewData(response);
+        setOverviewError(null);
+      })
+      .catch((err) => {
+        if (isAbortError(err)) return;
+        setOverviewError(
+          getErrorMessage(err, "Unable to load player overview.")
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setOverviewLoading(false);
+          setOverviewRefreshing(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [accountId, overviewFilters, overviewRefreshNonce]);
+
+  const dateRangeInvalid =
+    !activeDrilldown && isDateRangeInvalid(filters.dateFrom, filters.dateTo);
+
+  // Fetch games whenever filters, active drill-down, page, account, or refresh nonce change
   useEffect(() => {
     if (dateRangeInvalid) {
       setGamesLoading(false);
@@ -382,6 +451,7 @@ export function App() {
 
     getGames({
       filters,
+      drilldown: activeDrilldown,
       page,
       pageSize: PAGE_SIZE,
       signal: controller.signal,
@@ -403,7 +473,7 @@ export function App() {
       });
 
     return () => controller.abort();
-  }, [filters, page, gamesRefreshNonce, accountId, dateRangeInvalid]);
+  }, [filters, activeDrilldown, page, gamesRefreshNonce, accountId, dateRangeInvalid]);
 
   const games = useMemo(() => gamesData?.items ?? [], [gamesData]);
 
@@ -531,9 +601,9 @@ export function App() {
     return () => controller.abort();
   }, [selectedGameId, detailRetryNonce]);
 
-  // Global keyboard shortcuts: L toggles Focus Mode; ArrowUp/ArrowDown step games
+  // Global keyboard shortcuts (Games tab ONLY per FR-015): L toggles Focus Mode; ArrowUp/ArrowDown step games
   useEffect(() => {
-    if (!account || unlinkOpen) {
+    if (!account || unlinkOpen || activeTab !== "games") {
       return;
     }
 
@@ -595,19 +665,24 @@ export function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [account, games, selectedGameId, unlinkOpen]);
+  }, [account, activeTab, games, selectedGameId, unlinkOpen]);
 
   const handleConnect = useCallback(
     async (username: string) => {
       const created = await connectChessCom(username);
       detailCacheRef.current.clear();
+      hasLoadedOverviewRef.current = false;
       setAccount(created);
       setLatestSync(created.latest_sync_run);
       setSyncError(null);
       setDismissedSyncRunId(null);
       setAnalysisPopoverError(null);
       setStageAnalyzeError(null);
+      setActiveTab("overview");
+      setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
+      setOverviewData(null);
       setFilters(EMPTY_GAME_FILTERS);
+      setActiveDrilldown(null);
       setPage(1);
       setRailOpen(true);
       setMobileView("list");
@@ -616,6 +691,7 @@ export function App() {
       await refreshAccounts();
       await refreshAnalysisStatus();
       setGamesRefreshNonce((n) => n + 1);
+      setOverviewRefreshNonce((n) => n + 1);
     },
     [refreshAccounts, refreshAnalysisStatus]
   );
@@ -648,6 +724,7 @@ export function App() {
     if (!account) return;
     await unlinkAccount(account.id);
     detailCacheRef.current.clear();
+    hasLoadedOverviewRef.current = false;
     setAccount(null);
     setLatestSync(null);
     setSyncError(null);
@@ -657,7 +734,12 @@ export function App() {
     setStageAnalyzeError(null);
     lastSyncProgressRef.current = null;
     prevAnalysisRef.current = null;
+    setActiveTab("overview");
+    setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
+    setOverviewData(null);
+    setOverviewError(null);
     setFilters(EMPTY_GAME_FILTERS);
+    setActiveDrilldown(null);
     setPage(1);
     setSelectedGameId(null);
     setSelectedDetail(null);
@@ -761,14 +843,42 @@ export function App() {
   );
 
   const handleFiltersChange = useCallback((next: GameFiltersState) => {
+    setActiveDrilldown(null);
     setFilters(next);
     setPage(1);
   }, []);
 
   const handleResetFilters = useCallback(() => {
+    setActiveDrilldown(null);
     setFilters(EMPTY_GAME_FILTERS);
     setPage(1);
   }, []);
+
+  const handleClearDrilldown = useCallback(() => {
+    setActiveDrilldown(null);
+    setPage(1);
+  }, []);
+
+  const handleOverviewDrilldown = useCallback(
+    (descriptor: GameDrilldownDescriptor) => {
+      setFilters(EMPTY_GAME_FILTERS);
+      setActiveDrilldown(descriptor);
+      setPage(1);
+      setSelectedGameId(null);
+      setRailOpen(true);
+      setMobileView("list");
+      setActiveTab("games");
+    },
+    []
+  );
+
+  const handleRetryOverview = useCallback(() => {
+    if (health === null) {
+      void fetchHealth();
+    }
+    void refreshAccounts();
+    setOverviewRefreshNonce((n) => n + 1);
+  }, [health, fetchHealth, refreshAccounts]);
 
   const handleRetryLoad = useCallback(() => {
     if (health === null) {
@@ -804,11 +914,13 @@ export function App() {
   }, [isDesktop]);
 
   const handleBrandClick = useCallback(() => {
-    setRailOpen(true);
-    setMobileView("list");
-  }, []);
+    if (account) {
+      setActiveTab("overview");
+    }
+  }, [account]);
 
-  const activeFilterCount = countActiveFilters(filters);
+  const activeFilterCount =
+    countActiveFilters(filters) + (activeDrilldown ? 1 : 0);
   const userAgentConfigured =
     health === null ? true : health.chesscom_user_agent.configured;
   const showUserAgentWarning =
@@ -841,7 +953,13 @@ export function App() {
   );
 
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-[#121110] text-[#EFECE6] text-sm">
+    <div
+      className={`${
+        account && activeTab === "overview"
+          ? "min-h-screen"
+          : "h-screen overflow-hidden"
+      } flex flex-col bg-[#121110] text-[#EFECE6] text-sm`}
+    >
       {/* Non-fatal CHESSCOM_USER_AGENT configuration strip */}
       {showUserAgentWarning && (
         <div
@@ -884,6 +1002,8 @@ export function App() {
       {/* Single 52px Top Studio Bar (+ 2px brass hairline directly below while syncing) */}
       <TopStudioBar
         account={account}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
         latestSync={latestSync}
         health={health}
         healthError={healthError}
@@ -965,6 +1085,28 @@ export function App() {
           userAgentConfigured={userAgentConfigured}
           onConnect={handleConnect}
         />
+      ) : activeTab === "overview" ? (
+        <OverviewView
+          account={account}
+          filters={overviewFilters}
+          onFiltersChange={setOverviewFilters}
+          data={overviewData}
+          loading={overviewLoading}
+          refreshing={overviewRefreshing}
+          error={overviewError}
+          isSyncing={isSyncing}
+          analysisStatus={analysisStatus}
+          analysisBusy={analysisPopoverBusy}
+          onRetry={handleRetryOverview}
+          onSyncNow={() => {
+            void handleTriggerSync("incremental");
+          }}
+          onAnalyzeLatest50={() => handleEnqueueBatchAnalysis("latest_50")}
+          onResumeAnalysis={() =>
+            handleUpdateAnalysisSettings({ background_paused: false })
+          }
+          onDrilldown={handleOverviewDrilldown}
+        />
       ) : (
         <main className="flex-1 min-h-0 flex overflow-hidden">
           <GameRail
@@ -973,6 +1115,8 @@ export function App() {
             selectedGameId={selectedGameId}
             onSelectGame={handleSelectGame}
             filters={filters}
+            activeDrilldown={activeDrilldown}
+            onClearDrilldown={handleClearDrilldown}
             onFiltersChange={handleFiltersChange}
             onResetFilters={handleResetFilters}
             activeFilterCount={activeFilterCount}
@@ -997,7 +1141,7 @@ export function App() {
             detail={selectedDetail}
             detailLoading={detailLoading}
             detailError={detailError}
-            isVisible={isDesktop || mobileView === "board"}
+            isVisible={activeTab === "games" && (isDesktop || mobileView === "board")}
             engineName={health?.engine.name?.trim() || "Stockfish 17.1"}
             defaultDepth={analysisStatus?.default_depth ?? 14}
             minDepth={analysisStatus?.min_depth ?? 10}

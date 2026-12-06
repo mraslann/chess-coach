@@ -242,3 +242,403 @@ export const EMPTY_GAME_FILTERS: GameFiltersState = {
   dateTo: "",
   search: "",
 };
+
+// ---------------------------------------------------------------------------
+// Spec 003: Player Overview & Overall vs. Recent Trends types
+// ---------------------------------------------------------------------------
+
+export type WorkspaceTab = "overview" | "games";
+export type OverviewTimeClassFilter = "all" | TimeClass;
+export type OverviewColorFilter = "both" | PlayerColor;
+export type OverviewRatedScope = "rated_only" | "all";
+export type OverviewWindowType =
+  | "last_30_games"
+  | "last_50_games"
+  | "last_30_days"
+  | "last_90_days";
+export type OverviewWindowSlice = "overall" | "recent" | "baseline";
+export type ConfidenceLevel = "insufficient" | "low" | "moderate" | "high";
+export type EligibleConfidence = "low" | "moderate" | "high";
+export type MetricStatus = "ok" | "insufficient_data" | "not_applicable";
+export type TerminationCategory =
+  | "checkmate"
+  | "resignation"
+  | "timeout"
+  | "abandonment"
+  | "agreement"
+  | "stalemate"
+  | "repetition"
+  | "insufficient_material"
+  | "fifty_move"
+  | "other";
+export type ConversionBucket =
+  | "winning_all"
+  | "winning_converted"
+  | "winning_unconverted";
+export type DefenseBucket = "worse_all" | "worse_saved" | "worse_lost";
+export type SignalDirection =
+  | "improvement"
+  | "regression"
+  | "persistent_pattern";
+export type SignalCategory =
+  | "results"
+  | "accuracy"
+  | "phase"
+  | "errors"
+  | "conversion"
+  | "defense"
+  | "time_management"
+  | "termination"
+  | "opening";
+export type SignalUnit = "pp" | "%" | "cp" | "per_100_moves" | "per_game";
+
+export interface OverviewFilterSlice {
+  time_class: OverviewTimeClassFilter;
+  color: OverviewColorFilter;
+  rated: OverviewRatedScope;
+  window: OverviewWindowType;
+  rating_time_class: TimeClass | null;
+}
+
+export const DEFAULT_OVERVIEW_FILTERS: OverviewFilterSlice = {
+  time_class: "all",
+  color: "both",
+  rated: "rated_only",
+  window: "last_30_games",
+  rating_time_class: null,
+};
+
+export interface WindowPartitionSummary {
+  computed_at: string;
+  window: OverviewWindowType;
+  snapshot_max_played_at: string | null;
+  snapshot_max_game_id: number | null;
+  recent_min_played_at: string | null;
+  recent_min_game_id: number | null;
+  cutoff_played_at: string | null;
+  overall_games: number;
+  recent_games: number;
+  baseline_games: number;
+  overall_analyzed: number;
+  recent_analyzed: number;
+  baseline_analyzed: number;
+  total_archive_games: number;
+  unrated_games_in_slice: number;
+}
+
+export interface MetricComparison {
+  overall: number | null;
+  recent: number | null;
+  baseline: number | null;
+  delta: number | null;
+  sample_overall: number;
+  sample_recent: number;
+  sample_baseline: number;
+  min_sample_required: number;
+  confidence: ConfidenceLevel;
+  status: MetricStatus;
+}
+
+export interface GameDrilldownDescriptor {
+  label: string;
+  expected_count: number;
+  time_class: TimeClass | null;
+  color: PlayerColor | null;
+  rated: boolean | null;
+  window_slice: OverviewWindowSlice;
+  snapshot_max_played_at: string | null;
+  snapshot_max_game_id: number | null;
+  window_min_played_at: string | null;
+  window_min_game_id: number | null;
+  window_before_played_at: string | null;
+  window_before_game_id: number | null;
+  played_from: string | null;
+  played_before: string | null;
+  opening_family: string | null;
+  result: PlayerResult | null;
+  termination_category: TerminationCategory | null;
+  analyzed_only: boolean;
+  has_player_moves: boolean;
+  phase_present: MovePhase | null;
+  conversion_bucket: ConversionBucket | null;
+  defense_bucket: DefenseBucket | null;
+  time_trouble_only: boolean;
+}
+
+export interface RecordSplit {
+  wins: number;
+  draws: number;
+  losses: number;
+  total: number;
+  score_pct: number | null;
+}
+
+export interface ArchiveRecordSummary {
+  overall: RecordSplit;
+  recent: RecordSplit;
+  baseline: RecordSplit;
+  score_comparison: MetricComparison;
+  recent_drilldown: GameDrilldownDescriptor;
+  overall_drilldown: GameDrilldownDescriptor;
+}
+
+export interface ColorBreakdownItem {
+  color: PlayerColor;
+  overall: RecordSplit;
+  recent: RecordSplit;
+  baseline: RecordSplit;
+  score_comparison: MetricComparison;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface TimeControlBreakdownItem {
+  time_class: TimeClass;
+  overall: RecordSplit;
+  recent: RecordSplit;
+  baseline: RecordSplit;
+  score_comparison: MetricComparison;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface RatingPoolOption {
+  time_class: TimeClass;
+  rated_games_count: number;
+  current_rating: number;
+}
+
+export interface RatingPoint {
+  played_at: string;
+  rating: number;
+  partition: "baseline" | "recent";
+  game_id: number;
+  bucket_games: number;
+  min_rating: number;
+  max_rating: number;
+}
+
+export interface RatingTrajectory {
+  active_time_class: TimeClass | null;
+  available_pools: RatingPoolOption[];
+  current_rating: number | null;
+  period_high: number | null;
+  period_low: number | null;
+  recent_net_change: number | null;
+  total_rated_games: number;
+  recent_rated_games: number;
+  baseline_rated_games: number;
+  recent_boundary_index: number | null;
+  recent_boundary_played_at: string | null;
+  bucketed: boolean;
+  points: RatingPoint[];
+}
+
+export interface PartitionCounts {
+  overall: number;
+  recent: number;
+  baseline: number;
+}
+
+export interface TerminationCategoryItem {
+  category: TerminationCategory;
+  label: string;
+  count_overall: number;
+  count_recent: number;
+  count_baseline: number;
+  share: MetricComparison;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface TerminationProfile {
+  wins_total: PartitionCounts;
+  losses_total: PartitionCounts;
+  draws_total: PartitionCounts;
+  draw_rate: MetricComparison;
+  win_categories: TerminationCategoryItem[];
+  loss_categories: TerminationCategoryItem[];
+  draw_categories: TerminationCategoryItem[];
+}
+
+export interface OpeningFamilyPerformance {
+  color: PlayerColor;
+  family_key: string;
+  display_name: string;
+  eco_range: string | null;
+  total_games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  overall_score_pct: number;
+  recent_games: number;
+  recent_score_pct: number | null;
+  baseline_games: number;
+  baseline_score_pct: number | null;
+  delta_score_pct: number | null;
+  confidence: ConfidenceLevel;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface OpeningRepertoire {
+  white: OpeningFamilyPerformance[];
+  black: OpeningFamilyPerformance[];
+}
+
+export interface ArchiveTrends {
+  record: ArchiveRecordSummary;
+  color_breakdown: ColorBreakdownItem[];
+  time_control_breakdown: TimeControlBreakdownItem[];
+  rating_trajectory: RatingTrajectory;
+  terminations: TerminationProfile;
+  openings: OpeningRepertoire;
+}
+
+export interface EngineCoverage {
+  total_matching_games: number;
+  analyzed_matching_games: number;
+  recent_total_games: number;
+  recent_analyzed_games: number;
+  baseline_total_games: number;
+  baseline_analyzed_games: number;
+  eligible_player_move_games_overall: number;
+  eligible_player_move_games_recent: number;
+  eligible_player_move_games_baseline: number;
+  has_sufficient_comparison_coverage: boolean;
+}
+
+export interface PhaseMetric {
+  accuracy: MetricComparison;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface PhaseAccuracies {
+  opening: PhaseMetric;
+  middlegame: PhaseMetric;
+  endgame: PhaseMetric;
+}
+
+export interface ErrorProfile {
+  total_player_moves_overall: number;
+  total_player_moves_recent: number;
+  total_player_moves_baseline: number;
+  blunders_per_game: MetricComparison;
+  blunders_per_100: MetricComparison;
+  mistakes_per_game: MetricComparison;
+  mistakes_per_100: MetricComparison;
+  inaccuracies_per_game: MetricComparison;
+  inaccuracies_per_100: MetricComparison;
+  missed_opportunities_per_game: MetricComparison;
+  missed_opportunities_per_100: MetricComparison;
+  blunders_mistakes_per_100: MetricComparison;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface ConversionWindowStats {
+  winning_games: number;
+  converted: number;
+  unconverted: number;
+  drawn: number;
+  lost: number;
+  rate_pct: number | null;
+}
+
+export interface ConversionTrends {
+  overall: ConversionWindowStats;
+  recent: ConversionWindowStats;
+  baseline: ConversionWindowStats;
+  comparison: MetricComparison;
+  converted_drilldown: GameDrilldownDescriptor;
+  unconverted_drilldown: GameDrilldownDescriptor;
+  all_drilldown: GameDrilldownDescriptor;
+}
+
+export interface DefenseWindowStats {
+  worse_games: number;
+  saved: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  rate_pct: number | null;
+}
+
+export interface DefenseTrends {
+  overall: DefenseWindowStats;
+  recent: DefenseWindowStats;
+  baseline: DefenseWindowStats;
+  comparison: MetricComparison;
+  saved_drilldown: GameDrilldownDescriptor;
+  lost_drilldown: GameDrilldownDescriptor;
+  all_drilldown: GameDrilldownDescriptor;
+}
+
+export interface TimeManagementWindowMetrics {
+  clocked_analyzed_games: number;
+  games_with_time_trouble: number;
+  time_trouble_game_rate_pct: number | null;
+  tt_moves: number;
+  tt_games: number;
+  tt_blunder_rate_per_100: number | null;
+  tt_error_rate_per_100: number | null;
+  tt_accuracy: number | null;
+  normal_moves: number;
+  normal_games: number;
+  normal_blunder_rate_per_100: number | null;
+  normal_error_rate_per_100: number | null;
+  normal_accuracy: number | null;
+  penalty_error_rate_delta: number | null;
+  penalty_accuracy_delta: number | null;
+  within_slice_confidence: ConfidenceLevel;
+  within_slice_status: MetricStatus;
+}
+
+export interface TimeManagementTrends {
+  status: MetricStatus;
+  not_applicable_reason: string | null;
+  overall: TimeManagementWindowMetrics;
+  recent: TimeManagementWindowMetrics;
+  baseline: TimeManagementWindowMetrics;
+  game_rate_comparison: MetricComparison;
+  tt_error_rate_comparison: MetricComparison;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface EngineTrends {
+  coverage: EngineCoverage;
+  overall_accuracy: MetricComparison;
+  overall_accuracy_drilldown: GameDrilldownDescriptor;
+  player_acpl: MetricComparison;
+  phases: PhaseAccuracies;
+  errors: ErrorProfile;
+  conversion: ConversionTrends;
+  defense: DefenseTrends;
+  time_management: TimeManagementTrends;
+}
+
+export interface KeySignal {
+  signal_id: string;
+  category: SignalCategory;
+  metric_key: string;
+  direction: SignalDirection;
+  confidence: EligibleConfidence;
+  effect_ratio: number;
+  unit: SignalUnit;
+  headline: string;
+  detail: string;
+  recent_value: number | null;
+  baseline_value: number | null;
+  delta: number | null;
+  overall_value: number | null;
+  comparison_value: number | null;
+  sample_recent: number | null;
+  sample_baseline: number | null;
+  sample_overall: number | null;
+  sample_comparison: number | null;
+  sample_games: number | null;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface OverviewResponse {
+  filters: OverviewFilterSlice;
+  partition: WindowPartitionSummary;
+  key_signals: KeySignal[];
+  archive: ArchiveTrends;
+  engine: EngineTrends;
+}

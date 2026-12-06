@@ -692,7 +692,94 @@ def test_aggregate_game_summary_zero_ply_and_one_ply_and_extremes() -> None:
     assert full.best_count == 2
     assert full.critical_moments_count == 1
     assert full.time_trouble_moves_count == 1
+    assert full.tt_blunder_count == 0
+    assert full.tt_mistake_count == 0
+    assert full.tt_accuracy_sum == pytest.approx(100.0)
+    assert full.normal_clock_moves_count == 1
+    assert full.normal_clock_blunder_count == 0
+    assert full.normal_clock_mistake_count == 0
+    assert full.normal_clock_accuracy_sum == pytest.approx(100.0)
     assert full.peak_win_prob == pytest.approx(100.0)
     assert full.worst_win_prob == pytest.approx(18.7)
     assert full.peak_advantage_cp == 1000
     assert full.worst_deficit_cp == -400
+
+
+def test_aggregate_game_summary_tt_and_normal_rollups_and_daily_exclusion() -> None:
+    plies = [
+        ScoredPlyInput(
+            side_to_move="white",
+            eval_cp=20,
+            eval_mate=None,
+            eval_win_prob_white=52.0,
+            win_prob_loss=25.0,
+            cpl=220,
+            phase="middlegame",
+            classification="blunder",
+            is_critical=True,
+            is_time_trouble=True,
+        ),
+        ScoredPlyInput(
+            side_to_move="white",
+            eval_cp=-10,
+            eval_mate=None,
+            eval_win_prob_white=49.0,
+            win_prob_loss=12.0,
+            cpl=90,
+            phase="endgame",
+            classification="mistake",
+            is_critical=False,
+            is_time_trouble=True,
+        ),
+        ScoredPlyInput(
+            side_to_move="white",
+            eval_cp=15,
+            eval_mate=None,
+            eval_win_prob_white=51.5,
+            win_prob_loss=0.0,
+            cpl=0,
+            phase="opening",
+            classification="best",
+            is_critical=False,
+            is_time_trouble=False,
+        ),
+    ]
+
+    live = aggregate_game_summary(
+        player_color="white",
+        time_class="blitz",
+        engine_name="Stockfish 17.1",
+        analysis_depth=14,
+        multipv_count=3,
+        initial_eval_cp=15,
+        initial_eval_mate=None,
+        initial_eval_win_prob_white=51.4,
+        plies=plies,
+    )
+    assert live.time_trouble_moves_count == 2
+    assert live.tt_blunder_count == 1
+    assert live.tt_mistake_count == 1
+    assert live.tt_accuracy_sum == pytest.approx(
+        move_accuracy_from_loss(25.0) + move_accuracy_from_loss(12.0)
+    )
+    assert live.normal_clock_moves_count == 1
+    assert live.normal_clock_blunder_count == 0
+    assert live.normal_clock_mistake_count == 0
+    assert live.normal_clock_accuracy_sum == pytest.approx(100.0)
+
+    daily = aggregate_game_summary(
+        player_color="white",
+        time_class="daily",
+        engine_name="Stockfish 17.1",
+        analysis_depth=14,
+        multipv_count=3,
+        initial_eval_cp=15,
+        initial_eval_mate=None,
+        initial_eval_win_prob_white=51.4,
+        plies=plies,
+    )
+    assert daily.time_trouble_moves_count is None
+    assert daily.tt_blunder_count is None
+    assert daily.tt_accuracy_sum is None
+    assert daily.normal_clock_moves_count is None
+    assert daily.normal_clock_accuracy_sum is None
