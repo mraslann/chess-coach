@@ -1,9 +1,11 @@
-"""12-factor application configuration and Chess.com User-Agent validation."""
+"""12-factor application configuration, Chess.com User-Agent & AI provider resolution."""
 
 from __future__ import annotations
 
 import re
 from functools import lru_cache
+from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,6 +14,16 @@ USER_AGENT_WARNING_MESSAGE = (
     "Configure CHESSCOM_USER_AGENT with your real contact info in .env "
     "before connecting or syncing Chess.com."
 )
+
+COACH_SETUP_HINT = (
+    "Configure GEMINI_API_KEY (or LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL for an "
+    "OpenAI-compatible provider) in your environment and restart the backend to enable AI coaching."
+)
+
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_OPENAI_COMPATIBLE_MODEL = "gpt-4o-mini"
+
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "host.docker.internal"})
 
 _PLACEHOLDER_MARKERS = (
     "example.com",
@@ -28,6 +40,20 @@ _PLACEHOLDER_MARKERS = (
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _URL_RE = re.compile(r"https?://[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+ResolvedProviderLabel = Literal["disabled", "gemini", "openai_compatible"]
+
+
+def is_local_model_server_url(url: str | None) -> bool:
+    """Return True only when a configured OpenAI-compatible URL points to a local server."""
+    raw = (url or "").strip()
+    if not raw:
+        return False
+    parsed = urlparse(raw)
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    return host in _LOCAL_HOSTS
 
 
 class Settings(BaseSettings):
@@ -68,10 +94,25 @@ class Settings(BaseSettings):
     chesscom_min_request_interval_sec: float = Field(default=1.05, ge=0.0)
     chesscom_max_retries: int = Field(default=4, ge=0, le=10)
 
-    # Optional future AI provider keys (never required in Spec 001/002)
+    # Spec 005: Provider-agnostic 2-adapter AI Coaching configuration (zero-key baseline)
+    llm_provider: str = Field(default="auto")
     gemini_api_key: str | None = Field(default=None)
+    llm_base_url: str | None = Field(default=None)
+    llm_api_key: str | None = Field(default=None)
+    llm_model: str | None = Field(default=None)
     openai_api_key: str | None = Field(default=None)
     anthropic_api_key: str | None = Field(default=None)
+
+    coach_review_timeout_sec: float = Field(default=45.0, ge=5.0, le=120.0)
+    coach_qa_timeout_sec: float = Field(default=30.0, ge=5.0, le=120.0)
+    coach_max_tool_rounds: int = Field(default=6, ge=1, le=6)
+    coach_max_tool_calls: int = Field(default=12, ge=1, le=12)
+    coach_max_output_tokens: int = Field(default=2048, ge=256, le=8192)
+
+    # Optional 7-piece Lichess Syzygy endgame tablebase (falls back to local Stockfish)
+    tablebase_enabled: bool = Field(default=True)
+    tablebase_base_url: str = Field(default="https://tablebase.lichess.ovh/standard")
+    tablebase_timeout_sec: float = Field(default=2.5, ge=0.2, le=2.5)
 
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
@@ -110,7 +151,6 @@ class Settings(BaseSettings):
         if not (has_email or has_url):
             return False
 
-        # Must also include an application identifier, not just a bare email/URL
         stripped_contact = _URL_RE.sub("", _EMAIL_RE.sub("", ua))
         app_tokens = re.findall(r"[A-Za-z0-9]+", stripped_contact)
         return len(app_tokens) >= 1
@@ -118,12 +158,75 @@ class Settings(BaseSettings):
     def user_agent_warning(self) -> str | None:
         return None if self.is_user_agent_configured() else USER_AGENT_WARNING_MESSAGE
 
+    def effective_openai_api_key(self) -> str | None:
+        key = (self.llm_api_key or "").strip() or (self.openai_api_key or "").strip()
+        return key or None
+
+    def effective_openai_base_url(self) -> str | None:
+        base = (self.llm_base_url or "").strip()
+        if base:
+            return base.rstrip("/")
+        if self.effective_openai_api_key():
+            return "https://api.openai.com/v1"
+        return None
+
+    def _is_gemini_ready(self) -> bool:
+        return bool((self.gemini_api_key or "").strip())
+
+    def _is_openai_compatible_ready(self) -> bool:
+        base = self.effective_openai_base_url()
+        if not base:
+            return False
+        parsed = urlparse(base)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return False
+        if self.effective_openai_api_key():
+            return True
+        return is_local_model_server_url(base)
+
+    def resolved_llm_provider(self) -> ResolvedProviderLabel:
+        """Resolve active provider family cleanly without exposing secrets."""
+        raw = (self.llm_provider or "auto").strip().lower()
+        if raw in {"disabled", "none", "off", "false"}:
+            return "disabled"
+        if raw == "gemini":
+            return "gemini" if self._is_gemini_ready() else "disabled"
+        if raw in {"openai_compatible", "openai-compatible", "openai"}:
+            return "openai_compatible" if self._is_openai_compatible_ready() else "disabled"
+        # auto resolution: prefer explicit OpenAI-compatible base URL, else Gemini, else OpenAI
+        if (self.llm_base_url or "").strip() and self._is_openai_compatible_ready():
+            return "openai_compatible"
+        if self._is_gemini_ready():
+            return "gemini"
+        if self._is_openai_compatible_ready():
+            return "openai_compatible"
+        return "disabled"
+
+    def resolved_llm_model(self) -> str | None:
+        provider = self.resolved_llm_provider()
+        if provider == "disabled":
+            return None
+        configured = (self.llm_model or "").strip()
+        if configured:
+            return configured
+        if provider == "gemini":
+            return DEFAULT_GEMINI_MODEL
+        return DEFAULT_OPENAI_COMPATIBLE_MODEL
+
     def is_ai_configured(self) -> bool:
-        """Return True if any optional LLM provider key is configured."""
-        return any(
-            bool((key or "").strip())
-            for key in (self.gemini_api_key, self.openai_api_key, self.anthropic_api_key)
-        )
+        """Return True iff a supported AI coaching provider is actively configured."""
+        return self.resolved_llm_provider() != "disabled"
+
+    def coach_status_info(self) -> dict[str, object]:
+        """Safe non-secret status summary for /api/coach/status and /api/health."""
+        provider = self.resolved_llm_provider()
+        configured = provider != "disabled"
+        return {
+            "configured": configured,
+            "provider_label": provider,
+            "model_name": self.resolved_llm_model() if configured else None,
+            "setup_hint": None if configured else COACH_SETUP_HINT,
+        }
 
 
 @lru_cache(maxsize=1)

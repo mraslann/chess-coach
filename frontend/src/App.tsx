@@ -6,6 +6,7 @@ import {
   enqueueGameAnalysis,
   getAccounts,
   getAnalysisStatus,
+  getCoachStatus,
   getErrorMessage,
   getGameDetail,
   getGames,
@@ -22,6 +23,7 @@ import {
   EMPTY_GAME_FILTERS,
   type AnalysisStatus,
   type BatchAnalysisScope,
+  type CoachStatusResponse,
   type DepthPreset,
   type GameDetail,
   type GameDrilldownDescriptor,
@@ -91,6 +93,9 @@ function getSyncBannerMessage(
 export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
+  const [coachStatus, setCoachStatus] = useState<CoachStatusResponse | null>(
+    null
+  );
 
   const [account, setAccount] = useState<LinkedAccountSummary | null>(null);
   const [accountLoading, setAccountLoading] = useState(true);
@@ -280,13 +285,29 @@ export function App() {
     }
   }, []);
 
-  // Initial health & accounts boot
+  const fetchCoachStatus = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const data = await getCoachStatus(signal);
+      setCoachStatus(data);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      setCoachStatus({
+        configured: false,
+        provider_label: "disabled",
+        model_name: null,
+        setup_hint: null,
+      });
+    }
+  }, []);
+
+  // Initial health, coach status & accounts boot
   useEffect(() => {
     const controller = new AbortController();
     void fetchHealth(controller.signal);
+    void fetchCoachStatus(controller.signal);
     void refreshAccounts(controller.signal);
     return () => controller.abort();
-  }, [fetchHealth, refreshAccounts]);
+  }, [fetchHealth, fetchCoachStatus, refreshAccounts]);
 
   // Track 900px studio breakpoint cleanly
   useEffect(() => {
@@ -1116,6 +1137,7 @@ export function App() {
           analysisStatus={analysisStatus}
           analysisBusy={analysisPopoverBusy}
           analysisError={analysisPopoverError}
+          coachStatus={coachStatus}
           onRetry={handleRetryOverview}
           onSyncNow={() => {
             void handleTriggerSync("incremental");
@@ -1169,6 +1191,7 @@ export function App() {
             deepDepth={analysisStatus?.deep_depth ?? 20}
             analysisActionLoading={stageAnalyzeBusy}
             analysisActionError={stageAnalyzeError}
+            coachStatus={coachStatus}
             onRetryDetail={handleRetryDetail}
             onRequestAnalyze={handleRequestAnalyze}
             onSaveDefaultDepth={async (depth) => {

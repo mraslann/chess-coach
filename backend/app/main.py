@@ -13,9 +13,12 @@ from app.analysis.queue import auto_enqueue_imported_games
 from app.api import ensure_default_local_user
 from app.api.accounts import router as accounts_router
 from app.api.analysis import router as analysis_router
+from app.api.coach import router as coach_router
 from app.api.games import router as games_router
 from app.api.health import router as health_router
 from app.api.overview import router as overview_router
+from app.coaching.providers import CoachLLMProvider
+from app.coaching.service import CoachService
 from app.config import Settings, get_settings
 from app.db import get_session_factory
 from app.engine.health import EngineHealthResult, check_stockfish_health
@@ -33,6 +36,7 @@ def create_app(
     sync_manager: SyncManager | None = None,
     engine_health_fn: Callable[[], EngineHealthResult] | None = None,
     interactive_evaluator: InteractivePositionEvaluator | None = None,
+    coach_provider_factory: Callable[[Settings], CoachLLMProvider] | None = None,
 ) -> FastAPI:
     """Create and configure the Chess Coach FastAPI application."""
     resolved_settings = settings or get_settings()
@@ -50,6 +54,12 @@ def create_app(
     )
     resolved_interactive_evaluator = interactive_evaluator or InteractivePositionEvaluator(
         settings=resolved_settings
+    )
+    resolved_coach_service = CoachService(
+        session_factory=resolved_session_factory,
+        settings=resolved_settings,
+        interactive_evaluator=resolved_interactive_evaluator,
+        provider_factory=coach_provider_factory,
     )
 
     @asynccontextmanager
@@ -75,6 +85,7 @@ def create_app(
     application.state.sync_manager = resolved_sync_manager
     application.state.engine_health_fn = resolved_engine_health_fn
     application.state.interactive_evaluator = resolved_interactive_evaluator
+    application.state.coach_service = resolved_coach_service
 
     application.add_middleware(
         CORSMiddleware,
@@ -89,6 +100,7 @@ def create_app(
     application.include_router(games_router)
     application.include_router(analysis_router)
     application.include_router(overview_router)
+    application.include_router(coach_router)
 
     return application
 

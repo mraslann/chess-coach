@@ -1,0 +1,396 @@
+"""Deterministic pre-delivery verification gate for SAN lines, citations & drill-downs (FR-009)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import chess
+
+from app.coaching.clock_diagnostics import format_human_move_label
+from app.engine.interactive_evaluator import PositionValidationError, build_validated_board
+from app.schemas import (
+    CoachingMessageAttachments,
+    GameDrilldownDescriptor,
+    VerificationAuditSummary,
+    VerifiedBookLineAttachment,
+    VerifiedMoveCitation,
+    VerifiedVariationAttachment,
+)
+
+
+@dataclass
+class VerificationCounter:
+    lines_verified: int = 0
+    lines_stripped: int = 0
+    citations_verified: int = 0
+    citations_stripped: int = 0
+    drilldowns_verified: int = 0
+    drilldowns_stripped: int = 0
+    stripped_reasons: list[str] = field(default_factory=list)
+
+    def to_summary(self) -> VerificationAuditSummary:
+        return VerificationAuditSummary(
+            lines_verified=self.lines_verified,
+            lines_stripped=self.lines_stripped,
+            citations_verified=self.citations_verified,
+            citations_stripped=self.citations_stripped,
+            drilldowns_verified=self.drilldowns_verified,
+            drilldowns_stripped=self.drilldowns_stripped,
+        )
+
+
+def verify_san_line_from_board(
+    board: chess.Board,
+    raw_moves: list[str],
+    *,
+    max_moves: int = 16,
+) -> tuple[bool, list[str], str | None]:
+    """Replay every move in `raw_moves` from `board`; return `(is_legal, canonical_san, error)`."""
+    if not raw_moves:
+        return False, [], "Empty move sequence."
+    work = board.copy(stack=False)
+    canonical: list[str] = []
+    for idx, raw in enumerate(raw_moves[:max_moves], start=1):
+        token = str(raw or "").strip()
+        if not token:
+            return False, [], f"Empty move token at step {idx}."
+        parsed: chess.Move | None = None
+        try:
+            parsed = work.parse_san(token)
+        except ValueError:
+            try:
+                uci_mv = chess.Move.from_uci(token.lower())
+                if uci_mv in work.legal_moves:
+                    parsed = uci_mv
+            except ValueError:
+                parsed = None
+        if parsed is None or parsed not in work.legal_moves:
+            return False, [], f"Illegal move '{token}' at step {idx}."
+        canonical.append(work.san(parsed))
+        work.push(parsed)
+    return True, canonical, None
+
+
+def board_at_game_anchor(
+    *,
+    initial_fen: str | None,
+    game_plies: list[object],
+    anchor_ply: int,
+    anchor_variation_uci: list[str] | None = None,
+) -> chess.Board | None:
+    """Reconstruct exact board at `(anchor_ply, anchor_variation_uci)` cleanly."""
+    if anchor_ply < 0 or anchor_ply > len(game_plies):
+        return None
+    base_uci = [str(getattr(p, "uci", "")) for p in game_plies[:anchor_ply]]
+    extra_uci = [str(m) for m in (anchor_variation_uci or [])]
+    try:
+        return build_validated_board(initial_fen, base_uci + extra_uci)
+    except PositionValidationError:
+        return None
+
+
+def verify_move_citation(
+    *,
+    raw_ply: Any,
+    initial_fen: str | None,
+    game_plies: list[object],
+    counter: VerificationCounter,
+) -> VerifiedMoveCitation | None:
+    """Validate `0 <= ply <= N` and attach human label (`Start`, `24. Nf3`, `24… Qxd5`)."""
+    try:
+        ply = int(raw_ply)
+    except (TypeError, ValueError):
+        counter.citations_stripped += 1
+        counter.stripped_reasons.append(f"Non-integer move citation: {raw_ply!r}")
+        return None
+
+    if ply < 0 or ply > len(game_plies):
+        counter.citations_stripped += 1
+        counter.stripped_reasons.append(f"Out-of-range ply {ply} (game length {len(game_plies)}).")
+        return None
+
+    if ply == 0:
+        label = "Start"
+    else:
+        ply_obj = game_plies[ply - 1]
+        pre_fen = (
+            getattr(game_plies[ply - 2], "fen", None)
+            if ply >= 2
+            else (initial_fen or chess.STARTING_FEN)
+        )
+        label = format_human_move_label(
+            ply_number=ply,
+            san=str(getattr(ply_obj, "san", "")),
+            side_to_move=str(getattr(ply_obj, "side_to_move", "")),
+            initial_fen=initial_fen,
+            pre_move_fen=pre_fen,
+        )
+    counter.citations_verified += 1
+    return VerifiedMoveCitation(ply=ply, label=label)
+
+
+def verify_variation_attachment(
+    *,
+    raw_item: dict[str, Any],
+    initial_fen: str | None,
+    game_plies: list[object],
+    default_anchor_ply: int,
+    default_variation_uci: list[str] | None,
+    counter: VerificationCounter,
+) -> VerifiedVariationAttachment | None:
+    """Verify a clickable SAN variation attachment strictly against its anchor board."""
+    raw_anchor_ply = raw_item.get("anchor_ply", default_anchor_ply)
+    try:
+        anchor_ply = int(raw_anchor_ply)
+    except (TypeError, ValueError):
+        counter.lines_stripped += 1
+        counter.stripped_reasons.append(f"Invalid variation anchor_ply: {raw_anchor_ply!r}")
+        return None
+
+    raw_anchor_var = raw_item.get("anchor_variation_uci")
+    anchor_var_uci = (
+        [str(m).strip().lower() for m in raw_anchor_var if str(m).strip()]
+        if isinstance(raw_anchor_var, list)
+        else list(default_variation_uci or [])
+    )
+
+    raw_moves = raw_item.get("san_moves") or raw_item.get("moves") or []
+    if isinstance(raw_moves, str):
+        raw_moves = [
+            tok for tok in raw_moves.split() if tok and not tok.endswith(".") and "..." not in tok
+        ]
+    if not isinstance(raw_moves, list) or not raw_moves:
+        counter.lines_stripped += 1
+        counter.stripped_reasons.append("Empty san_moves in variation attachment.")
+        return None
+
+    board = board_at_game_anchor(
+        initial_fen=initial_fen,
+        game_plies=game_plies,
+        anchor_ply=anchor_ply,
+        anchor_variation_uci=anchor_var_uci,
+    )
+    if board is None:
+        counter.lines_stripped += 1
+        counter.stripped_reasons.append(f"Invalid anchor board for variation at ply {anchor_ply}.")
+        return None
+
+    is_legal, canonical_san, err = verify_san_line_from_board(board, [str(m) for m in raw_moves])
+    if not is_legal:
+        counter.lines_stripped += 1
+        counter.stripped_reasons.append(f"Illegal variation at ply {anchor_ply}: {err}")
+        return None
+
+    # Format clean human-readable preview label starting with fullmove number
+    start_fullmove = board.fullmove_number
+    turn_is_white = board.turn == chess.WHITE
+    tokens: list[str] = []
+    cur_move = start_fullmove
+    cur_white = turn_is_white
+    for i, san in enumerate(canonical_san[:6]):
+        if cur_white:
+            tokens.append(f"{cur_move}. {san}")
+        elif i == 0:
+            tokens.append(f"{cur_move}… {san}")
+        else:
+            tokens.append(san)
+            cur_move += 1
+        if cur_white:
+            cur_white = False
+        else:
+            cur_white = True
+            if i == 0:
+                cur_move += 1
+    formatted_preview = " ".join(tokens)
+
+    counter.lines_verified += 1
+    return VerifiedVariationAttachment(
+        label=formatted_preview,
+        anchor_ply=anchor_ply,
+        anchor_variation_uci=anchor_var_uci,
+        san_moves=canonical_san,
+    )
+
+
+def verify_book_line_attachment(
+    *,
+    raw_item: dict[str, Any],
+    default_orientation: Literal["white", "black"] = "white",
+    counter: VerificationCounter,
+) -> VerifiedBookLineAttachment | None:
+    """Verify an opening starter/counter SAN line strictly from standard starting position."""
+    raw_moves = raw_item.get("san_moves") or []
+    if isinstance(raw_moves, str):
+        raw_moves = [
+            tok for tok in raw_moves.split() if tok and not tok.endswith(".") and "..." not in tok
+        ]
+    if not isinstance(raw_moves, list) or not raw_moves:
+        counter.lines_stripped += 1
+        counter.stripped_reasons.append("Empty book line san_moves.")
+        return None
+
+    is_legal, canonical_san, err = verify_san_line_from_board(
+        chess.Board(), [str(m) for m in raw_moves]
+    )
+    if not is_legal:
+        counter.lines_stripped += 1
+        counter.stripped_reasons.append(f"Illegal opening book line: {err}")
+        return None
+
+    orientation_raw = str(raw_item.get("orientation") or default_orientation).lower()
+    orientation: Literal["white", "black"] = "black" if orientation_raw == "black" else "white"
+
+    # Format crisp preview sequence
+    tokens: list[str] = []
+    for idx, san in enumerate(canonical_san[:8]):
+        if idx % 2 == 0:
+            tokens.append(f"{(idx // 2) + 1}. {san}")
+        else:
+            tokens.append(san)
+    preview_label = str(raw_item.get("label") or "").strip() or " ".join(tokens)
+    opening_name = str(raw_item.get("opening_name") or "Opening line").strip()
+    eco = str(raw_item.get("eco") or "").strip() or None
+
+    counter.lines_verified += 1
+    return VerifiedBookLineAttachment(
+        opening_name=opening_name,
+        eco=eco,
+        orientation=orientation,
+        label=preview_label,
+        san_moves=canonical_san,
+    )
+
+
+def match_verified_drilldown(
+    *,
+    raw_drilldown: Any,
+    allowed_drilldowns: list[GameDrilldownDescriptor],
+    counter: VerificationCounter,
+) -> GameDrilldownDescriptor | None:
+    """Verify a model-referenced drilldown strictly against deterministic snapshot descriptors."""
+    if raw_drilldown is None:
+        return None
+    if not allowed_drilldowns:
+        counter.drilldowns_stripped += 1
+        counter.stripped_reasons.append(
+            "Drilldown requested without valid Overview snapshot whitelist."
+        )
+        return None
+
+    # Match by label, opening_family, phase, conversion/defense bucket, or time_trouble
+    if isinstance(raw_drilldown, str):
+        needle = raw_drilldown.strip().lower()
+        for desc in allowed_drilldowns:
+            if desc.label.lower() == needle or (
+                desc.opening_family and desc.opening_family.lower() == needle
+            ):
+                counter.drilldowns_verified += 1
+                return desc
+        counter.drilldowns_stripped += 1
+        counter.stripped_reasons.append(f"Unmatched drilldown string: {raw_drilldown!r}")
+        return None
+
+    if isinstance(raw_drilldown, dict):
+        label = str(raw_drilldown.get("label") or "").strip().lower()
+        opening_family = str(raw_drilldown.get("opening_family") or "").strip().lower()
+        color = str(raw_drilldown.get("color") or "").strip().lower()
+        phase_present = str(raw_drilldown.get("phase_present") or "").strip().lower()
+        conv = str(raw_drilldown.get("conversion_bucket") or "").strip().lower()
+        defn = str(raw_drilldown.get("defense_bucket") or "").strip().lower()
+        tt_only = bool(raw_drilldown.get("time_trouble_only", False))
+
+        for desc in allowed_drilldowns:
+            if label and desc.label.lower() == label:
+                counter.drilldowns_verified += 1
+                return desc
+            if (
+                opening_family
+                and desc.opening_family
+                and desc.opening_family.lower() == opening_family
+                and (not color or desc.color == color)
+            ):
+                counter.drilldowns_verified += 1
+                return desc
+            if conv and desc.conversion_bucket == conv:
+                counter.drilldowns_verified += 1
+                return desc
+            if defn and desc.defense_bucket == defn:
+                counter.drilldowns_verified += 1
+                return desc
+            if tt_only and desc.time_trouble_only:
+                counter.drilldowns_verified += 1
+                return desc
+            if phase_present and desc.phase_present == phase_present:
+                counter.drilldowns_verified += 1
+                return desc
+
+    counter.drilldowns_stripped += 1
+    counter.stripped_reasons.append(f"Unmatched drilldown descriptor: {raw_drilldown!r}")
+    return None
+
+
+def verify_qa_attachments(
+    *,
+    raw_attachments: dict[str, Any],
+    initial_fen: str | None,
+    game_plies: list[object],
+    default_anchor_ply: int,
+    default_variation_uci: list[str] | None,
+    allowed_drilldowns: list[GameDrilldownDescriptor] | None = None,
+) -> tuple[CoachingMessageAttachments, VerificationCounter]:
+    """Validate all structured attachments on a Game or Overview Q&A response."""
+    counter = VerificationCounter()
+    verified_vars: list[VerifiedVariationAttachment] = []
+    verified_cites: list[VerifiedMoveCitation] = []
+    verified_books: list[VerifiedBookLineAttachment] = []
+    verified_dds: list[GameDrilldownDescriptor] = []
+
+    for item in raw_attachments.get("variations") or []:
+        if isinstance(item, dict):
+            v = verify_variation_attachment(
+                raw_item=item,
+                initial_fen=initial_fen,
+                game_plies=game_plies,
+                default_anchor_ply=default_anchor_ply,
+                default_variation_uci=default_variation_uci,
+                counter=counter,
+            )
+            if v is not None:
+                verified_vars.append(v)
+
+    for item in raw_attachments.get("move_citations") or []:
+        raw_ply = item.get("ply") if isinstance(item, dict) else item
+        c = verify_move_citation(
+            raw_ply=raw_ply,
+            initial_fen=initial_fen,
+            game_plies=game_plies,
+            counter=counter,
+        )
+        if c is not None:
+            verified_cites.append(c)
+
+    for item in raw_attachments.get("book_lines") or []:
+        if isinstance(item, dict):
+            b = verify_book_line_attachment(raw_item=item, counter=counter)
+            if b is not None:
+                verified_books.append(b)
+
+    for item in raw_attachments.get("drilldowns") or []:
+        dd = match_verified_drilldown(
+            raw_drilldown=item,
+            allowed_drilldowns=allowed_drilldowns or [],
+            counter=counter,
+        )
+        if dd is not None:
+            verified_dds.append(dd)
+
+    return (
+        CoachingMessageAttachments(
+            variations=verified_vars[:4],
+            move_citations=verified_cites[:6],
+            book_lines=verified_books[:4],
+            drilldowns=verified_dds[:4],
+        ),
+        counter,
+    )
