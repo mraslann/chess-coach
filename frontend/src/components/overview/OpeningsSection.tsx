@@ -18,14 +18,21 @@ interface OpeningsSectionProps {
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
 }
 
-type OpeningSortMode = "volume" | "weakest" | "strongest";
+type OpeningSortMode = "recent" | "volume" | "weakest" | "strongest";
 
 function sortOpenings(
   rows: OpeningFamilyPerformance[],
   sortMode: OpeningSortMode
 ): OpeningFamilyPerformance[] {
   const copy = [...rows];
-  if (sortMode === "weakest") {
+  if (sortMode === "recent") {
+    copy.sort(
+      (a, b) =>
+        b.recent_games - a.recent_games ||
+        b.total_games - a.total_games ||
+        a.family_key.localeCompare(b.family_key)
+    );
+  } else if (sortMode === "weakest") {
     copy.sort(
       (a, b) =>
         a.overall_score_pct - b.overall_score_pct ||
@@ -55,8 +62,7 @@ export function OpeningsSection({
   onDrilldown,
 }: OpeningsSectionProps) {
   const [selectedSide, setSelectedSide] = useState<PlayerColor>("white");
-  const [sortMode, setSortMode] = useState<OpeningSortMode>("volume");
-  const [showRare, setShowRare] = useState(false);
+  const [sortMode, setSortMode] = useState<OpeningSortMode>("recent");
 
   const activeSide: PlayerColor =
     colorFilter === "white"
@@ -66,16 +72,12 @@ export function OpeningsSection({
         : selectedSide;
 
   const activeRows = activeSide === "white" ? openings.white : openings.black;
-  const rareCount = activeRows.filter((r) => r.total_games < 3).length;
-  const hasMajorOpenings = activeRows.some((r) => r.total_games >= 3);
 
   const visibleRows = useMemo(() => {
-    const filtered = showRare
-      ? activeRows
-      : activeRows.filter((r) => r.total_games >= 3);
-    const base = filtered.length > 0 ? filtered : activeRows;
+    const major = activeRows.filter((r) => r.total_games >= 3);
+    const base = major.length > 0 ? major : activeRows;
     return sortOpenings(base, sortMode);
-  }, [activeRows, showRare, sortMode]);
+  }, [activeRows, sortMode]);
 
   return (
     <section
@@ -134,22 +136,11 @@ export function OpeningsSection({
             onChange={(e) => setSortMode(e.target.value as OpeningSortMode)}
             className="bg-transparent border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] hover:text-[#EFECE6] rounded-[5px] py-[4px] pl-[10px] text-xs text-[#D5D0C7] transition-colors"
           >
+            <option value="recent">Played recently</option>
             <option value="volume">Most played</option>
             <option value="weakest">Lowest score</option>
             <option value="strongest">Highest score</option>
           </select>
-
-          {rareCount > 0 && hasMajorOpenings && (
-            <button
-              type="button"
-              onClick={() => setShowRare((prev) => !prev)}
-              className="py-[4px] px-2.5 rounded-[5px] border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] text-xs text-[#9A948A] hover:text-[#EFECE6] transition-colors tabular"
-            >
-              {showRare
-                ? "Hide 1–2 game lines"
-                : `Show ${formatNumber(rareCount)} rare`}
-            </button>
-          )}
         </div>
       </div>
 
@@ -168,7 +159,7 @@ export function OpeningsSection({
                 <th className="py-2 font-normal w-[110px] hidden sm:table-cell pr-4">
                   Results
                 </th>
-                <th className="py-2 font-normal text-right pr-4">Score</th>
+                <th className="py-2 font-normal text-right pr-4">All-time</th>
                 <th className="py-2 font-normal text-right">Recent</th>
               </tr>
             </thead>
@@ -246,12 +237,36 @@ export function OpeningsSection({
                     <td className="py-3 text-right pr-4 text-[#EFECE6] font-medium tabular">
                       {formatPct(row.overall_score_pct)}
                     </td>
-                    <td
-                      className={`py-3 text-right tabular text-[13px] whitespace-nowrap ${deltaColor}`}
-                    >
-                      {hasVerifiedDelta
-                        ? formatSignedDelta(row.delta_score_pct, "%")
-                        : "—"}
+                    <td className="py-3 text-right tabular text-[13px] whitespace-nowrap">
+                      {row.recent_games === 0 ? (
+                        <span className="text-[#5E5952]">—</span>
+                      ) : hasVerifiedDelta ? (
+                        <span className="inline-flex items-baseline gap-1.5">
+                          {row.recent_score_pct !== null && (
+                            <span className="text-[#D5D0C7]">
+                              {formatPct(row.recent_score_pct, 0)}
+                            </span>
+                          )}
+                          <span className={`font-medium ${deltaColor}`}>
+                            {formatSignedDelta(row.delta_score_pct, "%")}
+                          </span>
+                          <span className="text-[11.5px] text-[#78726A]">
+                            ({formatNumber(row.recent_games)})
+                          </span>
+                        </span>
+                      ) : (
+                        <span
+                          className="text-[#8A847B]"
+                          title={`Small sample (${formatNumber(row.recent_games)} recent ${row.recent_games === 1 ? "game" : "games"}) — not enough for a trend shift yet`}
+                        >
+                          {row.recent_score_pct !== null
+                            ? `${formatPct(row.recent_score_pct, 0)}`
+                            : "—"}
+                          <span className="text-[11.5px] text-[#6F6961] ml-1">
+                            ({formatNumber(row.recent_games)})
+                          </span>
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );
