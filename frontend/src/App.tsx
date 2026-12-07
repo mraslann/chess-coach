@@ -49,6 +49,14 @@ import {
   isDateRangeInvalid,
   isSyncStatusActive,
 } from "./utils/format";
+import {
+  buildUrlForNavState,
+  DEFAULT_APP_NAV_STATE,
+  isSameNavLocation,
+  parseNavStateFromLocation,
+  type AppNavState,
+  type OverviewSectionTab,
+} from "./utils/navigation";
 
 const PAGE_SIZE = 25;
 const SYNC_POLL_INTERVAL_MS = 1200;
@@ -117,7 +125,19 @@ export function App() {
     null
   );
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
+  const initialNavRef = useRef<AppNavState | null>(null);
+  if (initialNavRef.current === null) {
+    initialNavRef.current =
+      typeof window !== "undefined"
+        ? parseNavStateFromLocation(window.location.search, window.history.state)
+        : DEFAULT_APP_NAV_STATE;
+  }
+  const initialNav = initialNavRef.current;
+
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialNav.tab);
+  const [overviewSection, setOverviewSection] = useState<OverviewSectionTab>(
+    initialNav.section
+  );
   const [overviewFilters, setOverviewFilters] = useState<OverviewFilterSlice>(
     DEFAULT_OVERVIEW_FILTERS
   );
@@ -131,7 +151,7 @@ export function App() {
 
   const [filters, setFilters] = useState<GameFiltersState>(EMPTY_GAME_FILTERS);
   const [activeDrilldown, setActiveDrilldown] =
-    useState<GameDrilldownDescriptor | null>(null);
+    useState<GameDrilldownDescriptor | null>(initialNav.drilldown ?? null);
   const [page, setPage] = useState(1);
 
   const [gamesData, setGamesData] = useState<PaginatedGamesResponse | null>(
@@ -142,14 +162,18 @@ export function App() {
   const [gamesError, setGamesError] = useState<string | null>(null);
   const [gamesRefreshNonce, setGamesRefreshNonce] = useState(0);
 
-  const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
+  const [selectedGameId, setSelectedGameId] = useState<number | null>(
+    initialNav.gameId
+  );
   const [selectedDetail, setSelectedDetail] = useState<GameDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailRetryNonce, setDetailRetryNonce] = useState(0);
 
   const [railOpen, setRailOpen] = useState(true);
-  const [mobileView, setMobileView] = useState<"list" | "board">("list");
+  const [mobileView, setMobileView] = useState<"list" | "board">(
+    initialNav.mobileView
+  );
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" && window.matchMedia
       ? window.matchMedia("(min-width: 900px)").matches
@@ -173,6 +197,56 @@ export function App() {
   const selectedGameIdRef = useRef<number | null>(null);
   const selectedDetailIdRef = useRef<number | null>(null);
   const selectedGameStatusRef = useRef<string | null>(null);
+  const navStateRef = useRef<AppNavState>(initialNav);
+  navStateRef.current = {
+    tab: activeTab,
+    section: overviewSection,
+    gameId: selectedGameId,
+    mobileView,
+    drilldown: activeDrilldown,
+  };
+
+  const commitNavHistory = useCallback(
+    (next: AppNavState, mode: "push" | "replace" = "push") => {
+      if (typeof window === "undefined" || !window.history) return;
+      const current = parseNavStateFromLocation(
+        window.location.search,
+        window.history.state
+      );
+      const url = buildUrlForNavState(next);
+      if (mode === "replace" || isSameNavLocation(current, next)) {
+        window.history.replaceState(next, "", url);
+      } else {
+        window.history.pushState(next, "", url);
+      }
+    },
+    []
+  );
+
+  // Seed initial browser history entry and handle Back / Forward (popstate) cleanly
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.history) return;
+    commitNavHistory(initialNav, "replace");
+
+    function handlePopState(event: PopStateEvent) {
+      const restored = parseNavStateFromLocation(
+        window.location.search,
+        event.state
+      );
+      setActiveTab(restored.tab);
+      setOverviewSection(restored.section);
+      setSelectedGameId(restored.gameId);
+      setMobileView(restored.mobileView);
+      setActiveDrilldown(restored.drilldown ?? null);
+      if (restored.tab === "games" && restored.drilldown) {
+        setFilters(EMPTY_GAME_FILTERS);
+        setPage(1);
+      }
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [commitNavHistory, initialNav]);
 
   const invalidateStaleDetailCache = useCallback(
     (extraGameIds?: (number | null | undefined)[]) => {
@@ -509,9 +583,16 @@ export function App() {
 
   const games = useMemo(() => gamesData?.items ?? [], [gamesData]);
 
-  // Auto-select first game on current page whenever games list changes
+  // Auto-select first game on current page whenever games list changes (replaceState, never traps Back)
   useEffect(() => {
-    if (!account || games.length === 0) {
+    if (!account) {
+      setSelectedGameId(null);
+      return;
+    }
+    if (gamesData === null) {
+      return;
+    }
+    if (games.length === 0) {
       setSelectedGameId(null);
       return;
     }
@@ -519,9 +600,16 @@ export function App() {
       if (current !== null && games.some((g) => g.id === current)) {
         return current;
       }
-      return games[0].id;
+      const fallbackId = games[0].id;
+      if (navStateRef.current.tab === "games") {
+        commitNavHistory(
+          { ...navStateRef.current, gameId: fallbackId },
+          "replace"
+        );
+      }
+      return fallbackId;
     });
-  }, [account, games]);
+  }, [account, gamesData, games, commitNavHistory]);
 
   const selectedGame = useMemo(
     () => games.find((g) => g.id === selectedGameId) ?? null,
@@ -893,7 +981,11 @@ export function App() {
     setSelectedGameId(null);
     setActiveDrilldown(null);
     setPage(1);
-  }, []);
+    commitNavHistory(
+      { ...navStateRef.current, gameId: null, drilldown: null },
+      "replace"
+    );
+  }, [commitNavHistory]);
 
   const handleOverviewDrilldown = useCallback(
     (descriptor: GameDrilldownDescriptor) => {
@@ -907,8 +999,54 @@ export function App() {
       setRailOpen(true);
       setMobileView("list");
       setActiveTab("games");
+      commitNavHistory(
+        {
+          tab: "games",
+          section: navStateRef.current.section,
+          gameId: null,
+          mobileView: "list",
+          drilldown: descriptor,
+        },
+        "push"
+      );
     },
-    []
+    [commitNavHistory]
+  );
+
+  const handleSelectWorkspaceTab = useCallback(
+    (nextTab: WorkspaceTab) => {
+      if (nextTab === navStateRef.current.tab) return;
+      setActiveTab(nextTab);
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: nextTab,
+        },
+        "push"
+      );
+    },
+    [commitNavHistory]
+  );
+
+  const handleSelectOverviewSection = useCallback(
+    (nextSection: OverviewSectionTab) => {
+      if (
+        navStateRef.current.tab === "overview" &&
+        nextSection === navStateRef.current.section
+      ) {
+        return;
+      }
+      setOverviewSection(nextSection);
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "overview",
+          section: nextSection,
+        },
+        "push"
+      );
+    },
+    [commitNavHistory]
   );
 
   const handleRetryOverview = useCallback(() => {
@@ -929,12 +1067,22 @@ export function App() {
 
   const handleSelectGame = useCallback(
     (game: GameListItem) => {
+      const nextMobileView: "list" | "board" = !isDesktop ? "board" : mobileView;
       setSelectedGameId(game.id);
       if (!isDesktop) {
         setMobileView("board");
       }
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "games",
+          gameId: game.id,
+          mobileView: nextMobileView,
+        },
+        "push"
+      );
     },
-    [isDesktop]
+    [isDesktop, mobileView, commitNavHistory]
   );
 
   const handleRetryDetail = useCallback(() => {
@@ -946,17 +1094,47 @@ export function App() {
 
   const handleToggleRail = useCallback(() => {
     if (!isDesktop) {
-      setMobileView((prev) => (prev === "board" ? "list" : "board"));
+      const nextView: "list" | "board" = mobileView === "board" ? "list" : "board";
+      setMobileView(nextView);
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "games",
+          mobileView: nextView,
+        },
+        "push"
+      );
       return;
     }
     setRailOpen((prev) => !prev);
-  }, [isDesktop]);
+  }, [isDesktop, mobileView, commitNavHistory]);
+
+  const handleBackToList = useCallback(() => {
+    setMobileView("list");
+    commitNavHistory(
+      {
+        ...navStateRef.current,
+        tab: "games",
+        mobileView: "list",
+      },
+      "push"
+    );
+  }, [commitNavHistory]);
 
   const handleBrandClick = useCallback(() => {
     if (account) {
       setActiveTab("overview");
+      setOverviewSection("summary");
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "overview",
+          section: "summary",
+        },
+        "push"
+      );
     }
-  }, [account]);
+  }, [account, commitNavHistory]);
 
   const activeFilterCount =
     countActiveFilters(filters) + (activeDrilldown ? 1 : 0);
@@ -1041,7 +1219,7 @@ export function App() {
       <TopStudioBar
         account={account}
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectWorkspaceTab}
         latestSync={latestSync}
         health={health}
         healthError={healthError}
@@ -1131,6 +1309,8 @@ export function App() {
           analysisBusy={analysisPopoverBusy}
           analysisError={analysisPopoverError}
           coachStatus={coachStatus}
+          sectionTab={overviewSection}
+          onSectionTabChange={handleSelectOverviewSection}
           onRetry={handleRetryOverview}
           onSyncNow={() => {
             void handleTriggerSync("incremental");
@@ -1190,7 +1370,7 @@ export function App() {
             onSaveDefaultDepth={async (depth) => {
               await handleUpdateAnalysisSettings({ default_depth: depth });
             }}
-            onBackToList={() => setMobileView("list")}
+            onBackToList={handleBackToList}
             emptyReason={emptyStageReason}
             className={stageVisibilityClass}
           />

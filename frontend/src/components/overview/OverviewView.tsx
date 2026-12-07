@@ -16,6 +16,7 @@ import type {
 } from "../../api/types";
 import { DEFAULT_OVERVIEW_FILTERS } from "../../api/types";
 import { formatNumber, formatWindowLabel } from "../../utils/format";
+import type { OverviewSectionTab } from "../../utils/navigation";
 import { CoachSetupPrompt } from "../coach/CoachSetupPrompt";
 import { OverviewCoachBrief } from "../coach/OverviewCoachBrief";
 import { ArchiveTrendsSection } from "./ArchiveTrendsSection";
@@ -37,6 +38,8 @@ interface OverviewViewProps {
   analysisBusy: boolean;
   analysisError: string | null;
   coachStatus?: CoachStatusResponse | null;
+  sectionTab?: OverviewSectionTab;
+  onSectionTabChange?: (next: OverviewSectionTab) => void;
   onRetry: () => void;
   onSyncNow: () => void;
   onAnalyzeLatest50: () => Promise<void>;
@@ -74,8 +77,6 @@ const WINDOW_OPTIONS: { value: OverviewWindowType; label: string }[] = [
 const FILTER_SELECT_CLASS =
   "bg-transparent border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] hover:text-[#EFECE6] rounded-[5px] py-[5px] pl-[10px] text-[13px] text-[#D5D0C7] leading-snug transition-colors";
 
-type OverviewSectionTab = "summary" | "openings" | "performance" | "coach";
-
 const OVERVIEW_SECTION_TABS: { value: OverviewSectionTab; label: string }[] = [
   { value: "summary", label: "Summary" },
   { value: "openings", label: "Openings" },
@@ -112,13 +113,24 @@ export function OverviewView({
   analysisBusy,
   analysisError,
   coachStatus = null,
+  sectionTab: controlledSectionTab,
+  onSectionTabChange,
   onRetry,
   onSyncNow,
   onAnalyzeLatest50,
   onResumeAnalysis,
   onDrilldown,
 }: OverviewViewProps) {
-  const [sectionTab, setSectionTab] = useState<OverviewSectionTab>("summary");
+  const [localSectionTab, setLocalSectionTab] =
+    useState<OverviewSectionTab>("summary");
+  const sectionTab = controlledSectionTab ?? localSectionTab;
+  const setSectionTab = (next: OverviewSectionTab) => {
+    if (onSectionTabChange) {
+      onSectionTabChange(next);
+    } else {
+      setLocalSectionTab(next);
+    }
+  };
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const mobileFilterSummary = [
