@@ -151,6 +151,7 @@ def _book_lines_for_opening(
         # Prefer counter-lines tailored to the player's color (especially when facing an opening)
         for cl in entry.counter_lines:
             if cl.for_side == color:
+                cl_ideas = [cl.idea] if cl.idea else list(entry.ideas[:2])
                 lines.append(
                     {
                         "opening_name": entry.name,
@@ -158,6 +159,8 @@ def _book_lines_for_opening(
                         "orientation": color,
                         "label": cl.label,
                         "san_moves": list(cl.san_moves),
+                        "ideas": cl_ideas,
+                        "pitfall": entry.pitfall or None,
                     }
                 )
         if not lines and initiator_tag != "faced":
@@ -168,6 +171,8 @@ def _book_lines_for_opening(
                     "orientation": color,
                     "label": f"{entry.name} main line",
                     "san_moves": list(entry.san_moves),
+                    "ideas": list(entry.ideas),
+                    "pitfall": entry.pitfall or None,
                 }
             )
     elif mode in {"new_openings_to_try", "double_down", "hidden_gems"}:
@@ -178,6 +183,8 @@ def _book_lines_for_opening(
                 "orientation": color,
                 "label": f"{entry.name} starter line",
                 "san_moves": list(entry.san_moves),
+                "ideas": list(entry.ideas),
+                "pitfall": entry.pitfall or None,
             }
         )
     return lines[:2]

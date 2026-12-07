@@ -118,7 +118,7 @@ export function OpeningBookPreviewModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[440px] bg-[#161513] border border-[#2C2823] rounded-[6px] p-4 sm:p-5 space-y-4"
+        className="w-full max-w-[460px] max-h-[92vh] overflow-y-auto bg-[#161513] border border-[#2C2823] rounded-[6px] p-4 sm:p-5 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#23201C]">
@@ -180,6 +180,36 @@ export function OpeningBookPreviewModal({
             );
           })}
         </div>
+
+        {/* Core strategic ideas & common pitfall (WHY these moves are played) */}
+        {((bookLine.ideas && bookLine.ideas.length > 0) || bookLine.pitfall) && (
+          <div className="pt-3 border-t border-[#23201C] space-y-2 text-[12.5px] leading-relaxed">
+            {bookLine.ideas && bookLine.ideas.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-[12px] font-semibold text-[#EFECE6]">
+                  Core ideas
+                </p>
+                <ul className="space-y-1 text-[#B6B0A6]">
+                  {bookLine.ideas.map((idea, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="mt-[7px] w-1 h-1 rounded-full bg-[#C89B54] shrink-0"
+                      />
+                      <span>{idea}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {bookLine.pitfall && (
+              <p className="text-[12px] text-[#9A948A] pt-1">
+                <span className="font-medium text-[#D5D0C7]">Watch out for: </span>
+                {bookLine.pitfall}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Controls */}
         <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#23201C]">

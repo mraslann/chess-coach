@@ -829,12 +829,15 @@ async def tool_lookup_opening_or_tablebase(
                 "style_tags": list(e.style_tags),
                 "starter_line_san": list(e.san_moves),
                 "description": e.description,
+                "ideas": list(e.ideas),
+                "pitfall": e.pitfall,
                 "counter_lines": [
                     {
                         "for_side": cl.for_side,
                         "label": cl.label,
                         "eco": cl.eco,
                         "san_moves": list(cl.san_moves),
+                        "idea": cl.idea,
                     }
                     for cl in e.counter_lines
                 ],

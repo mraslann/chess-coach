@@ -32,7 +32,7 @@ This project is built feature-by-feature using **Spec Kit** under a 3-tier `Judg
 - [Architecture](docs/ARCHITECTURE.md) — System design, data model, AI tool boundary, and local-to-cloud hosting path
 - [Decisions (ADRs)](docs/DECISIONS.md) — Approved product, technical, and process decisions
 - [Research](docs/RESEARCH.md) — Validated competitive, API, Amazon Ergo, and hosting findings
-- [Roadmap](docs/ROADMAP.md) — Phased Spec Kit roadmap (`Spec 001` → `Spec 008`)
+- [Roadmap](docs/ROADMAP.md) — Phased Spec Kit roadmap (`Spec 001` → `Spec 009`)
 
 ## Quick Start (Local Docker)
 
@@ -47,4 +47,4 @@ Open `http://localhost:5173` (no AI API keys required).
 ## Status
 
 - **Completed (Phase 1 — v1 Core Complete):** Spec 001 (`Project Foundation, Chess.com Ingestion & Board-First Studio`), Spec 002 (`Deterministic Stockfish Analysis Pipeline, Depth Slider & Move-by-Move Replay`), Spec 003 (`Player Overview & Overall vs. Recent Trends`), Spec 004 (`Interactive Game Workbench`), Spec 005 (`Provider-Agnostic AI Coach & Model Evaluation Harness`)
-- **Next (Phase 2):** Spec 006 (`Mistake-Replay Drills & Verified Improvement Loop`) — followed by Spec 007 (`Lichess Ingestion Adapter & Multi-Account Support`) and Spec 008 (`Cloud Deployment Packaging & Mobile PWA`)
+- **Next (Phase 2):** Spec 006 (`Recurring Strategic Leaks & Position-Evaluation Coaching`) — followed by Spec 007 (`Mistake-Replay Drills & Verified Improvement Loop`), Spec 008 (`Lichess Ingestion Adapter & Multi-Account Support`), and Spec 009 (`Cloud Deployment Packaging & Mobile PWA`)

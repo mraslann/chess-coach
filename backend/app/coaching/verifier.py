@@ -8,6 +8,7 @@ from typing import Any, Literal
 import chess
 
 from app.coaching.clock_diagnostics import format_human_move_label
+from app.coaching.opening_book import get_opening_book_catalog
 from app.engine.interactive_evaluator import PositionValidationError, build_validated_board
 from app.schemas import (
     CoachingMessageAttachments,
@@ -252,6 +253,18 @@ def verify_book_line_attachment(
     opening_name = str(raw_item.get("opening_name") or "Opening line").strip()
     eco = str(raw_item.get("eco") or "").strip() or None
 
+    raw_ideas = raw_item.get("ideas") or []
+    ideas = [str(x).strip() for x in raw_ideas if str(x).strip()][:3]
+    pitfall = str(raw_item.get("pitfall") or "").strip() or None
+    if not ideas or not pitfall:
+        matches = get_opening_book_catalog().lookup_by_query(opening_name)
+        if matches:
+            entry = matches[0]
+            if not ideas:
+                ideas = list(entry.ideas[:3])
+            if not pitfall and entry.pitfall:
+                pitfall = entry.pitfall
+
     counter.lines_verified += 1
     return VerifiedBookLineAttachment(
         opening_name=opening_name,
@@ -259,6 +272,8 @@ def verify_book_line_attachment(
         orientation=orientation,
         label=preview_label,
         san_moves=canonical_san,
+        ideas=ideas,
+        pitfall=pitfall,
     )
 
 

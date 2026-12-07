@@ -24,6 +24,7 @@ class CounterLineEntry:
     eco: str
     san_moves: tuple[str, ...]
     uci_moves: tuple[str, ...]
+    idea: str = ""
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,8 @@ class OpeningCatalogEntry:
     uci_moves: tuple[str, ...]
     epd_positions: tuple[str, ...]
     description: str
+    ideas: tuple[str, ...]
+    pitfall: str
     counter_lines: tuple[CounterLineEntry, ...]
 
 
@@ -253,6 +256,9 @@ class OpeningBookCatalog:
             "family_key": primary_entry.family_key,
             "initiator": primary_entry.initiator,
             "matched_ply_depth": matched_depth,
+            "description": primary_entry.description,
+            "ideas": list(primary_entry.ideas),
+            "pitfall": primary_entry.pitfall,
             "starter_line_san": list(primary_entry.san_moves),
             "continuations": continuations[:4],
             "counter_lines": [
@@ -261,6 +267,7 @@ class OpeningBookCatalog:
                     "label": cl.label,
                     "eco": cl.eco,
                     "san_moves": list(cl.san_moves),
+                    "idea": cl.idea,
                 }
                 for cl in primary_entry.counter_lines
             ],
@@ -284,8 +291,11 @@ def get_opening_book_catalog() -> OpeningBookCatalog:
                     eco=str(cl.get("eco") or item["eco"]),
                     san_moves=c_san,
                     uci_moves=c_uci,
+                    idea=str(cl.get("idea") or "").strip(),
                 )
             )
+        raw_ideas = item.get("ideas") or []
+        ideas_tuple = tuple(str(x).strip() for x in raw_ideas if str(x).strip())
         entries.append(
             OpeningCatalogEntry(
                 eco=str(item["eco"]),
@@ -298,6 +308,8 @@ def get_opening_book_catalog() -> OpeningBookCatalog:
                 uci_moves=uci_moves,
                 epd_positions=epds,
                 description=str(item.get("description", "")),
+                ideas=ideas_tuple,
+                pitfall=str(item.get("pitfall") or "").strip(),
                 counter_lines=tuple(compiled_counters),
             )
         )

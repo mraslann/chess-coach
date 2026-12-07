@@ -39,14 +39,18 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 
 ## Phase 2: Adaptive Training & Platform Expansion
 
-### Spec 006 — Mistake-Replay Drills & Verified Improvement Loop
+### Spec 006 — Recurring Strategic Leaks & Position-Evaluation Coaching
 - **Status:** Planned (Next)
-- **Scope:** Spaced-repetition exercises generated directly from recurring weakness positions identified in Spec 003, interactive play-out drills against Stockfish, and longitudinal tracking measuring whether those error patterns actually decline in subsequent live Chess.com games.
+- **Scope:** Deterministic `python-chess` + Stockfish positional motif classification across analyzed games to detect recurring *"looks equal to the naked eye"* mistakes (e.g., surrendering the bishop pair for a knight on an open board, weakening a castled king with unnecessary flank pawn pushes, unfavorable endgame simplifications, delayed development/castling, and quiet strategic vs. tactical error separation). Enforces strict recurrence thresholds (`n` & confidence guards so one-offs are never flagged as habits), surfaces one-click evidence drill-downs in Overview, and teaches practical position-evaluation principles grounded in the player's own recurring games.
 
-### Spec 007 — Lichess Ingestion Adapter & Multi-Account Support
+### Spec 007 — Mistake-Replay Drills & Verified Improvement Loop
+- **Status:** Future
+- **Scope:** Spaced-repetition exercises generated directly from recurring tactical, positional, and endgame weakness positions identified in Specs 003 and 006, interactive play-out drills against Stockfish, and longitudinal tracking measuring whether those error patterns actually decline in subsequent live Chess.com games.
+
+### Spec 008 — Lichess Ingestion Adapter & Multi-Account Support
 - **Status:** Future
 - **Scope:** Lichess NDJSON streaming sync (`clocks`, `evals`, `opening`), unified cross-platform player overview, and OAuth/token settings.
 
-### Spec 008 — Cloud Deployment Packaging & Mobile PWA
+### Spec 009 — Cloud Deployment Packaging & Mobile PWA
 - **Status:** Future
 - **Scope:** Production Dockerfiles, free-tier cloud deployment templates (e.g., Cloudflare Pages/Vercel frontend + Neon/Supabase Postgres + container host for FastAPI/Stockfish), installable mobile PWA manifest/icons ("Add to Home Screen" phone experience), and multi-user authentication for public release.

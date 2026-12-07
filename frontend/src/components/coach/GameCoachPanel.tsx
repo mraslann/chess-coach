@@ -735,8 +735,8 @@ export function GameCoachPanel({
               {[
                 { label: "Explain this move", text: "Explain this move" },
                 {
-                  label: "Why is engine line better?",
-                  text: "Why is the engine line better?",
+                  label: "Evaluate position",
+                  text: "How should I evaluate this position? Walk through king safety, imbalances, piece activity, and pawn structure.",
                 },
                 { label: "What's the plan?", text: "What's the plan here?" },
               ].map((qp) => (
@@ -750,6 +750,20 @@ export function GameCoachPanel({
                   {qp.label}
                 </button>
               ))}
+              {activeMainLinePly <= 24 && (
+                <button
+                  type="button"
+                  disabled={askBusy}
+                  onClick={() =>
+                    void handleSubmitQuestion(
+                      "What are the core strategic ideas and goals of this opening, and why are these moves played?"
+                    )
+                  }
+                  className="text-[11.5px] px-2 py-1 rounded-[4px] border border-[#2A2722] bg-[#171614] hover:border-[#C89B54] text-[#D5D0C7] hover:text-[#EFECE6] disabled:opacity-45 transition-colors cursor-pointer"
+                >
+                  Opening ideas?
+                </button>
+              )}
               {canAskClockPrompt && (
                 <button
                   type="button"

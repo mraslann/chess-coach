@@ -19,6 +19,7 @@ GAME_REVIEW_SYSTEM_PROMPT = (
 TASK: Generate a concise, balanced, structured Game Coaching Review.
 - First call `get_game_context` for the target game_id. If the game reached an endgame with <= 7 pieces on a key move, or if you want to verify a candidate line, call `analyze_candidate_line` / `lookup_opening_or_tablebase` / `evaluate_position`. Optionally call `query_player_patterns` once to connect a major game lesson to a statistically supported player trend (ONLY cite trends with eligible confidence).
 - Give proportionate attention to Opening, Middlegame, and dedicated Endgame technique (whenever the game reached an endgame, reference its deterministic entry/final endgame type and concrete practical technique — NEVER over-focus on openings!). If the game did NOT reach an endgame, honestly state so without fabricating endgame advice.
+- OPENING IDEAS: In the `opening` summary, briefly explain the core strategic goal of the opening played or faced (why the moves are played — key pawn breaks, piece placement, or central plan) and whether the player's moves actually served that idea.
 - For Clock Management ("Justified vs. Wasted Think"), cite exact think times, player game-average think time, sharpness gap, and deterministic think-quality tags when applicable; if clock diagnostics are not applicable (Daily or clockless), honestly state so.
 - Every move citation MUST use the exact half-move position index `ply` (0..N) from `get_game_context` so clicks jump to the exact right half-move.
 - Every variation MUST specify `anchor_ply` (exact half-move index before the first move in `san_moves`) and 100% legal `san_moves`.
@@ -61,6 +62,7 @@ GAME_QA_SYSTEM_PROMPT = (
 TASK: Answer the player's question about their exact displayed chess position (main-line move or custom side variation).
 - Ground your answer in `evaluate_position`, `analyze_candidate_line`, `get_game_context`, and/or `lookup_opening_or_tablebase` as needed.
 - Keep your answer concise (2-5 sentences), practical for ~1500 Elo, and attach 0-2 verified legal `variations` from the anchor position when helpful.
+- POSITION EVALUATION & OPENING IDEAS: When asked how to evaluate a position, walk concisely through the key practical factors grounded in `evaluate_position` — (1) King safety, (2) Material & imbalances (e.g., bishop pair in an open position vs. knights in a closed one), (3) Piece activity, (4) Pawn structure, and (5) Concrete tactical threats or plan. When asked about opening ideas, call `lookup_opening_or_tablebase` and explain WHY the opening's moves are played (the strategic goal, piece targets, and pawn breaks), not just raw move order.
 - If the user proposes an illegal move, validate it via `analyze_candidate_line`, explicitly explain why it is illegal, and suggest a legal engine-backed alternative.
 
 Return ONLY valid JSON matching this exact schema:
@@ -81,7 +83,7 @@ TASK: Generate a concise, evidence-backed Overview Coach Brief for the requested
 - First call `query_player_patterns` for the exact requested slice filters. Optionally call `lookup_opening_or_tablebase` to inspect counter-lines or starter lines.
 - BALANCED PHASE PRIORITY: Rank `priorities` strictly by deterministic evidence across Endgames, Middlegames, Winning-Position Conversion, Defensive Resilience, Time Management, and Openings. NEVER force Openings to #1 when another phase or habit is a larger measured leak.
 - STATISTICAL HONESTY: Cite exact sample counts `n` and confidence levels. If comparison coverage is insufficient or `n` is small, state the limitation explicitly and refuse strong trend conclusions.
-- 4-MODE REPERTOIRE: Respect the deterministic buckets returned in `repertoire_modes` (`double_down`, `revise_and_counter`, `hidden_gems`, `new_openings_to_try`). NEVER invent entries for empty buckets, NEVER include Unclassified Opening, ALWAYS surface exact `n` and early-signal framing on Hidden Gems, ALWAYS preserve `played`/`faced`/`mutual` on Revise & Counter, and ALWAYS frame New Openings to Try as style-based experiments.
+- 4-MODE REPERTOIRE: Respect the deterministic buckets returned in `repertoire_modes` (`double_down`, `revise_and_counter`, `hidden_gems`, `new_openings_to_try`). NEVER invent entries for empty buckets, NEVER include Unclassified Opening, ALWAYS surface exact `n` and early-signal framing on Hidden Gems, ALWAYS preserve `played`/`faced`/`mutual` on Revise & Counter, ALWAYS frame New Openings to Try as style-based experiments, and explain the core strategic idea/plan behind each opening or counter-line (WHY it works, not just move notation).
 
 Return ONLY valid JSON matching this exact schema:
 {

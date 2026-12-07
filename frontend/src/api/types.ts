@@ -748,6 +748,8 @@ export interface VerifiedBookLineAttachment {
   orientation: PlayerColor;
   label: string;
   san_moves: string[];
+  ideas?: string[];
+  pitfall?: string | null;
 }
 
 export interface ReviewPhaseSection {

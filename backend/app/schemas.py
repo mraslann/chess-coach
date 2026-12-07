@@ -744,6 +744,8 @@ class VerifiedBookLineAttachment(BaseModel):
     orientation: Literal["white", "black"] = "white"
     label: str
     san_moves: list[str] = Field(default_factory=list)
+    ideas: list[str] = Field(default_factory=list)
+    pitfall: str | None = None
 
 
 class ReviewPhaseSection(BaseModel):
