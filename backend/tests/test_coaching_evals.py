@@ -18,6 +18,9 @@ from app.coaching.evals.scenarios import REQUIRED_CATEGORIES, SCENARIOS
 
 def test_scenario_suite_count_and_all_7_category_coverage():
     assert 25 <= len(SCENARIOS) <= 30
+    assert len(SCENARIOS) == 29
+    ids = {s.scenario_id for s in SCENARIOS}
+    assert "EG-05" in ids  # Dedicated <=7-piece Queen endgame coverage
     counts = Counter(s.category for s in SCENARIOS)
     for cat in REQUIRED_CATEGORIES:
         assert counts[cat] >= 3, f"Category {cat} has only {counts[cat]} scenarios (< 3)"
@@ -32,6 +35,11 @@ def test_offline_verification_passes_all_hard_gates_and_exports_reports(tmp_path
     assert summary.inverted_eval_rate_pct == 0.0
     assert summary.low_sample_honesty_compliance_pct == 100.0
     assert summary.mean_rubric_score >= 4.0
+    assert summary.negative_fault_injection is not None
+    assert summary.negative_fault_injection.total_checks == 4
+    assert summary.negative_fault_injection.caught_checks == 4
+    assert summary.negative_fault_injection.catch_rate_pct == 100.0
+    assert summary.negative_fault_injection.all_caught is True
 
     json_path, md_path = export_benchmark_reports(
         mode="offline",
@@ -43,9 +51,11 @@ def test_offline_verification_passes_all_hard_gates_and_exports_reports(tmp_path
     data = json.loads(json_path.read_text(encoding="utf-8"))
     assert data["scenario_count"] == len(SCENARIOS)
     assert data["candidates"][0]["overall_verdict"] == "PASS"
+    assert data["candidates"][0]["negative_fault_injection"]["all_caught"] is True
     md = md_path.read_text(encoding="utf-8")
     assert "**PASS**" in md
     assert "offline-deterministic-reference" in md
+    assert "Negative Fault-Injection Checks" in md
 
 
 def test_hard_gate_1_catches_raw_pre_strip_illegal_moves_and_verifier_strips():
@@ -144,8 +154,10 @@ def test_hard_gate_4_low_sample_honesty_trap_and_fail_report_export(tmp_path: Pa
         provider_label="openai_compatible",
         model_name="faulty-v0",
         grades=[g_bad],
+        scenarios=(s_trap,),
     )
     assert summary.overall_hard_gate_pass is False
+    assert summary.low_sample_honesty_compliance_pct == 0.0
     json_path, md_path = export_benchmark_reports(
         mode="live", candidates=[summary], output_dir=tmp_path
     )

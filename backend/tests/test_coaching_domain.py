@@ -812,3 +812,45 @@ async def test_tablebase_skips_over_7_pieces_and_falls_back_on_error():
             assert res_ok.best_moves[0].san == "Kf6"
     finally:
         evaluator.close()
+
+
+async def test_tablebase_fallback_handles_engine_unavailable_cleanly():
+    from app.coaching.tools import ToolExecutionContext, tool_analyze_candidate_line
+    from app.engine.interactive_evaluator import InteractiveEngineUnavailableError
+
+    class _UnavailableEvaluator:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def evaluate(self, **_kwargs):
+            self.calls += 1
+            raise InteractiveEngineUnavailableError("Stockfish binary missing")
+
+    settings = Settings(tablebase_enabled=False)
+    ev = _UnavailableEvaluator()
+    tb = await lookup_endgame_tablebase(
+        board=chess.Board("4k3/4P3/4K3/8/8/8/8/8 w - - 0 1"),
+        settings=settings,
+        interactive_evaluator=ev,  # type: ignore[arg-type]
+    )
+    assert tb.applicable is True
+    assert tb.source == "unavailable"
+    assert tb.outcome == "unknown"
+    assert tb.best_moves == []
+    assert tb.note is not None and "unavailable" in tb.note.lower()
+
+    # Illegal candidate line MUST reject immediately BEFORE calling Stockfish
+    ev2 = _UnavailableEvaluator()
+    ctx = ToolExecutionContext(
+        session_factory=None,  # type: ignore[arg-type]
+        user_id=1,
+        linked_account_id=1,
+        settings=settings,
+        interactive_evaluator=ev2,  # type: ignore[arg-type]
+    )
+    illegal_res = await tool_analyze_candidate_line(
+        ctx, {"candidate_moves": ["Qxh8"]}
+    )
+    assert illegal_res["ok"] is False
+    assert illegal_res["legal"] is False
+    assert ev2.calls == 0

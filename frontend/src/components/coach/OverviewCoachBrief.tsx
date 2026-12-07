@@ -148,9 +148,8 @@ export function OverviewCoachBrief({
     }
   }
 
-  async function handleAskOverview(e: React.FormEvent) {
-    e.preventDefault();
-    const q = qaInput.trim();
+  async function submitOverviewQuestion(rawQuestion?: string) {
+    const q = (rawQuestion ?? qaInput).trim();
     if (!q || qaBusy) return;
 
     const targetSlice = sliceKey;
@@ -183,6 +182,11 @@ export function OverviewCoachBrief({
         setQaBusy(false);
       }
     }
+  }
+
+  function handleAskOverview(e: React.FormEvent) {
+    e.preventDefault();
+    void submitOverviewQuestion();
   }
 
   if (!configured) {
@@ -494,9 +498,20 @@ export function OverviewCoachBrief({
               )}
 
               {qaError && (
-                <p role="alert" className="text-xs text-[#E39A9A]">
-                  {qaError}
-                </p>
+                <div
+                  role="alert"
+                  className="px-3 py-2 rounded-[5px] bg-[#281919] border border-[#5A2B2B] text-xs text-[#E39A9A] flex items-center justify-between gap-2"
+                >
+                  <span>{qaError}</span>
+                  <button
+                    type="button"
+                    disabled={qaBusy || !qaInput.trim()}
+                    onClick={() => void submitOverviewQuestion()}
+                    className="shrink-0 font-semibold text-[#EFECE6] hover:text-[#C89B54] disabled:opacity-40 cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
               )}
 
               <form onSubmit={handleAskOverview} className="flex items-center gap-2">

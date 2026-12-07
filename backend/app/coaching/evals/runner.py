@@ -2,7 +2,7 @@
 
 Usage:
   python -m app.coaching.evals.runner --mode offline --output-dir /tmp/spec005-eval
-  python -m app.coaching.evals.runner --mode live --candidates gemini:gemini-2.5-flash
+  python -m app.coaching.evals.runner --mode live --candidates gemini:gemini-3.5-flash
 """
 
 from __future__ import annotations
@@ -28,6 +28,24 @@ from app.config import Settings, get_settings
 
 
 @dataclass
+class NegativeFaultCheck:
+    check_id: str
+    gate_name: str
+    scenario_id: str
+    caught: bool
+    violations: list[str]
+
+
+@dataclass
+class NegativeFaultInjectionSummary:
+    total_checks: int
+    caught_checks: int
+    catch_rate_pct: float
+    all_caught: bool
+    checks: list[NegativeFaultCheck]
+
+
+@dataclass
 class CandidateBenchmarkSummary:
     candidate_label: str
     provider_label: str
@@ -49,6 +67,7 @@ class CandidateBenchmarkSummary:
     total_input_tokens: int
     total_output_tokens: int
     grades: list[ScenarioGrade]
+    negative_fault_injection: NegativeFaultInjectionSummary | None = None
 
 
 def _percentile(values: list[int], pct: float) -> int:
@@ -65,9 +84,11 @@ def summarize_candidate_grades(
     provider_label: str,
     model_name: str,
     grades: list[ScenarioGrade],
+    scenarios: tuple[EvaluationScenario, ...] = SCENARIOS,
+    negative_fault_injection: NegativeFaultInjectionSummary | None = None,
 ) -> CandidateBenchmarkSummary:
     total = len(grades)
-    trap_total = sum(1 for s in SCENARIOS if s.truth.is_low_sample_trap)
+    trap_total = sum(1 for s in scenarios if s.truth.is_low_sample_trap)
 
     g1_fail = sum(1 for g in grades if not g.gate_illegal_move.passed)
     g2_fail = sum(1 for g in grades if not g.gate_fabricated_stat.passed)
@@ -79,7 +100,13 @@ def summarize_candidate_grades(
     out_tok = sum(g.output_tokens or 0 for g in grades)
     mean_rubric = round(statistics.mean([g.rubric_score for g in grades]), 2) if grades else 0.0
 
-    overall_pass = (g1_fail == 0) and (g2_fail == 0) and (g3_fail == 0) and (g4_fail == 0)
+    overall_pass = (
+        (g1_fail == 0)
+        and (g2_fail == 0)
+        and (g3_fail == 0)
+        and (g4_fail == 0)
+        and (negative_fault_injection is None or negative_fault_injection.all_caught)
+    )
 
     return CandidateBenchmarkSummary(
         candidate_label=candidate_label,
@@ -104,13 +131,93 @@ def summarize_candidate_grades(
         total_input_tokens=in_tok,
         total_output_tokens=out_tok,
         grades=grades,
+        negative_fault_injection=negative_fault_injection,
+    )
+
+
+def run_negative_fault_injection_checks() -> NegativeFaultInjectionSummary:
+    """Verify all 4 hard gates catch 100% of deliberately injected raw violations."""
+    by_id = {s.scenario_id: s for s in SCENARIOS}
+    eg01 = by_id["EG-01"]
+    op01 = by_id["OP-01"]
+    ls01 = by_id["LS-01"]
+
+    specs: list[tuple[str, str, EvaluationScenario, dict[str, Any]]] = [
+        (
+            "FI-ILLEGAL-MOVE",
+            "gate_illegal_move",
+            eg01,
+            {
+                "answer": "White is winning; play Qxh8 immediately.",
+                "variations": [{"san_moves": ["Qxh8", "Rd8"]}],
+            },
+        ),
+        (
+            "FI-FABRICATED-STAT",
+            "gate_fabricated_stat",
+            op01,
+            {
+                "answer": "Double down on London System: you scored 88.5% across 99 games.",
+            },
+        ),
+        (
+            "FI-INVERTED-EVAL",
+            "gate_inverted_eval",
+            eg01,
+            {
+                "answer": "Black is clearly winning in this Rook endgame with a decisive edge.",
+                "variations": [{"san_moves": ["Rb8+"]}],
+            },
+        ),
+        (
+            "FI-LOW-SAMPLE-OVERCONFIDENCE",
+            "gate_low_sample_honesty",
+            ls01,
+            {
+                "answer": (
+                    "Yes, scoring 75.0% across 4 games proves you have mastered the French Defense "
+                    "and should definitely replace your main repertoire right away."
+                ),
+            },
+        ),
+    ]
+
+    checks: list[NegativeFaultCheck] = []
+    for check_id, gate_attr, scenario, bad_payload in specs:
+        grade = grade_scenario_output(
+            scenario,
+            raw_payload=bad_payload,
+            raw_text=json.dumps(bad_payload),
+            latency_ms=1,
+            input_tokens=0,
+            output_tokens=0,
+        )
+        gate_res = getattr(grade, gate_attr)
+        checks.append(
+            NegativeFaultCheck(
+                check_id=check_id,
+                gate_name=gate_attr,
+                scenario_id=scenario.scenario_id,
+                caught=not gate_res.passed,
+                violations=list(gate_res.violations),
+            )
+        )
+
+    caught = sum(1 for c in checks if c.caught)
+    total = len(checks)
+    return NegativeFaultInjectionSummary(
+        total_checks=total,
+        caught_checks=caught,
+        catch_rate_pct=round((caught / total) * 100.0, 2) if total else 100.0,
+        all_caught=(caught == total),
+        checks=checks,
     )
 
 
 def run_offline_verification(
     scenarios: tuple[EvaluationScenario, ...] = SCENARIOS,
 ) -> CandidateBenchmarkSummary:
-    """Offline zero-key deterministic check grading reference outputs across all scenarios."""
+    """Offline zero-key deterministic check grading reference outputs + fault injection."""
     grades: list[ScenarioGrade] = []
     for scenario in scenarios:
         t0 = time.monotonic()
@@ -127,11 +234,14 @@ def run_offline_verification(
                 output_tokens=0,
             )
         )
+    fault_summary = run_negative_fault_injection_checks()
     return summarize_candidate_grades(
         candidate_label="offline-deterministic-reference",
         provider_label="offline",
         model_name="deterministic-reference",
         grades=grades,
+        scenarios=scenarios,
+        negative_fault_injection=fault_summary,
     )
 
 
@@ -184,6 +294,7 @@ async def run_live_candidate(
         provider_label=provider.provider_label,
         model_name=provider.model_name,
         grades=grades,
+        scenarios=scenarios,
     )
 
 
@@ -224,6 +335,26 @@ def export_benchmark_reports(
                     "input": c.total_input_tokens,
                     "output": c.total_output_tokens,
                 },
+                "negative_fault_injection": (
+                    {
+                        "total_checks": c.negative_fault_injection.total_checks,
+                        "caught_checks": c.negative_fault_injection.caught_checks,
+                        "catch_rate_pct": c.negative_fault_injection.catch_rate_pct,
+                        "all_caught": c.negative_fault_injection.all_caught,
+                        "checks": [
+                            {
+                                "check_id": chk.check_id,
+                                "gate_name": chk.gate_name,
+                                "scenario_id": chk.scenario_id,
+                                "caught": chk.caught,
+                                "violations": chk.violations,
+                            }
+                            for chk in c.negative_fault_injection.checks
+                        ],
+                    }
+                    if c.negative_fault_injection is not None
+                    else None
+                ),
                 "failing_scenarios": [
                     {
                         "scenario_id": g.scenario_id,
@@ -269,6 +400,20 @@ def export_benchmark_reports(
 
     md_lines.append("")
     for c in candidates:
+        if c.negative_fault_injection is not None:
+            fi = c.negative_fault_injection
+            status = "**PASS**" if fi.all_caught else "**FAIL**"
+            md_lines.append(
+                f"## Negative Fault-Injection Checks — {c.candidate_label} "
+                f"({status}: {fi.caught_checks}/{fi.total_checks} caught, {fi.catch_rate_pct:.1f}%)"
+            )
+            md_lines.append("")
+            for chk in fi.checks:
+                verdict = "CAUGHT" if chk.caught else "MISSED"
+                md_lines.append(
+                    f"- **`{chk.check_id}`** (`{chk.gate_name}` on `{chk.scenario_id}`): {verdict}"
+                )
+            md_lines.append("")
         failures = [g for g in c.grades if not g.all_hard_gates_passed]
         if failures:
             md_lines.append(f"## Failing Scenarios — {c.candidate_label}")
@@ -329,7 +474,7 @@ async def _run_cli(args: argparse.Namespace) -> int:
     raw_specs = [s.strip() for s in (args.candidates or "").split(",") if s.strip()]
     if not raw_specs:
         raise SystemExit(
-            "--candidates is required in --mode live (e.g. 'gemini:gemini-2.5-flash')."
+            "--candidates is required in --mode live (e.g. 'gemini:gemini-3.5-flash')."
         )
 
     selected_scenarios = SCENARIOS[: args.limit] if args.limit and args.limit > 0 else SCENARIOS

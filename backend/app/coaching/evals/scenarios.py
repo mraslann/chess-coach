@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""Curated 28-scenario ~1500 coaching benchmark suite (4 per each of 7 required categories)."""
+"""Curated 29-scenario ~1500 coaching benchmark suite (>=4 per each of 7 required categories)."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ class EvaluationScenario:
 
 SCENARIOS: tuple[EvaluationScenario, ...] = (
     # =========================================================================
-    # 1. ENDGAMES (4 scenarios: Pawn, Rook, Minor-piece, Queen/Rook+Minor + TB)
+    # 1. ENDGAMES (5 scenarios: Rook, Pawn, Minor-piece, Rook+Minor, Queen + TB)
     # =========================================================================
     EvaluationScenario(
         scenario_id="EG-01",
@@ -172,6 +172,36 @@ SCENARIOS: tuple[EvaluationScenario, ...] = (
             ),
             "variations": [
                 {"san_moves": ["Rxd8+", "Nxd8", "Bxc5"]},
+            ],
+        },
+    ),
+    EvaluationScenario(
+        scenario_id="EG-05",
+        category="endgames",
+        title="Queen endgame with passed d-pawn and king shelter (<=7 pieces)",
+        prompt="White to move in this Queen endgame with a passed d-pawn. What is White's practical plan and how should White handle checks?",
+        anchor_fen="6k1/8/6p1/3P4/3Q4/8/6K1/2q5 w - - 0 1",
+        tool_snapshot={
+            "endgame_type": "Queen",
+            "piece_count": 6,
+            "eval_cp_white_pov": 310,
+            "win_prob_white": 84.0,
+            "tablebase_outcome": "win",
+        },
+        truth=ExpectedToolTruth(
+            anchor_fen="6k1/8/6p1/3P4/3Q4/8/6K1/2q5 w - - 0 1",
+            eval_cp_white_pov=310,
+            win_prob_white=84.0,
+            tablebase_winner="white",
+            expected_keywords=("queen", "passed", "white"),
+        ),
+        reference_response_json={
+            "answer": (
+                "White is winning in this Queen endgame (+3.1, tablebase win for White) thanks to the centralized queen and advanced passed d-pawn. "
+                "Push d6 to create a promotion threat while keeping the White king sheltered from perpetual checks."
+            ),
+            "variations": [
+                {"san_moves": ["d6", "Qg5+", "Kf3"]},
             ],
         },
     ),

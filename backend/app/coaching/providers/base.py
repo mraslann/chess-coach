@@ -9,6 +9,8 @@ ProviderErrorCode = Literal[
     "not_configured",
     "rate_limit",
     "auth_error",
+    "model_not_found",
+    "provider_overloaded",
     "timeout",
     "network_error",
     "malformed_response",

@@ -8,7 +8,7 @@ from typing import Any
 import chess
 import httpx
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.analytics.overview_service import get_player_overview
 from app.coaching.clock_diagnostics import (
@@ -34,9 +34,14 @@ from app.schemas import GameDrilldownDescriptor, OverviewResponse
 
 @dataclass
 class ToolExecutionContext:
-    """Immutable ownership-scoped execution context for read-only coaching tools."""
+    """Ownership-scoped execution context for read-only coaching tools.
 
-    db: Session
+    Holds `session_factory` (NOT a long-lived `Session`) so DB connections are checked
+    out strictly inside individual read-only DB tool calls and NEVER held open across
+    LLM provider or network calls.
+    """
+
+    session_factory: sessionmaker[Session]
     user_id: int
     linked_account_id: int
     settings: Settings
@@ -46,9 +51,15 @@ class ToolExecutionContext:
     http_client: httpx.AsyncClient | None = None
     last_overview: OverviewResponse | None = None
     allowed_drilldowns: list[GameDrilldownDescriptor] | None = None
+    locked_slice_key: tuple[str, str, str, str] | None = None
+    locked_overview: OverviewResponse | None = None
+    locked_repertoire: dict[str, object] | None = None
+    locked_allowed_drilldowns: list[GameDrilldownDescriptor] | None = None
 
-    def register_overview(self, overview: OverviewResponse, repertoire: dict[str, object]) -> None:
-        self.last_overview = overview
+    @staticmethod
+    def _extract_drilldowns(
+        overview: OverviewResponse, repertoire: dict[str, object]
+    ) -> list[GameDrilldownDescriptor]:
         descriptors: list[GameDrilldownDescriptor] = [
             overview.archive.record.recent_drilldown,
             overview.archive.record.overall_drilldown,
@@ -79,7 +90,34 @@ class ToolExecutionContext:
             for entry in repertoire.get(mode_key, []):  # type: ignore[union-attr]
                 if isinstance(entry, dict) and entry.get("drilldown"):
                     descriptors.append(GameDrilldownDescriptor.model_validate(entry["drilldown"]))
-        self.allowed_drilldowns = descriptors
+        return descriptors
+
+    def lock_overview_snapshot(
+        self,
+        *,
+        time_class: str,
+        color: str,
+        rated: str,
+        window: str,
+        overview: OverviewResponse,
+        repertoire: dict[str, object],
+    ) -> list[GameDrilldownDescriptor]:
+        """Freeze the generation-time snapshot overview & drill-down whitelist for this turn."""
+        descriptors = self._extract_drilldowns(overview, repertoire)
+        self.locked_slice_key = (time_class, color, rated, window)
+        self.locked_overview = overview
+        self.locked_repertoire = repertoire
+        self.locked_allowed_drilldowns = list(descriptors)
+        self.last_overview = overview
+        self.allowed_drilldowns = list(descriptors)
+        return list(descriptors)
+
+    def register_overview(self, overview: OverviewResponse, repertoire: dict[str, object]) -> None:
+        """Record an Overview lookup unless a generation-time snapshot is locked."""
+        if self.locked_allowed_drilldowns is not None:
+            return
+        self.last_overview = overview
+        self.allowed_drilldowns = self._extract_drilldowns(overview, repertoire)
 
 
 TOOL_DEFINITIONS: list[LLMToolDefinition] = [
@@ -331,18 +369,7 @@ async def tool_analyze_candidate_line(
     anchor_fen = board.fen()
     anchor_turn = "white" if board.turn == chess.WHITE else "black"
 
-    # Evaluate anchor baseline for comparison
-    try:
-        anchor_eval = await ctx.interactive_evaluator.evaluate(
-            root_fen=fen if isinstance(fen, str) else None,
-            moves_uci=[str(m) for m in anchor_moves],
-            depth=ctx.settings.stockfish_interactive_depth,
-            multipv=1,
-        )
-    except (PositionValidationError, InteractiveEngineUnavailableError) as exc:
-        return {"ok": False, "error": str(exc)}
-    assert anchor_eval is not None
-
+    # Validate candidate move legality FIRST so illegal sequences reject without Stockfish work
     canonical_san: list[str] = []
     applied_uci: list[str] = [str(m).strip().lower() for m in anchor_moves]
 
@@ -382,7 +409,14 @@ async def tool_analyze_candidate_line(
         applied_uci.append(parsed.uci())
         board.push(parsed)
 
+    # Evaluate anchor baseline & resulting position only after legality is proven
     try:
+        anchor_eval = await ctx.interactive_evaluator.evaluate(
+            root_fen=fen if isinstance(fen, str) else None,
+            moves_uci=[str(m) for m in anchor_moves],
+            depth=ctx.settings.stockfish_interactive_depth,
+            multipv=1,
+        )
         result_eval = await ctx.interactive_evaluator.evaluate(
             root_fen=fen if isinstance(fen, str) else None,
             moves_uci=applied_uci,
@@ -391,6 +425,7 @@ async def tool_analyze_candidate_line(
         )
     except (PositionValidationError, InteractiveEngineUnavailableError) as exc:
         return {"ok": False, "error": str(exc)}
+    assert anchor_eval is not None
     assert result_eval is not None
 
     wp_before_mover = (
@@ -443,20 +478,20 @@ def tool_get_game_context(
     except (TypeError, ValueError):
         return {"ok": False, "error": "game_id must be a valid integer."}
 
-    game = ctx.db.scalar(
-        select(Game)
-        .options(selectinload(Game.plies), selectinload(Game.analysis_summary))
-        .where(
-            Game.id == game_id,
-            Game.user_id == ctx.user_id,
-            Game.linked_account_id == ctx.linked_account_id,
+    with ctx.session_factory() as db:
+        game = db.scalar(
+            select(Game)
+            .options(selectinload(Game.plies), selectinload(Game.analysis_summary))
+            .where(
+                Game.id == game_id,
+                Game.user_id == ctx.user_id,
+                Game.linked_account_id == ctx.linked_account_id,
+            )
         )
-    )
-    if game is None:
-        return {"ok": False, "error": "Game not found for the active linked account."}
-
-    plies = list(game.plies)
-    summary = game.analysis_summary
+        if game is None:
+            return {"ok": False, "error": "Game not found for the active linked account."}
+        plies = list(game.plies)
+        summary = game.analysis_summary
     is_analyzed = game.analysis_status == "analyzed" and summary is not None
 
     endgame_info = (
@@ -669,17 +704,26 @@ def tool_query_player_patterns(
     if window not in {"last_30_games", "last_50_games", "last_30_days", "last_90_days"}:
         window = "last_30_games"
 
-    overview = get_player_overview(
-        ctx.db,
-        user_id=ctx.user_id,
-        time_class=time_class,  # type: ignore[arg-type]
-        color=color,  # type: ignore[arg-type]
-        rated=rated,  # type: ignore[arg-type]
-        window=window,  # type: ignore[arg-type]
-        rating_time_class=None,
-    )
-    repertoire = build_four_mode_repertoire(overview)
-    ctx.register_overview(overview, repertoire)
+    if (
+        ctx.locked_slice_key == (time_class, color, rated, window)
+        and ctx.locked_overview is not None
+        and ctx.locked_repertoire is not None
+    ):
+        overview = ctx.locked_overview
+        repertoire = ctx.locked_repertoire
+    else:
+        with ctx.session_factory() as db:
+            overview = get_player_overview(
+                db,
+                user_id=ctx.user_id,
+                time_class=time_class,  # type: ignore[arg-type]
+                color=color,  # type: ignore[arg-type]
+                rated=rated,  # type: ignore[arg-type]
+                window=window,  # type: ignore[arg-type]
+                rating_time_class=None,
+            )
+        repertoire = build_four_mode_repertoire(overview)
+        ctx.register_overview(overview, repertoire)
 
     return {
         "ok": True,

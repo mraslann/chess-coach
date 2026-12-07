@@ -73,7 +73,7 @@ describe("Spec 005 Coach Variation Replay & Anchor Reconstruction", () => {
   it("extracts ordered variation branch UCI moves and reconstructs them after reload", () => {
     const detail = makeSampleGameDetail();
     // Start at ply 2 (after 1. d4 d5) and play custom variation 2. c4 e6
-    let state = createInitialVariationState(detail.plies.length, 2);
+    let state = createInitialVariationState(2, detail.plies.length);
     expect(getActiveVariationBranchUci(state)).toEqual([]);
 
     state = playMoveAtCursor(state, detail, "c2", "c4");

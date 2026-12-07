@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 import chess
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.analytics.overview_service import get_player_overview
@@ -670,26 +671,25 @@ class CoachService:
 
             provider = self._resolve_provider()
 
-            # Execute bounded tool-calling loop with a read-only session
-            with self._session_factory() as tool_db:
-                tool_ctx = ToolExecutionContext(
-                    db=tool_db,
-                    user_id=user_id,
-                    linked_account_id=linked_account_id,
-                    settings=self._settings,
-                    interactive_evaluator=self._interactive_evaluator,
-                    active_game_id=game_id,
-                )
-                run = await run_coaching_loop(
-                    provider=provider,
-                    tool_ctx=tool_ctx,
-                    system_prompt=GAME_REVIEW_SYSTEM_PROMPT,
-                    initial_messages=[LLMMessage(role="user", content=user_prompt)],
-                    timeout_sec=self._settings.coach_review_timeout_sec,
-                    max_tool_rounds=self._settings.coach_max_tool_rounds,
-                    max_tool_calls=self._settings.coach_max_tool_calls,
-                    max_output_tokens=self._settings.coach_max_output_tokens,
-                )
+            # Execute bounded tool-calling loop with zero DB sessions held across LLM calls
+            tool_ctx = ToolExecutionContext(
+                session_factory=self._session_factory,
+                user_id=user_id,
+                linked_account_id=linked_account_id,
+                settings=self._settings,
+                interactive_evaluator=self._interactive_evaluator,
+                active_game_id=game_id,
+            )
+            run = await run_coaching_loop(
+                provider=provider,
+                tool_ctx=tool_ctx,
+                system_prompt=GAME_REVIEW_SYSTEM_PROMPT,
+                initial_messages=[LLMMessage(role="user", content=user_prompt)],
+                timeout_sec=self._settings.coach_review_timeout_sec,
+                max_tool_rounds=self._settings.coach_max_tool_rounds,
+                max_tool_calls=self._settings.coach_max_tool_calls,
+                max_output_tokens=self._settings.coach_max_output_tokens,
+            )
 
             # Concurrent-unlink pre-persist existence check (NFR-003)
             with self._session_factory() as write_db:
@@ -747,7 +747,13 @@ class CoachService:
                     )
                     write_db.add(review_row)
 
-                write_db.commit()
+                try:
+                    write_db.commit()
+                except IntegrityError as exc:
+                    write_db.rollback()
+                    raise CoachConflictError(
+                        "Account or game was modified or removed concurrently while saving review."
+                    ) from exc
                 write_db.refresh(review_row)
                 return _serialize_game_review(review_row, game_check)
         finally:
@@ -934,28 +940,27 @@ class CoachService:
                 )
 
             provider = self._resolve_provider()
-            with self._session_factory() as tool_db:
-                tool_ctx = ToolExecutionContext(
-                    db=tool_db,
-                    user_id=user_id,
-                    linked_account_id=linked_account_id,
-                    settings=self._settings,
-                    interactive_evaluator=self._interactive_evaluator,
-                    active_game_id=game_id,
-                )
-                run = await run_coaching_loop(
-                    provider=provider,
-                    tool_ctx=tool_ctx,
-                    system_prompt=GAME_QA_SYSTEM_PROMPT,
-                    initial_messages=[
-                        *history_messages,
-                        LLMMessage(role="user", content=user_turn_prompt),
-                    ],
-                    timeout_sec=self._settings.coach_qa_timeout_sec,
-                    max_tool_rounds=self._settings.coach_max_tool_rounds,
-                    max_tool_calls=self._settings.coach_max_tool_calls,
-                    max_output_tokens=self._settings.coach_max_output_tokens,
-                )
+            tool_ctx = ToolExecutionContext(
+                session_factory=self._session_factory,
+                user_id=user_id,
+                linked_account_id=linked_account_id,
+                settings=self._settings,
+                interactive_evaluator=self._interactive_evaluator,
+                active_game_id=game_id,
+            )
+            run = await run_coaching_loop(
+                provider=provider,
+                tool_ctx=tool_ctx,
+                system_prompt=GAME_QA_SYSTEM_PROMPT,
+                initial_messages=[
+                    *history_messages,
+                    LLMMessage(role="user", content=user_turn_prompt),
+                ],
+                timeout_sec=self._settings.coach_qa_timeout_sec,
+                max_tool_rounds=self._settings.coach_max_tool_rounds,
+                max_tool_calls=self._settings.coach_max_tool_calls,
+                max_output_tokens=self._settings.coach_max_output_tokens,
+            )
 
             # Concurrent-unlink pre-persist check (NFR-003)
             with self._session_factory() as write_db:
@@ -980,82 +985,89 @@ class CoachService:
                     )
 
                 now = utc_now()
-                if thread_id is not None:
-                    thread = write_db.scalar(
-                        select(CoachingThread)
-                        .options(selectinload(CoachingThread.messages))
-                        .where(
-                            CoachingThread.id == thread_id,
-                            CoachingThread.user_id == user_id,
-                            CoachingThread.linked_account_id == linked_account_id,
-                            CoachingThread.scope == "game",
-                            CoachingThread.game_id == game_id,
+                try:
+                    if thread_id is not None:
+                        thread = write_db.scalar(
+                            select(CoachingThread)
+                            .options(selectinload(CoachingThread.messages))
+                            .where(
+                                CoachingThread.id == thread_id,
+                                CoachingThread.user_id == user_id,
+                                CoachingThread.linked_account_id == linked_account_id,
+                                CoachingThread.scope == "game",
+                                CoachingThread.game_id == game_id,
+                            )
                         )
+                        if thread is None:
+                            raise CoachConflictError("Coaching thread was removed concurrently.")
+                        if not thread.messages and thread.title == "Position Q&A":
+                            thread.title = cleaned_q[:120]
+                        thread.updated_at = now
+                    else:
+                        thread = CoachingThread(
+                            user_id=user_id,
+                            linked_account_id=linked_account_id,
+                            scope="game",
+                            game_id=game_id,
+                            slice_key=None,
+                            title=cleaned_q[:120],
+                            created_at=now,
+                            updated_at=now,
+                        )
+                        write_db.add(thread)
+                        write_db.flush()
+
+                    parsed = run.parsed_json or {}
+                    answer_text = str(parsed.get("answer") or "").strip() or (
+                        run.raw_text.strip()
+                        or "I could not generate a coaching response. Try again."
                     )
-                    if thread is None:
-                        raise CoachConflictError("Coaching thread was removed concurrently.")
-                    if not thread.messages and thread.title == "Position Q&A":
-                        thread.title = cleaned_q[:120]
-                    thread.updated_at = now
-                else:
-                    thread = CoachingThread(
+                    attachments, v_counter = verify_qa_attachments(
+                        raw_attachments=parsed,
+                        initial_fen=game_check.initial_fen,
+                        game_plies=list(game_check.plies),
+                        default_anchor_ply=anchor_ply,
+                        default_variation_uci=cleaned_var_uci,
+                    )
+                    audit = run.build_audit(v_counter.to_summary())
+
+                    user_msg = CoachingMessage(
+                        thread_id=thread.id,
                         user_id=user_id,
                         linked_account_id=linked_account_id,
-                        scope="game",
-                        game_id=game_id,
-                        slice_key=None,
-                        title=cleaned_q[:120],
+                        role="user",
+                        content=cleaned_q,
+                        anchor_ply=anchor_ply,
+                        anchor_label=anchor_label,
+                        anchor_fen=anchor_fen,
+                        variation_moves_uci=cleaned_var_uci,
+                        attachments_json=None,
                         created_at=now,
-                        updated_at=now,
                     )
-                    write_db.add(thread)
-                    write_db.flush()
-
-                parsed = run.parsed_json or {}
-                answer_text = str(parsed.get("answer") or "").strip() or (
-                    run.raw_text.strip() or "I could not generate a coaching response. Try again."
-                )
-                attachments, v_counter = verify_qa_attachments(
-                    raw_attachments=parsed,
-                    initial_fen=game_check.initial_fen,
-                    game_plies=list(game_check.plies),
-                    default_anchor_ply=anchor_ply,
-                    default_variation_uci=cleaned_var_uci,
-                )
-                audit = run.build_audit(v_counter.to_summary())
-
-                user_msg = CoachingMessage(
-                    thread_id=thread.id,
-                    user_id=user_id,
-                    linked_account_id=linked_account_id,
-                    role="user",
-                    content=cleaned_q,
-                    anchor_ply=anchor_ply,
-                    anchor_label=anchor_label,
-                    anchor_fen=anchor_fen,
-                    variation_moves_uci=cleaned_var_uci,
-                    attachments_json=None,
-                    created_at=now,
-                )
-                asst_msg = CoachingMessage(
-                    thread_id=thread.id,
-                    user_id=user_id,
-                    linked_account_id=linked_account_id,
-                    role="assistant",
-                    content=answer_text,
-                    anchor_ply=anchor_ply,
-                    anchor_label=anchor_label,
-                    anchor_fen=anchor_fen,
-                    variation_moves_uci=cleaned_var_uci,
-                    attachments_json=attachments.model_dump(mode="json"),
-                    provider_label=run.provider_label,
-                    model_name=run.model_name,
-                    audit_json=audit.model_dump(mode="json"),
-                    created_at=utc_now(),
-                )
-                write_db.add(user_msg)
-                write_db.add(asst_msg)
-                write_db.commit()
+                    asst_msg = CoachingMessage(
+                        thread_id=thread.id,
+                        user_id=user_id,
+                        linked_account_id=linked_account_id,
+                        role="assistant",
+                        content=answer_text,
+                        anchor_ply=anchor_ply,
+                        anchor_label=anchor_label,
+                        anchor_fen=anchor_fen,
+                        variation_moves_uci=cleaned_var_uci,
+                        attachments_json=attachments.model_dump(mode="json"),
+                        provider_label=run.provider_label,
+                        model_name=run.model_name,
+                        audit_json=audit.model_dump(mode="json"),
+                        created_at=utc_now(),
+                    )
+                    write_db.add(user_msg)
+                    write_db.add(asst_msg)
+                    write_db.commit()
+                except IntegrityError as exc:
+                    write_db.rollback()
+                    raise CoachConflictError(
+                        "Account, game, or thread was removed concurrently while saving Q&A."
+                    ) from exc
                 write_db.expire(thread, ["messages"])
 
                 refreshed_thread = write_db.scalar(
@@ -1196,17 +1208,10 @@ class CoachService:
                 "Call query_player_patterns with these exact filters first."
             )
 
-            with self._session_factory() as tool_db:
-                tool_ctx = ToolExecutionContext(
-                    db=tool_db,
-                    user_id=user_id,
-                    linked_account_id=linked_account_id,
-                    settings=self._settings,
-                    interactive_evaluator=self._interactive_evaluator,
-                )
-                # Precompute snapshot overview so drill-downs & repertoire stay grounded
+            # Precompute snapshot overview in a short-lived session closed BEFORE LLM calls
+            with self._session_factory() as snap_db:
                 snapshot_overview = get_player_overview(
-                    tool_db,
+                    snap_db,
                     user_id=user_id,
                     time_class=time_class,
                     color=color,
@@ -1214,20 +1219,34 @@ class CoachService:
                     window=window,
                     rating_time_class=None,
                 )
-                repertoire_data = build_four_mode_repertoire(snapshot_overview)
-                tool_ctx.register_overview(snapshot_overview, repertoire_data)
+            repertoire_data = build_four_mode_repertoire(snapshot_overview)
 
-                run = await run_coaching_loop(
-                    provider=provider,
-                    tool_ctx=tool_ctx,
-                    system_prompt=OVERVIEW_BRIEF_SYSTEM_PROMPT,
-                    initial_messages=[LLMMessage(role="user", content=user_prompt)],
-                    timeout_sec=self._settings.coach_review_timeout_sec,
-                    max_tool_rounds=self._settings.coach_max_tool_rounds,
-                    max_tool_calls=self._settings.coach_max_tool_calls,
-                    max_output_tokens=self._settings.coach_max_output_tokens,
-                )
-                allowed_drilldowns = list(tool_ctx.allowed_drilldowns or [])
+            tool_ctx = ToolExecutionContext(
+                session_factory=self._session_factory,
+                user_id=user_id,
+                linked_account_id=linked_account_id,
+                settings=self._settings,
+                interactive_evaluator=self._interactive_evaluator,
+            )
+            allowed_drilldowns = tool_ctx.lock_overview_snapshot(
+                time_class=time_class,
+                color=color,
+                rated=rated,
+                window=window,
+                overview=snapshot_overview,
+                repertoire=repertoire_data,
+            )
+
+            run = await run_coaching_loop(
+                provider=provider,
+                tool_ctx=tool_ctx,
+                system_prompt=OVERVIEW_BRIEF_SYSTEM_PROMPT,
+                initial_messages=[LLMMessage(role="user", content=user_prompt)],
+                timeout_sec=self._settings.coach_review_timeout_sec,
+                max_tool_rounds=self._settings.coach_max_tool_rounds,
+                max_tool_calls=self._settings.coach_max_tool_calls,
+                max_output_tokens=self._settings.coach_max_output_tokens,
+            )
 
             # Concurrent-unlink pre-persist check (NFR-003)
             with self._session_factory() as write_db:
@@ -1291,7 +1310,13 @@ class CoachService:
                         updated_at=now,
                     )
                     write_db.add(row)
-                write_db.commit()
+                try:
+                    write_db.commit()
+                except IntegrityError as exc:
+                    write_db.rollback()
+                    raise CoachConflictError(
+                        "Account was unlinked or modified concurrently while saving brief."
+                    ) from exc
                 write_db.refresh(row)
                 return OverviewCoachBriefRead(
                     id=row.id,
@@ -1365,16 +1390,9 @@ class CoachService:
                 f"UNTRUSTED_USER_QUESTION:\n{cleaned_q}"
             )
 
-            with self._session_factory() as tool_db:
-                tool_ctx = ToolExecutionContext(
-                    db=tool_db,
-                    user_id=user_id,
-                    linked_account_id=linked_account_id,
-                    settings=self._settings,
-                    interactive_evaluator=self._interactive_evaluator,
-                )
+            with self._session_factory() as snap_db:
                 snapshot_overview = get_player_overview(
-                    tool_db,
+                    snap_db,
                     user_id=user_id,
                     time_class=time_class,
                     color=color,
@@ -1382,23 +1400,37 @@ class CoachService:
                     window=window,
                     rating_time_class=None,
                 )
-                repertoire_data = build_four_mode_repertoire(snapshot_overview)
-                tool_ctx.register_overview(snapshot_overview, repertoire_data)
+            repertoire_data = build_four_mode_repertoire(snapshot_overview)
 
-                run = await run_coaching_loop(
-                    provider=provider,
-                    tool_ctx=tool_ctx,
-                    system_prompt=OVERVIEW_QA_SYSTEM_PROMPT,
-                    initial_messages=[
-                        *history_messages,
-                        LLMMessage(role="user", content=user_prompt),
-                    ],
-                    timeout_sec=self._settings.coach_qa_timeout_sec,
-                    max_tool_rounds=self._settings.coach_max_tool_rounds,
-                    max_tool_calls=self._settings.coach_max_tool_calls,
-                    max_output_tokens=self._settings.coach_max_output_tokens,
-                )
-                allowed_drilldowns = list(tool_ctx.allowed_drilldowns or [])
+            tool_ctx = ToolExecutionContext(
+                session_factory=self._session_factory,
+                user_id=user_id,
+                linked_account_id=linked_account_id,
+                settings=self._settings,
+                interactive_evaluator=self._interactive_evaluator,
+            )
+            allowed_drilldowns = tool_ctx.lock_overview_snapshot(
+                time_class=time_class,
+                color=color,
+                rated=rated,
+                window=window,
+                overview=snapshot_overview,
+                repertoire=repertoire_data,
+            )
+
+            run = await run_coaching_loop(
+                provider=provider,
+                tool_ctx=tool_ctx,
+                system_prompt=OVERVIEW_QA_SYSTEM_PROMPT,
+                initial_messages=[
+                    *history_messages,
+                    LLMMessage(role="user", content=user_prompt),
+                ],
+                timeout_sec=self._settings.coach_qa_timeout_sec,
+                max_tool_rounds=self._settings.coach_max_tool_rounds,
+                max_tool_calls=self._settings.coach_max_tool_calls,
+                max_output_tokens=self._settings.coach_max_output_tokens,
+            )
 
             with self._session_factory() as write_db:
                 account_check = write_db.scalar(
@@ -1413,72 +1445,78 @@ class CoachService:
                     )
 
                 now = utc_now()
-                if thread_id is not None:
-                    thread = write_db.scalar(
-                        select(CoachingThread)
-                        .options(selectinload(CoachingThread.messages))
-                        .where(
-                            CoachingThread.id == thread_id,
-                            CoachingThread.user_id == user_id,
-                            CoachingThread.linked_account_id == linked_account_id,
-                            CoachingThread.scope == "overview",
-                            CoachingThread.slice_key == slice_key,
+                try:
+                    if thread_id is not None:
+                        thread = write_db.scalar(
+                            select(CoachingThread)
+                            .options(selectinload(CoachingThread.messages))
+                            .where(
+                                CoachingThread.id == thread_id,
+                                CoachingThread.user_id == user_id,
+                                CoachingThread.linked_account_id == linked_account_id,
+                                CoachingThread.scope == "overview",
+                                CoachingThread.slice_key == slice_key,
+                            )
                         )
+                        if thread is None:
+                            raise CoachConflictError("Overview thread was removed concurrently.")
+                        thread.updated_at = now
+                    else:
+                        thread = CoachingThread(
+                            user_id=user_id,
+                            linked_account_id=linked_account_id,
+                            scope="overview",
+                            game_id=None,
+                            slice_key=slice_key,
+                            title=cleaned_q[:120],
+                            created_at=now,
+                            updated_at=now,
+                        )
+                        write_db.add(thread)
+                        write_db.flush()
+
+                    parsed = run.parsed_json or {}
+                    answer_text = str(parsed.get("answer") or "").strip() or (
+                        run.raw_text.strip() or "I could not generate a coaching answer. Try again."
                     )
-                    if thread is None:
-                        raise CoachConflictError("Overview thread was removed concurrently.")
-                    thread.updated_at = now
-                else:
-                    thread = CoachingThread(
+                    attachments, v_counter = verify_qa_attachments(
+                        raw_attachments=parsed,
+                        initial_fen=None,
+                        game_plies=[],
+                        default_anchor_ply=0,
+                        default_variation_uci=[],
+                        allowed_drilldowns=allowed_drilldowns,
+                    )
+                    audit = run.build_audit(v_counter.to_summary())
+
+                    user_msg = CoachingMessage(
+                        thread_id=thread.id,
                         user_id=user_id,
                         linked_account_id=linked_account_id,
-                        scope="overview",
-                        game_id=None,
-                        slice_key=slice_key,
-                        title=cleaned_q[:120],
+                        role="user",
+                        content=cleaned_q,
                         created_at=now,
-                        updated_at=now,
                     )
-                    write_db.add(thread)
-                    write_db.flush()
-
-                parsed = run.parsed_json or {}
-                answer_text = str(parsed.get("answer") or "").strip() or (
-                    run.raw_text.strip() or "I could not generate a coaching answer. Try again."
-                )
-                attachments, v_counter = verify_qa_attachments(
-                    raw_attachments=parsed,
-                    initial_fen=None,
-                    game_plies=[],
-                    default_anchor_ply=0,
-                    default_variation_uci=[],
-                    allowed_drilldowns=allowed_drilldowns,
-                )
-                audit = run.build_audit(v_counter.to_summary())
-
-                user_msg = CoachingMessage(
-                    thread_id=thread.id,
-                    user_id=user_id,
-                    linked_account_id=linked_account_id,
-                    role="user",
-                    content=cleaned_q,
-                    created_at=now,
-                )
-                asst_msg = CoachingMessage(
-                    thread_id=thread.id,
-                    user_id=user_id,
-                    linked_account_id=linked_account_id,
-                    role="assistant",
-                    content=answer_text,
-                    attachments_json=attachments.model_dump(mode="json"),
-                    provider_label=run.provider_label,
-                    model_name=run.model_name,
-                    audit_json=audit.model_dump(mode="json"),
-                    created_at=utc_now(),
-                )
-                write_db.add(user_msg)
-                write_db.add(asst_msg)
-                write_db.commit()
+                    asst_msg = CoachingMessage(
+                        thread_id=thread.id,
+                        user_id=user_id,
+                        linked_account_id=linked_account_id,
+                        role="assistant",
+                        content=answer_text,
+                        attachments_json=attachments.model_dump(mode="json"),
+                        provider_label=run.provider_label,
+                        model_name=run.model_name,
+                        audit_json=audit.model_dump(mode="json"),
+                        created_at=utc_now(),
+                    )
+                    write_db.add(user_msg)
+                    write_db.add(asst_msg)
+                    write_db.commit()
+                except IntegrityError as exc:
+                    write_db.rollback()
+                    raise CoachConflictError(
+                        "Account or overview thread was removed concurrently while saving Q&A."
+                    ) from exc
                 write_db.expire(thread, ["messages"])
 
                 refreshed = write_db.scalar(

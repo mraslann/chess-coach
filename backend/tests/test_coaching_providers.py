@@ -174,7 +174,7 @@ async def test_gemini_provider_tool_call_and_error_classification():
             )
 
     fake_ok = SimpleNamespace(aio=SimpleNamespace(models=_FakeAioModels("ok")))
-    prov_ok = GeminiProvider(api_key="secret-gem-key", model="gemini-2.5-flash", client=fake_ok)
+    prov_ok = GeminiProvider(api_key="secret-gem-key", model="gemini-3.5-flash", client=fake_ok)
     res = await prov_ok.generate_turn(
         system_prompt="sys",
         messages=[LLMMessage(role="user", content="check london")],
@@ -186,7 +186,7 @@ async def test_gemini_provider_tool_call_and_error_classification():
     assert res.input_tokens == 90
 
     fake_rl = SimpleNamespace(aio=SimpleNamespace(models=_FakeAioModels("rate_limit")))
-    prov_rl = GeminiProvider(api_key="secret-gem-key", model="gemini-2.5-flash", client=fake_rl)
+    prov_rl = GeminiProvider(api_key="secret-gem-key", model="gemini-3.5-flash", client=fake_rl)
     with pytest.raises(CoachProviderError) as exc_rl:
         await prov_rl.generate_turn(
             system_prompt="sys",
@@ -235,7 +235,7 @@ async def test_orchestrator_enforces_bounded_rounds_and_recovers_from_unknown_to
     ev = InteractivePositionEvaluator(settings=settings)
     try:
         ctx = ToolExecutionContext(
-            db=None,  # type: ignore[arg-type]
+            session_factory=None,  # type: ignore[arg-type]
             user_id=1,
             linked_account_id=1,
             settings=settings,

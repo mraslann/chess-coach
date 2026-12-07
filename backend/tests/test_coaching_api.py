@@ -568,3 +568,139 @@ def test_concurrent_unlink_during_inflight_generation_aborts_cleanly_without_orp
         assert db.scalar(select(func.count(GameCoachingReview.id))) == 0
         assert db.scalar(select(func.count(CoachingThread.id))) == 0
         assert db.scalar(select(func.count(CoachingMessage.id))) == 0
+
+
+def test_commit_integrity_error_returns_409_conflict_without_orphans():
+    from sqlalchemy.exc import IntegrityError
+
+    sf = _make_sqlite_session_factory()
+    _acc_id, analyzed_gid, _ = _seed_sample_account_and_games(sf, count=3)
+    settings = Settings(
+        llm_provider="openai_compatible",
+        llm_base_url="http://localhost:11434/v1",
+        llm_model="mock-coach-v1",
+        tablebase_enabled=False,
+    )
+    ev = InteractivePositionEvaluator(settings=settings, analyzer=_StubEngineAnalyzer())
+    mock_prov = _MockCoachProvider()
+
+    def failing_commit_sf():
+        session = sf()
+        orig_commit = session.commit
+
+        def _boom():
+            raise IntegrityError("INSERT INTO game_coaching_reviews", {}, Exception("FK failed"))
+
+        # Only fail commit when saving a coaching review (after pre-checks pass)
+        def _conditional_commit():
+            if any(isinstance(obj, GameCoachingReview) for obj in session.new):
+                _boom()
+            return orig_commit()
+
+        session.commit = _conditional_commit  # type: ignore[method-assign]
+        return session
+
+    app = create_app(
+        settings=settings,
+        session_factory=failing_commit_sf,  # type: ignore[arg-type]
+        interactive_evaluator=ev,
+        coach_provider_factory=lambda _s: mock_prov,
+    )
+    with TestClient(app) as client:
+        resp = client.post(f"/api/coach/games/{analyzed_gid}/review", json={})
+        assert resp.status_code == 409
+        assert resp.json()["detail"]["code"] == "conflict"
+
+    with sf() as db:
+        assert db.scalar(select(func.count(GameCoachingReview.id))) == 0
+
+
+def test_overview_mid_loop_query_on_other_slice_does_not_overwrite_locked_drilldowns():
+    from app.coaching.providers.base import LLMToolCall
+
+    sf = _make_sqlite_session_factory()
+    _seed_sample_account_and_games(sf, count=12)
+    settings = Settings(
+        llm_provider="openai_compatible",
+        llm_base_url="http://localhost:11434/v1",
+        llm_model="mock-coach-v1",
+        tablebase_enabled=False,
+    )
+    ev = InteractivePositionEvaluator(settings=settings, analyzer=_StubEngineAnalyzer())
+
+    class _CrossSliceProvider:
+        provider_label = "openai_compatible"
+        model_name = "mock-coach-v1"
+
+        def __init__(self) -> None:
+            self.round = 0
+
+        async def generate_turn(self, *, system_prompt, messages, tools, **_kw):
+            self.round += 1
+            if self.round == 1:
+                # Deliberately query an empty 'bullet' slice mid-loop while generating 'rapid' brief
+                return LLMTurnResponse(
+                    text="",
+                    tool_calls=[
+                        LLMToolCall(
+                            call_id="c-bullet",
+                            name="query_player_patterns",
+                            arguments={
+                                "time_class": "bullet",
+                                "color": "both",
+                                "rated": "rated_only",
+                                "window": "last_30_games",
+                            },
+                        )
+                    ],
+                )
+            return LLMTurnResponse(
+                text=json.dumps(
+                    {
+                        "headline": "Grounded rapid brief.",
+                        "priorities": [
+                            {
+                                "rank": 1,
+                                "title": "Endgame technique",
+                                "category": "endgame",
+                                "metric_badge": "Endgame 75%",
+                                "summary": "Focus on endgame technique across rapid games.",
+                                "sample_size": 11,
+                                "confidence": "low",
+                                "drilldown_ref": {"phase_present": "endgame"},
+                            }
+                        ],
+                        "repertoire": {
+                            "double_down": [],
+                            "revise_and_counter": [],
+                            "hidden_gems": [],
+                            "new_openings_to_try": [],
+                        },
+                    }
+                ),
+                tool_calls=[],
+            )
+
+    app = create_app(
+        settings=settings,
+        session_factory=sf,
+        interactive_evaluator=ev,
+        coach_provider_factory=lambda _s: _CrossSliceProvider(),
+    )
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/coach/overview/brief",
+            json={
+                "time_class": "rapid",
+                "color": "both",
+                "rated": "rated_only",
+                "window": "last_30_games",
+            },
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        # Rapid endgame drill-down MUST survive despite mid-loop empty bullet slice lookup
+        dd = body["brief"]["priorities"][0]["drilldown"]
+        assert dd is not None
+        assert dd["expected_count"] == 11
+        assert dd["time_class"] == "rapid"

@@ -84,6 +84,9 @@ export function GameCoachPanel({
   const [activeThreadId, setActiveThreadId] = useState<number | null>(null);
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [questionDraft, setQuestionDraft] = useState("");
+  const [lastFailedQuestion, setLastFailedQuestion] = useState<string | null>(
+    null
+  );
   const [askBusy, setAskBusy] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
 
@@ -92,10 +95,13 @@ export function GameCoachPanel({
 
   const reviewAbortRef = useRef<AbortController | null>(null);
   const askAbortRef = useRef<AbortController | null>(null);
+  const prevAnalysisKeyRef = useRef<string>(
+    `${game.id}|${game.analysis_status}|${detail?.analysis_depth ?? ""}`
+  );
 
   const configured = Boolean(coachStatus?.configured);
 
-  // Load persisted review & threads whenever game changes (zero LLM calls!)
+  // Load persisted review & threads whenever active game or AI configuration changes
   useEffect(() => {
     const targetGameId = game.id;
     reviewAbortRef.current?.abort();
@@ -106,6 +112,7 @@ export function GameCoachPanel({
     setThreads([]);
     setActiveThreadId(null);
     setAskError(null);
+    setLastFailedQuestion(null);
     setAskBusy(false);
 
     if (!configured) {
@@ -140,6 +147,29 @@ export function GameCoachPanel({
         }
       });
 
+    return () => controller.abort();
+  }, [game.id, configured]);
+
+  // Refresh review staleness/readiness when background re-analysis completes
+  // without aborting an in-flight Q&A turn or wiping loaded threads
+  useEffect(() => {
+    const nextKey = `${game.id}|${game.analysis_status}|${detail?.analysis_depth ?? ""}`;
+    const prevKey = prevAnalysisKeyRef.current;
+    prevAnalysisKeyRef.current = nextKey;
+    if (!configured || !prevKey.startsWith(`${game.id}|`) || prevKey === nextKey) {
+      return;
+    }
+    const targetGameId = game.id;
+    const controller = new AbortController();
+    getGameCoachReview(targetGameId, controller.signal)
+      .then((revState) => {
+        if (activeGameIdRef.current !== targetGameId) return;
+        setReview(revState.review);
+        setAnalysisReady(revState.analysis_ready);
+      })
+      .catch(() => {
+        // Non-blocking background refresh
+      });
     return () => controller.abort();
   }, [game.id, game.analysis_status, detail?.analysis_depth, configured]);
 
@@ -208,6 +238,7 @@ export function GameCoachPanel({
       );
       if (activeGameIdRef.current !== targetGameId) return;
       setQuestionDraft("");
+      setLastFailedQuestion(null);
       setActiveThreadId(response.thread.id);
       setThreads((prev) => {
         const others = prev.filter((t) => t.id !== response.thread.id);
@@ -215,7 +246,8 @@ export function GameCoachPanel({
       });
     } catch (err: unknown) {
       if (isAbortError(err) || activeGameIdRef.current !== targetGameId) return;
-      // Preserve draft so the player never loses their typed question on provider failure
+      // Preserve draft & failed prompt so clicking Retry works for both typed and quick prompts
+      setLastFailedQuestion(q);
       setAskError(
         getErrorMessage(err, "The AI coach could not answer right now. Try again.")
       );
@@ -503,8 +535,9 @@ export function GameCoachPanel({
                 <p className="text-[#C7C1B8]">
                   {review.review.middlegame.summary}
                 </p>
-                {review.review.middlegame.move_citations.length > 0 && (
-                  <div className="mt-1.5 flex flex-wrap gap-2">
+                {(review.review.middlegame.move_citations.length > 0 ||
+                  review.review.middlegame.variations.length > 0) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     {review.review.middlegame.move_citations.map((c) => (
                       <button
                         key={`mg-c-${c.ply}`}
@@ -513,6 +546,16 @@ export function GameCoachPanel({
                         className="text-xs font-semibold text-[#C89B54] hover:underline tabular cursor-pointer"
                       >
                         {c.label}
+                      </button>
+                    ))}
+                    {review.review.middlegame.variations.map((v, idx) => (
+                      <button
+                        key={`mg-v-${idx}-${v.label}`}
+                        type="button"
+                        onClick={() => onPreviewVariation(v)}
+                        className="text-[12px] px-2 py-1 rounded-[4px] border border-[#2A2722] bg-[#171614] hover:border-[#C89B54] text-[#D5D0C7] hover:text-[#EFECE6] tabular transition-colors cursor-pointer"
+                      >
+                        Preview {v.label}
                       </button>
                     ))}
                   </div>
@@ -537,6 +580,31 @@ export function GameCoachPanel({
                 <p className="text-[#C7C1B8]">
                   {review.review.opening.summary}
                 </p>
+                {(review.review.opening.move_citations.length > 0 ||
+                  review.review.opening.variations.length > 0) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {review.review.opening.move_citations.map((c) => (
+                      <button
+                        key={`op-c-${c.ply}`}
+                        type="button"
+                        onClick={() => onJumpToPly(c.ply)}
+                        className="text-xs font-semibold text-[#C89B54] hover:underline tabular cursor-pointer"
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                    {review.review.opening.variations.map((v, idx) => (
+                      <button
+                        key={`op-v-${idx}-${v.label}`}
+                        type="button"
+                        onClick={() => onPreviewVariation(v)}
+                        className="text-[12px] px-2 py-1 rounded-[4px] border border-[#2A2722] bg-[#171614] hover:border-[#C89B54] text-[#D5D0C7] hover:text-[#EFECE6] tabular transition-colors cursor-pointer"
+                      >
+                        Preview {v.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -651,7 +719,9 @@ export function GameCoachPanel({
               <span>{askError}</span>
               <button
                 type="button"
-                onClick={() => void handleSubmitQuestion()}
+                onClick={() =>
+                  void handleSubmitQuestion(lastFailedQuestion ?? undefined)
+                }
                 className="shrink-0 font-semibold text-[#EFECE6] hover:text-[#C89B54] cursor-pointer"
               >
                 Retry

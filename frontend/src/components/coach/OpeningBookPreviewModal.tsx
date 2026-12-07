@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -29,6 +29,8 @@ export function OpeningBookPreviewModal({
 }: OpeningBookPreviewModalProps) {
   const [stepIndex, setStepIndex] = useState(0);
   const [orientation, setOrientation] = useState<PlayerColor>("white");
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const steps = useMemo<PreviewStep[]>(() => {
     if (!bookLine) return [];
@@ -57,8 +59,23 @@ export function OpeningBookPreviewModal({
 
   useEffect(() => {
     if (!bookLine) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     setOrientation(bookLine.orientation);
     setStepIndex(steps.length > 1 ? 1 : 0);
+    const rafId = window.requestAnimationFrame(() => {
+      closeButtonRef.current?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
   }, [bookLine, steps.length]);
 
   useEffect(() => {
@@ -121,6 +138,7 @@ export function OpeningBookPreviewModal({
             </p>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             aria-label="Close opening preview"
             onClick={onClose}

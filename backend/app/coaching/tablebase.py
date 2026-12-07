@@ -9,7 +9,10 @@ import chess
 import httpx
 
 from app.config import Settings
-from app.engine.interactive_evaluator import InteractivePositionEvaluator
+from app.engine.interactive_evaluator import (
+    InteractiveEngineUnavailableError,
+    InteractivePositionEvaluator,
+)
 
 MAX_TABLEBASE_PIECES = 7
 
@@ -27,7 +30,7 @@ class TablebaseMove:
 class TablebaseLookupResult:
     applicable: bool
     piece_count: int
-    source: Literal["not_applicable", "tablebase", "local_engine_fallback"]
+    source: Literal["not_applicable", "tablebase", "local_engine_fallback", "unavailable"]
     outcome: Literal["win", "draw", "loss", "unknown"] | None
     side_to_move: Literal["white", "black"]
     dtz: int | None
@@ -183,12 +186,31 @@ async def lookup_endgame_tablebase(
         fallback_reason = "Online tablebase disabled; evaluated with local Stockfish."
 
     # Deterministic local Stockfish fallback
-    eval_res = await interactive_evaluator.evaluate(
-        root_fen=board.fen(),
-        moves_uci=[],
-        depth=min(16, settings.stockfish_interactive_depth + 2),
-        multipv=3,
-    )
+    try:
+        eval_res = await interactive_evaluator.evaluate(
+            root_fen=board.fen(),
+            moves_uci=[],
+            depth=min(16, settings.stockfish_interactive_depth + 2),
+            multipv=3,
+        )
+    except InteractiveEngineUnavailableError:
+        return TablebaseLookupResult(
+            applicable=True,
+            piece_count=piece_count,
+            source="unavailable",
+            outcome="unknown",
+            side_to_move=side_to_move,
+            dtz=None,
+            dtm=None,
+            eval_cp=None,
+            eval_mate=None,
+            eval_win_prob_white=None,
+            best_moves=[],
+            note=(
+                f"{fallback_reason} Local Stockfish engine is currently unavailable; "
+                "tablebase evaluation could not be completed."
+            ),
+        )
     assert eval_res is not None
     fallback_moves = [
         TablebaseMove(san=pv.move_san, uci=pv.move_uci) for pv in eval_res.top_pvs[:3]
