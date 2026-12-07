@@ -25,7 +25,7 @@ def _classify_gemini_exception(exc: Exception) -> CoachProviderError:
     ):
         return CoachProviderError(
             code="timeout",
-            user_message="The AI coach took too long to respond. Try again in a moment.",
+            user_message="Gemini didn't respond in time.",
             retryable=True,
             http_status=504,
         )
@@ -38,9 +38,7 @@ def _classify_gemini_exception(exc: Exception) -> CoachProviderError:
     ):
         return CoachProviderError(
             code="rate_limit",
-            user_message=(
-                "Google Gemini rate limit or quota was reached. Wait a moment and try again."
-            ),
+            user_message="Gemini rate limit reached. Wait a moment and retry.",
             retryable=True,
             http_status=429,
         )
@@ -52,7 +50,7 @@ def _classify_gemini_exception(exc: Exception) -> CoachProviderError:
     ):
         return CoachProviderError(
             code="auth_error",
-            user_message="Google Gemini rejected the configured API key. Check GEMINI_API_KEY.",
+            user_message="Gemini rejected the API key. Check GEMINI_API_KEY in .env.",
             retryable=False,
             http_status=502,
         )
@@ -64,8 +62,8 @@ def _classify_gemini_exception(exc: Exception) -> CoachProviderError:
         return CoachProviderError(
             code="model_not_found",
             user_message=(
-                "The configured Google Gemini model is unavailable. "
-                "Update LLM_MODEL (for example, gemini-3.5-flash) and try again."
+                "The configured Gemini model isn't available on this key. "
+                "Update LLM_MODEL (e.g. gemini-3-flash-preview) in .env."
             ),
             retryable=False,
             http_status=502,
@@ -73,7 +71,7 @@ def _classify_gemini_exception(exc: Exception) -> CoachProviderError:
     if status_code == 503 or "unavailable" in msg_lower or "high demand" in msg_lower:
         return CoachProviderError(
             code="provider_overloaded",
-            user_message="Google Gemini is temporarily busy. Wait a moment and try again.",
+            user_message="Gemini is overloaded right now.",
             retryable=True,
             http_status=503,
         )
@@ -85,13 +83,13 @@ def _classify_gemini_exception(exc: Exception) -> CoachProviderError:
     ):
         return CoachProviderError(
             code="network_error",
-            user_message="Could not reach Google Gemini. Check network connectivity and try again.",
+            user_message="Couldn't reach Gemini. Check your connection.",
             retryable=True,
             http_status=502,
         )
     return CoachProviderError(
         code="provider_error",
-        user_message="Google Gemini returned an unexpected error. Try again in a moment.",
+        user_message="Gemini returned an error.",
         retryable=True,
         http_status=502,
     )
@@ -209,19 +207,30 @@ class GeminiProvider:
         )
         contents = self._build_contents(messages)
 
-        try:
-            response = await asyncio.wait_for(
-                client.aio.models.generate_content(
-                    model=self._model,
-                    contents=contents,
-                    config=config,
-                ),
-                timeout=timeout_sec,
-            )
-        except CoachProviderError:
-            raise
-        except Exception as exc:
-            raise _classify_gemini_exception(exc) from exc
+        response = None
+        last_err: CoachProviderError | None = None
+        for attempt in range(2):
+            try:
+                response = await asyncio.wait_for(
+                    client.aio.models.generate_content(
+                        model=self._model,
+                        contents=contents,
+                        config=config,
+                    ),
+                    timeout=timeout_sec,
+                )
+                break
+            except CoachProviderError as exc:
+                last_err = exc
+            except Exception as exc:
+                last_err = _classify_gemini_exception(exc)
+
+            if attempt == 0 and last_err.code == "provider_overloaded" and timeout_sec >= 5.0:
+                await asyncio.sleep(1.2)
+                continue
+            raise last_err
+
+        assert response is not None
 
         tool_calls: list[LLMToolCall] = []
         raw_calls = getattr(response, "function_calls", None) or []

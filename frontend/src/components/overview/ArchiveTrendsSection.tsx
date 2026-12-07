@@ -130,12 +130,12 @@ export function ArchiveTrendsSection({
   return (
     <section
       aria-labelledby="overview-terminations-heading"
-      className="lg:col-span-5 lg:pl-8 lg:border-l lg:border-[#23201C] min-w-0"
+      className="pt-8 min-w-0"
     >
-      <div className="flex items-baseline justify-between gap-2 mb-4">
+      <div className="flex items-baseline justify-between gap-2 mb-5">
         <h2
           id="overview-terminations-heading"
-          className="text-[16px] font-semibold text-[#EFECE6]"
+          className="text-[15px] font-semibold text-[#EFECE6]"
         >
           How games end
         </h2>
@@ -144,34 +144,36 @@ export function ArchiveTrendsSection({
         </span>
       </div>
 
-      <div className="space-y-6">
-        <TerminationBarGroup
-          title="Losses"
-          totalOverall={terminations.losses_total.overall}
-          items={terminations.loss_categories}
-          variant="loss"
-          onDrilldown={onDrilldown}
-        />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div>
+          <TerminationBarGroup
+            title="Losses"
+            totalOverall={terminations.losses_total.overall}
+            items={terminations.loss_categories}
+            variant="loss"
+            onDrilldown={onDrilldown}
+          />
+        </div>
 
-        <TerminationBarGroup
-          title="Wins"
-          totalOverall={terminations.wins_total.overall}
-          items={terminations.win_categories}
-          variant="win"
-          withTopDivider
-          onDrilldown={onDrilldown}
-        />
+        <div className="md:pl-8 md:border-l md:border-[#23201C]">
+          <TerminationBarGroup
+            title="Wins"
+            totalOverall={terminations.wins_total.overall}
+            items={terminations.win_categories}
+            variant="win"
+            onDrilldown={onDrilldown}
+          />
+        </div>
 
-        {terminations.draws_total.overall > 0 && (
+        <div className="md:pl-8 md:border-l md:border-[#23201C]">
           <TerminationBarGroup
             title="Draws"
             totalOverall={terminations.draws_total.overall}
             items={terminations.draw_categories}
             variant="draw"
-            withTopDivider
             onDrilldown={onDrilldown}
           />
-        )}
+        </div>
       </div>
     </section>
   );

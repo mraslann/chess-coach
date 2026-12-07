@@ -32,8 +32,7 @@ function formatSignalMagnitude(signal: KeySignal): string {
       return formatSignedDelta(signal.delta, "", 2);
     }
     if (signal.unit === "cp") {
-      const decimals = Math.abs(signal.delta) >= 10 ? 0 : 1;
-      return formatSignedDelta(signal.delta, "", decimals);
+      return formatSignedDelta(signal.delta / 100, "", 2);
     }
     return formatSignedDelta(signal.delta, "", 1);
   }

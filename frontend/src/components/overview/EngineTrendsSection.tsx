@@ -169,7 +169,7 @@ export function EngineTrendsSection({
     (time_management.overall.penalty_error_rate_delta ?? 0) >= 5.0;
 
   return (
-    <section aria-labelledby="overview-engine-heading" className="pt-10">
+    <section aria-labelledby="overview-engine-heading" className="pt-7">
       {/* Chapter Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
@@ -218,7 +218,7 @@ export function EngineTrendsSection({
       {analysisError && (
         <div
           role="alert"
-          className="mb-6 px-4 py-2.5 bg-[#281919] border border-[#5A2B2B] rounded-[5px] text-xs text-[#E39A9A]"
+          className="mb-6 px-3.5 py-2.5 bg-[#181614] border border-[#2F2724] rounded-[5px] text-xs text-[#CA6C6C]"
         >
           {analysisError}
         </div>
@@ -395,23 +395,32 @@ export function EngineTrendsSection({
               </div>
 
               <div className="mt-5 pt-3.5 border-t border-[#1E1C19] flex flex-wrap items-baseline justify-between gap-2 text-[13px] tabular">
-                <span className="text-[#8E887E]">Average centipawn loss</span>
+                <span className="text-[#8E887E]">
+                  Average pawn loss per move
+                </span>
                 <span>
                   {player_acpl.status === "ok" &&
                   player_acpl.recent !== null &&
                   player_acpl.baseline !== null ? (
                     <>
                       <strong className="text-[#EFECE6] font-medium">
-                        {player_acpl.recent.toFixed(1)} cp
+                        {(player_acpl.recent / 100).toFixed(2)} pawns
                       </strong>{" "}
                       <span className="text-[#78726A]">
-                        vs {player_acpl.baseline.toFixed(1)} cp prior
+                        vs {(player_acpl.baseline / 100).toFixed(2)} prior
                       </span>{" "}
                       <span className="ml-2">
                         <GuardedDelta
-                          comparison={player_acpl}
+                          comparison={{
+                            ...player_acpl,
+                            delta:
+                              player_acpl.delta !== null
+                                ? player_acpl.delta / 100
+                                : null,
+                          }}
                           higherIsBetter={false}
-                          suffix=" cp"
+                          suffix=""
+                          decimals={2}
                         />
                       </span>
                     </>
@@ -419,7 +428,7 @@ export function EngineTrendsSection({
                     <>
                       <strong className="text-[#EFECE6] font-medium">
                         {player_acpl.overall !== null
-                          ? `${player_acpl.overall.toFixed(1)} cp`
+                          ? `${(player_acpl.overall / 100).toFixed(2)} pawns`
                           : "—"}
                       </strong>
                       <span className="text-[#78726A] text-[12px] ml-2">

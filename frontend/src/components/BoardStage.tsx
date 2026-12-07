@@ -1726,7 +1726,7 @@ export function BoardStage({
               {analysisActionError && (
                 <div
                   role="alert"
-                  className="mt-2 px-2.5 py-1.5 rounded-[3px] bg-[#281919] border border-[#5A2B2B] text-[11px] text-[#E39A9A] leading-snug"
+                  className="mt-2 px-2.5 py-1.5 rounded-[4px] bg-[#181614] border border-[#2F2724] text-[11px] text-[#CA6C6C] leading-snug"
                 >
                   {analysisActionError}
                 </div>
@@ -1756,7 +1756,7 @@ export function BoardStage({
               {analysisStatus === "failed" && matchedDetail?.analysis_error && (
                 <div
                   role="alert"
-                  className="mt-1.5 px-2.5 py-2 rounded-[3px] bg-[#1A1916] border border-[#5A2B2B] text-[11.5px] text-[#E39A9A] space-y-1.5"
+                  className="mt-1.5 px-2.5 py-2 rounded-[4px] bg-[#181614] border border-[#2F2724] text-[11.5px] text-[#CA6C6C] space-y-1.5"
                 >
                   <p className="leading-snug">{matchedDetail.analysis_error}</p>
                   <button
@@ -1765,7 +1765,7 @@ export function BoardStage({
                     onClick={() => {
                       void onRequestAnalyze(game.id);
                     }}
-                    className="font-semibold text-[#EFECE6] hover:text-[#C89B54] transition-colors disabled:opacity-50 cursor-pointer"
+                    className="font-medium text-[#EFECE6] hover:text-[#C89B54] transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     Retry analysis
                   </button>

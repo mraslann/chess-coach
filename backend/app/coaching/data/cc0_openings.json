@@ -1,0 +1,621 @@
+{
+  "license": "CC0-1.0 (derived from Lichess chess-openings ECO catalog)",
+  "openings": [
+    {
+      "eco": "D02",
+      "name": "London System",
+      "family_key": "london-system",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["solid", "low_theory", "positional", "endgame_friendly"],
+      "san_moves": ["d4", "d5", "Bf4", "Nf6", "e3", "e6", "Nf3", "c5", "c3"],
+      "description": "Reliable dark-square bishop system with low theory and clean middlegame plans.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Active ...c5 counter vs. London",
+          "eco": "D02",
+          "san_moves": ["d4", "d5", "Bf4", "c5", "e3", "Nc6", "c3", "Nf6", "Nd2", "Qb6"]
+        }
+      ]
+    },
+    {
+      "eco": "C50",
+      "name": "Italian Game: Giuoco Piano",
+      "family_key": "italian-game",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["balanced", "positional", "tactical", "endgame_friendly"],
+      "san_moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3", "Nf6", "d3"],
+      "description": "Classical development aiming for healthy central control and flexible kingside play.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Solid Giuoco Pianissimo defense",
+          "eco": "C50",
+          "san_moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3", "Nf6", "d3", "d6"]
+        }
+      ]
+    },
+    {
+      "eco": "C45",
+      "name": "Scotch Game",
+      "family_key": "scotch-game",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["tactical", "low_theory", "open"],
+      "san_moves": ["e4", "e5", "Nf3", "Nc6", "d4", "exd4", "Nxd4", "Nf6", "Nxc6", "bxc6"],
+      "description": "Immediate central tension that avoids long Ruy Lopez theory while creating active piece play.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Classical ...Bc5 counterplay",
+          "eco": "C45",
+          "san_moves": ["e4", "e5", "Nf3", "Nc6", "d4", "exd4", "Nxd4", "Bc5", "Be3", "Qf6"]
+        }
+      ]
+    },
+    {
+      "eco": "C25",
+      "name": "Vienna Game",
+      "family_key": "vienna-game",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["tactical", "low_theory", "aggressive"],
+      "san_moves": ["e4", "e5", "Nc3", "Nf6", "f4", "d5", "fxe5", "Nxe4", "Nf3"],
+      "description": "Practical kingside initiative with clear pawn breaks and dangerous club-level traps.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Central ...d5 strike vs. Vienna",
+          "eco": "C25",
+          "san_moves": ["e4", "e5", "Nc3", "Nf6", "f4", "d5", "fxe5", "Nxe4", "d3", "Nxc3", "bxc3", "d4"]
+        }
+      ]
+    },
+    {
+      "eco": "C60",
+      "name": "Ruy Lopez",
+      "family_key": "ruy-lopez",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["positional", "endgame_friendly", "balanced"],
+      "san_moves": ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7"],
+      "description": "Long-term central pressure with rich maneuvering middlegames and favorable endgames.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Solid Berlin / Morphy Defense",
+          "eco": "C65",
+          "san_moves": ["e4", "e5", "Nf3", "Nc6", "Bb5", "Nf6", "O-O", "Nxe4", "d4", "Nd6"]
+        }
+      ]
+    },
+    {
+      "eco": "D06",
+      "name": "Queen's Gambit",
+      "family_key": "queens-gambit",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["positional", "solid", "endgame_friendly"],
+      "san_moves": ["d4", "d5", "c4", "e6", "Nc3", "Nf6", "Bg5", "Be7", "e3"],
+      "description": "Classical central space advantage with clear minority-attack and endgame plans.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Solid Slav setup vs. Queen's Gambit",
+          "eco": "D10",
+          "san_moves": ["d4", "d5", "c4", "c6", "Nf3", "Nf6", "Nc3", "dxc4", "a4", "Bf5"]
+        }
+      ]
+    },
+    {
+      "eco": "E00",
+      "name": "Catalan Opening",
+      "family_key": "catalan-opening",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["positional", "solid", "endgame_friendly"],
+      "san_moves": ["d4", "Nf6", "c4", "e6", "g3", "d5", "Bg2", "Be7", "Nf3", "O-O"],
+      "description": "Long-diagonal fianchetto pressure producing clean, favorable endgames.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Closed Catalan ...c6 stability",
+          "eco": "E06",
+          "san_moves": ["d4", "Nf6", "c4", "e6", "g3", "d5", "Bg2", "Be7", "Nf3", "O-O", "O-O", "c6"]
+        }
+      ]
+    },
+    {
+      "eco": "A10",
+      "name": "English Opening",
+      "family_key": "english-opening",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["positional", "low_theory", "solid"],
+      "san_moves": ["c4", "e5", "Nc3", "Nf6", "g3", "d5", "cxd5", "Nxd5", "Bg2"],
+      "description": "Flexible flank control over d5 that steers away from opponent main-line prep.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Symmetrical ...c5 & ...Nc6",
+          "eco": "A30",
+          "san_moves": ["c4", "c5", "Nc3", "Nc6", "g3", "g6", "Bg2", "Bg7", "Nf3", "Nf6"]
+        }
+      ]
+    },
+    {
+      "eco": "A04",
+      "name": "Réti Opening",
+      "family_key": "reti-opening",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["positional", "low_theory", "solid"],
+      "san_moves": ["Nf3", "d5", "g3", "Nf6", "Bg2", "e6", "O-O", "Be7", "c4"],
+      "description": "Hypermodern king safety first, striking at the center once pieces are harmonized.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Classical ...d5 and ...c6 setup",
+          "eco": "A07",
+          "san_moves": ["Nf3", "d5", "g3", "c6", "Bg2", "Bg4", "O-O", "Nd7"]
+        }
+      ]
+    },
+    {
+      "eco": "C47",
+      "name": "Four Knights Game",
+      "family_key": "four-knights-game",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["solid", "low_theory", "balanced"],
+      "san_moves": ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "Bb5", "Bb4", "O-O"],
+      "description": "Clean rapid development with symmetrical safety and straightforward plans.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Symmetrical ...Bb4 and ...O-O",
+          "eco": "C48",
+          "san_moves": ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "Bb5", "Bb4", "O-O", "O-O"]
+        }
+      ]
+    },
+    {
+      "eco": "C44",
+      "name": "Ponziani Opening",
+      "family_key": "ponziani-opening",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["tactical", "low_theory", "aggressive"],
+      "san_moves": ["e4", "e5", "Nf3", "Nc6", "c3", "Nf6", "d4", "Nxe4", "d5"],
+      "description": "Compact low-theory central build-up with sharp practical chances.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Active ...d5 central counter",
+          "eco": "C44",
+          "san_moves": ["e4", "e5", "Nf3", "Nc6", "c3", "d5", "Qa4", "Nf6", "Nxe5", "Bd6"]
+        }
+      ]
+    },
+    {
+      "eco": "C23",
+      "name": "Bishop's Opening",
+      "family_key": "bishops-opening",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["low_theory", "balanced", "solid"],
+      "san_moves": ["e4", "e5", "Bc4", "Nf6", "d3", "c6", "Nf3", "d5", "Bb3"],
+      "description": "Flexible development avoiding Petrov lines while keeping f4 or c3 options open.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Berlin ...Nf6 and ...c6 counter",
+          "eco": "C24",
+          "san_moves": ["e4", "e5", "Bc4", "Nf6", "d3", "Nc6", "Nf3", "Bc5"]
+        }
+      ]
+    },
+    {
+      "eco": "C30",
+      "name": "King's Gambit",
+      "family_key": "kings-gambit",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["tactical", "aggressive"],
+      "san_moves": ["e4", "e5", "f4", "exf4", "Nf3", "g5", "Bc4", "Bg7", "O-O"],
+      "description": "Sharp romantic pawn sacrifice targeting rapid f-file and central activity.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Solid ...d5 Fischer/Classical counter",
+          "eco": "C34",
+          "san_moves": ["e4", "e5", "f4", "exf4", "Nf3", "d5", "exd5", "Nf6"]
+        }
+      ]
+    },
+    {
+      "eco": "A45",
+      "name": "Trompowsky Attack",
+      "family_key": "trompowsky-attack",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["low_theory", "tactical", "positional"],
+      "san_moves": ["d4", "Nf6", "Bg5", "Ne4", "Bf4", "d5", "e3", "c5"],
+      "description": "Sidesteps King's Indian and Nimzo-Indian theory on move 2 with clean structural plans.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Principled ...d5 and ...c5 strike",
+          "eco": "A45",
+          "san_moves": ["d4", "Nf6", "Bg5", "d5", "e3", "c5", "c3", "Qb6"]
+        }
+      ]
+    },
+    {
+      "eco": "D05",
+      "name": "Colle System",
+      "family_key": "colle-system",
+      "initiator": "white",
+      "recommended_side": "white",
+      "style_tags": ["solid", "low_theory", "positional"],
+      "san_moves": ["d4", "d5", "Nf3", "Nf6", "e3", "e6", "Bd3", "c5", "c3", "Nc6", "Nbd2"],
+      "description": "Simple e4-break setup with safe king castling and straightforward piece placement.",
+      "counter_lines": [
+        {
+          "for_side": "black",
+          "label": "Active ...Bf5 before ...e6",
+          "eco": "D05",
+          "san_moves": ["d4", "d5", "Nf3", "Nf6", "e3", "Bf5", "Bd3", "e6"]
+        }
+      ]
+    },
+    {
+      "eco": "B20",
+      "name": "Sicilian Defense",
+      "family_key": "sicilian-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["tactical", "aggressive", "dynamic"],
+      "san_moves": ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"],
+      "description": "Asymmetrical fight for the initiative with strong queenside counterplay.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Alapin Sicilian (2. c3) practical counter",
+          "eco": "B22",
+          "san_moves": ["e4", "c5", "c3", "Nf6", "e5", "Nd5", "d4", "cxd4", "Nf3"]
+        },
+        {
+          "for_side": "white",
+          "label": "Closed Sicilian (2. Nc3) calm structure",
+          "eco": "B23",
+          "san_moves": ["e4", "c5", "Nc3", "Nc6", "g3", "g6", "Bg2", "Bg7", "d3"]
+        }
+      ]
+    },
+    {
+      "eco": "B10",
+      "name": "Caro-Kann Defense",
+      "family_key": "caro-kann-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["solid", "low_theory", "positional", "endgame_friendly"],
+      "san_moves": ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Bf5", "Ng3", "Bg6"],
+      "description": "Rock-solid pawn structure with healthy light-squared bishop development and strong endgames.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Advance Caro-Kann (3. e5) space clamp",
+          "eco": "B12",
+          "san_moves": ["e4", "c6", "d4", "d5", "e5", "Bf5", "Nf3", "e6", "Be2"]
+        },
+        {
+          "for_side": "white",
+          "label": "Exchange Caro-Kann (3. exd5) clean development",
+          "eco": "B13",
+          "san_moves": ["e4", "c6", "d4", "d5", "exd5", "cxd5", "Bd3", "Nc6", "c3"]
+        }
+      ]
+    },
+    {
+      "eco": "C00",
+      "name": "French Defense",
+      "family_key": "french-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["solid", "positional", "counterattack"],
+      "san_moves": ["e4", "e6", "d4", "d5", "Nc3", "Nf6", "e5", "Nfd7", "f4", "c5"],
+      "description": "Resilient pawn chain counterattacking White's center with ...c5 and ...f6.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Exchange French (3. exd5) open piece play",
+          "eco": "C01",
+          "san_moves": ["e4", "e6", "d4", "d5", "exd5", "exd5", "Nf3", "Nf6", "Bd3"]
+        },
+        {
+          "for_side": "white",
+          "label": "Tarrasch French (3. Nd2) flexible center",
+          "eco": "C03",
+          "san_moves": ["e4", "e6", "d4", "d5", "Nd2", "Nf6", "e5", "Nfd7", "Bd3", "c5", "c3"]
+        }
+      ]
+    },
+    {
+      "eco": "B01",
+      "name": "Scandinavian Defense",
+      "family_key": "scandinavian-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["low_theory", "solid", "endgame_friendly"],
+      "san_moves": ["e4", "d5", "exd5", "Qxd5", "Nc3", "Qa5", "d4", "Nf6", "Nf3", "c6"],
+      "description": "Immediate central clarification with low theory and a safe Caro-Kann-like structure.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Classical 3. Nc3 rapid lead in development",
+          "eco": "B01",
+          "san_moves": ["e4", "d5", "exd5", "Qxd5", "Nc3", "Qa5", "d4", "Nf6", "Nf3", "Bf5", "Bc4"]
+        }
+      ]
+    },
+    {
+      "eco": "C42",
+      "name": "Petrov's Defense",
+      "family_key": "petrov-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["solid", "endgame_friendly", "positional"],
+      "san_moves": ["e4", "e5", "Nf3", "Nf6", "Nxe5", "d6", "Nf3", "Nxe4", "d4", "d5"],
+      "description": "Disciplined symmetrical defense that neutralizes sharp e4 attacks early.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Classical 3. Nxe5 & 5. d4 central edge",
+          "eco": "C42",
+          "san_moves": ["e4", "e5", "Nf3", "Nf6", "Nxe5", "d6", "Nf3", "Nxe4", "d4", "d5", "Bd3"]
+        }
+      ]
+    },
+    {
+      "eco": "C41",
+      "name": "Philidor Defense",
+      "family_key": "philidor-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["solid", "low_theory", "positional"],
+      "san_moves": ["e4", "e5", "Nf3", "d6", "d4", "Nf6", "Nc3", "Nbd7", "Bc4", "Be7"],
+      "description": "Compact Hanham setup preserving a strong e5 anchor and flexible counterplay.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Central 3. d4 & 4. Nc3 space advantage",
+          "eco": "C41",
+          "san_moves": ["e4", "e5", "Nf3", "d6", "d4", "exd4", "Nxd4", "Nf6", "Nc3"]
+        }
+      ]
+    },
+    {
+      "eco": "B07",
+      "name": "Pirc Defense",
+      "family_key": "pirc-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["tactical", "dynamic", "counterattack"],
+      "san_moves": ["e4", "d6", "d4", "Nf6", "Nc3", "g6", "Nf3", "Bg7", "Be2", "O-O"],
+      "description": "Hypermodern kingside fianchetto inviting White forward before striking the center.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Classical Be2 & O-O steady central grip",
+          "eco": "B08",
+          "san_moves": ["e4", "d6", "d4", "Nf6", "Nc3", "g6", "Nf3", "Bg7", "Be2", "O-O", "O-O"]
+        }
+      ]
+    },
+    {
+      "eco": "B06",
+      "name": "Modern Defense",
+      "family_key": "modern-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["dynamic", "low_theory", "counterattack"],
+      "san_moves": ["e4", "g6", "d4", "Bg7", "Nc3", "d6", "Nf3", "a6"],
+      "description": "Flexible fianchetto system keeping knight placement fluid.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Classical center with Be3 & Qd2",
+          "eco": "B06",
+          "san_moves": ["e4", "g6", "d4", "Bg7", "Nc3", "d6", "Be3", "Nf6", "Qd2"]
+        }
+      ]
+    },
+    {
+      "eco": "B02",
+      "name": "Alekhine's Defense",
+      "family_key": "alekhine-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["tactical", "counterattack", "dynamic"],
+      "san_moves": ["e4", "Nf6", "e5", "Nd5", "d4", "d6", "Nf3", "Bg4"],
+      "description": "Provocative knight sortie aiming to undermine an overextended White pawn center.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Modern 4. Nf3 solid central edge",
+          "eco": "B04",
+          "san_moves": ["e4", "Nf6", "e5", "Nd5", "d4", "d6", "Nf3", "g6", "Bc4", "Nb6", "Bb3"]
+        }
+      ]
+    },
+    {
+      "eco": "D10",
+      "name": "Slav Defense",
+      "family_key": "slav-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["solid", "low_theory", "positional", "endgame_friendly"],
+      "san_moves": ["d4", "d5", "c4", "c6", "Nf3", "Nf6", "Nc3", "dxc4", "a4", "Bf5"],
+      "description": "Low-theory, rock-solid d4 defense that keeps the light-squared bishop active outside the pawn chain.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Exchange Slav (3. cxd5) clean development",
+          "eco": "D13",
+          "san_moves": ["d4", "d5", "c4", "c6", "cxd5", "cxd5", "Nf3", "Nf6", "Nc3", "Nc6", "Bf4"]
+        }
+      ]
+    },
+    {
+      "eco": "D30",
+      "name": "Queen's Gambit Declined",
+      "family_key": "queens-gambit-declined",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["solid", "positional", "endgame_friendly"],
+      "san_moves": ["d4", "d5", "c4", "e6", "Nc3", "Nf6", "Bg5", "Be7", "e3", "O-O"],
+      "description": "Time-tested classical defense prioritizing king safety and sound structure.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Exchange QGD Carlsbad structure",
+          "eco": "D35",
+          "san_moves": ["d4", "d5", "c4", "e6", "Nc3", "Nf6", "cxd5", "exd5", "Bg5", "Be7", "e3"]
+        }
+      ]
+    },
+    {
+      "eco": "D20",
+      "name": "Queen's Gambit Accepted",
+      "family_key": "queens-gambit-accepted",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["balanced", "low_theory", "open"],
+      "san_moves": ["d4", "d5", "c4", "dxc4", "Nf3", "Nf6", "e3", "e6", "Bxc4", "c5"],
+      "description": "Active piece development freeing the center immediately with ...c5.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Classical 3. Nf3 & 4. e3 quick castling",
+          "eco": "D26",
+          "san_moves": ["d4", "d5", "c4", "dxc4", "Nf3", "Nf6", "e3", "e6", "Bxc4", "c5", "O-O"]
+        }
+      ]
+    },
+    {
+      "eco": "E20",
+      "name": "Nimzo-Indian Defense",
+      "family_key": "nimzo-indian-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["positional", "balanced", "endgame_friendly"],
+      "san_moves": ["d4", "Nf6", "c4", "e6", "Nc3", "Bb4", "e3", "O-O", "Bd3", "d5"],
+      "description": "Dynamic piece control over e4 with rich strategic endgames.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Rubinstein 4. e3 calm development",
+          "eco": "E54",
+          "san_moves": ["d4", "Nf6", "c4", "e6", "Nc3", "Bb4", "e3", "O-O", "Nf3", "d5", "Bd3"]
+        }
+      ]
+    },
+    {
+      "eco": "E60",
+      "name": "King's Indian Defense",
+      "family_key": "kings-indian-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["tactical", "aggressive", "dynamic"],
+      "san_moves": ["d4", "Nf6", "c4", "g6", "Nc3", "Bg7", "e4", "d6", "Nf3", "O-O"],
+      "description": "Combative kingside attacking setup built around the ...e5 or ...c5 pawn breaks.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Classical Be2 & O-O steady queenside play",
+          "eco": "E90",
+          "san_moves": ["d4", "Nf6", "c4", "g6", "Nc3", "Bg7", "e4", "d6", "Nf3", "O-O", "Be2", "e5", "O-O"]
+        }
+      ]
+    },
+    {
+      "eco": "D80",
+      "name": "Grünfeld Defense",
+      "family_key": "grunfeld-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["tactical", "dynamic", "counterattack"],
+      "san_moves": ["d4", "Nf6", "c4", "g6", "Nc3", "d5", "cxd5", "Nxd5", "e4", "Nxc3", "bxc3", "Bg7"],
+      "description": "Hypermodern counterattack targeting White's central pawns with active minor pieces.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Exchange Grünfeld with Nf3 & Be2",
+          "eco": "D85",
+          "san_moves": ["d4", "Nf6", "c4", "g6", "Nc3", "d5", "cxd5", "Nxd5", "e4", "Nxc3", "bxc3", "Bg7", "Nf3", "c5", "Be3"]
+        }
+      ]
+    },
+    {
+      "eco": "A60",
+      "name": "Benoni Defense",
+      "family_key": "benoni-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["tactical", "aggressive", "dynamic"],
+      "san_moves": ["d4", "Nf6", "c4", "c5", "d5", "e6", "Nc3", "exd5", "cxd5", "d6"],
+      "description": "Unbalanced queenside pawn-majority fight for active piece players.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Classical e4 & Nf3 central dominance",
+          "eco": "A70",
+          "san_moves": ["d4", "Nf6", "c4", "c5", "d5", "e6", "Nc3", "exd5", "cxd5", "d6", "e4", "g6", "Nf3"]
+        }
+      ]
+    },
+    {
+      "eco": "A80",
+      "name": "Dutch Defense",
+      "family_key": "dutch-defense",
+      "initiator": "black",
+      "recommended_side": "black",
+      "style_tags": ["aggressive", "dynamic", "tactical"],
+      "san_moves": ["d4", "f5", "g3", "Nf6", "Bg2", "e6", "Nf3", "Be7", "O-O", "O-O"],
+      "description": "Immediate fight for e4 with kingside attacking potential.",
+      "counter_lines": [
+        {
+          "for_side": "white",
+          "label": "Fianchetto g3 & Bg2 long-diagonal grip",
+          "eco": "A81",
+          "san_moves": ["d4", "f5", "g3", "Nf6", "Bg2", "g6", "Nf3", "Bg7", "O-O", "O-O", "c4"]
+        }
+      ]
+    },
+    {
+      "eco": "C20",
+      "name": "King's Pawn Game",
+      "family_key": "kings-pawn-game",
+      "initiator": "mutual",
+      "recommended_side": "white",
+      "style_tags": ["balanced"],
+      "san_moves": ["e4", "e5", "Nf3", "Nc6"],
+      "description": "Broad open king's pawn opening leading to classical piece play.",
+      "counter_lines": []
+    },
+    {
+      "eco": "D00",
+      "name": "Queen's Pawn Game",
+      "family_key": "queens-pawn-game",
+      "initiator": "mutual",
+      "recommended_side": "white",
+      "style_tags": ["solid"],
+      "san_moves": ["d4", "d5", "Nf3", "Nf6"],
+      "description": "Broad closed queen's pawn opening with flexible transpositions.",
+      "counter_lines": []
+    }
+  ]
+}

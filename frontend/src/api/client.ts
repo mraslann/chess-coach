@@ -70,18 +70,26 @@ async function fetchOrThrow(
 }
 
 async function extractErrorDetail(response: Response): Promise<string> {
-  const fallback = `Request failed (${response.status} ${response.statusText || "Error"}).`;
+  const fallback =
+    response.status >= 500
+      ? "Something went wrong on the server."
+      : "Couldn't complete that request.";
   try {
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.includes("application/json")) {
       const text = (await response.text()).trim();
-      return text || fallback;
+      if (!text || /^internal server error$/i.test(text) || text.startsWith("<")) {
+        return fallback;
+      }
+      return text;
     }
     const payload: unknown = await response.json();
     if (payload && typeof payload === "object" && "detail" in payload) {
       const detail = (payload as { detail: unknown }).detail;
       if (typeof detail === "string" && detail.trim()) {
-        return detail;
+        return /^internal server error$/i.test(detail.trim())
+          ? fallback
+          : detail;
       }
       if (
         detail &&

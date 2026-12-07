@@ -1,4 +1,5 @@
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { RefreshCw } from "lucide-react";
 import type {
   AnalysisStatus,
   CoachStatusResponse,
@@ -73,6 +74,15 @@ const WINDOW_OPTIONS: { value: OverviewWindowType; label: string }[] = [
 const FILTER_SELECT_CLASS =
   "bg-transparent border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] hover:text-[#EFECE6] rounded-[5px] py-[5px] pl-[10px] text-[13px] text-[#D5D0C7] leading-snug transition-colors";
 
+type OverviewSectionTab = "summary" | "openings" | "performance" | "coach";
+
+const OVERVIEW_SECTION_TABS: { value: OverviewSectionTab; label: string }[] = [
+  { value: "summary", label: "Summary" },
+  { value: "openings", label: "Openings" },
+  { value: "performance", label: "Performance" },
+  { value: "coach", label: "Coach" },
+];
+
 function buildComparisonSentence(partition: WindowPartitionSummary): string {
   const baselineLabel = `${formatNumber(partition.baseline_games)} earlier ${
     partition.baseline_games === 1 ? "game" : "games"
@@ -108,6 +118,8 @@ export function OverviewView({
   onResumeAnalysis,
   onDrilldown,
 }: OverviewViewProps) {
+  const [sectionTab, setSectionTab] = useState<OverviewSectionTab>("summary");
+
   function handleTimeClassChange(nextTc: OverviewTimeClassFilter) {
     onFiltersChange({
       ...filters,
@@ -263,22 +275,15 @@ export function OverviewView({
         {error && data && (
           <div
             role="alert"
-            className="mt-4 px-4 py-2.5 bg-[#281919] border border-[#5A2B2B] rounded-[5px] flex flex-wrap items-center justify-between gap-2 text-xs text-[#E39A9A]"
+            className="mt-4 px-3.5 py-2.5 bg-[#181614] border border-[#2F2724] rounded-[5px] flex flex-wrap items-center justify-between gap-2 text-xs text-[#CA6C6C]"
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle
-                className="w-3.5 h-3.5 shrink-0"
-                aria-hidden="true"
-              />
-              <span className="leading-snug">{error}</span>
-            </div>
+            <span className="leading-snug">{error}</span>
             <button
               type="button"
               onClick={onRetry}
-              className="h-6 px-2.5 rounded-[4px] bg-[#1A1916] hover:bg-[#25231F] border border-[#4A2E2E] text-xs font-medium text-[#EFECE6] inline-flex items-center gap-1.5 shrink-0 transition-colors"
+              className="text-xs font-medium text-[#EFECE6] hover:text-[#C89B54] shrink-0 transition-colors cursor-pointer"
             >
-              <RefreshCw className="w-3 h-3" aria-hidden="true" />
-              <span>Try again</span>
+              Retry
             </button>
           </div>
         )}
@@ -301,25 +306,20 @@ export function OverviewView({
         ) : error && !data ? (
           <div
             role="alert"
-            className="my-12 p-6 bg-[#161513] border border-[#5A2B2B] rounded-[6px] text-center max-w-md mx-auto"
+            className="my-12 p-6 bg-[#161513] border border-[#2B2622] rounded-[6px] text-center max-w-md mx-auto"
           >
-            <AlertTriangle
-              className="w-5 h-5 text-[#CA6C6C] mx-auto mb-2"
-              aria-hidden="true"
-            />
             <p className="text-sm font-semibold text-[#EFECE6]">
-              Unable to load player overview
+              Couldn&apos;t load overview
             </p>
-            <p className="mt-1 text-xs text-[#9A948A] leading-relaxed">
+            <p className="mt-1.5 text-xs text-[#9A948A] leading-relaxed">
               {error}
             </p>
             <button
               type="button"
               onClick={onRetry}
-              className="mt-4 h-8 px-3.5 rounded-[5px] bg-[#24211D] hover:bg-[#2E2A25] border border-[#322E28] text-xs font-medium text-[#EFECE6] inline-flex items-center gap-1.5 transition-colors"
+              className="mt-4 h-8 px-3.5 rounded-[5px] bg-[#24211D] hover:bg-[#2E2A25] border border-[#322E28] text-xs font-medium text-[#EFECE6] transition-colors cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Try again</span>
+              Retry
             </button>
           </div>
         ) : data && data.partition.total_archive_games === 0 ? (
@@ -387,6 +387,50 @@ export function OverviewView({
           </div>
         ) : data ? (
           <div>
+            {/* Quiet section sub-navigation so each Overview lens has breathing room */}
+            <nav
+              aria-label="Overview sections"
+              className="flex items-center gap-6 border-b border-[#23201C] pt-3 overflow-x-auto"
+            >
+              <div
+                role="tablist"
+                aria-label="Overview sections"
+                className="flex items-center gap-6"
+              >
+                {OVERVIEW_SECTION_TABS.map((tab, idx) => {
+                  const active = sectionTab === tab.value;
+                  return (
+                    <button
+                      key={tab.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setSectionTab(tab.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                          e.preventDefault();
+                          const dir = e.key === "ArrowRight" ? 1 : -1;
+                          const next =
+                            OVERVIEW_SECTION_TABS[
+                              (idx + dir + OVERVIEW_SECTION_TABS.length) %
+                                OVERVIEW_SECTION_TABS.length
+                            ];
+                          setSectionTab(next.value);
+                        }
+                      }}
+                      className={`pb-2.5 -mb-px text-[13.5px] border-b-[1.5px] whitespace-nowrap transition-colors cursor-pointer ${
+                        active
+                          ? "border-[#C89B54] text-[#EFECE6] font-semibold"
+                          : "border-transparent text-[#8E887E] hover:text-[#D5D0C7]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+
             {/* Inline calendar inactivity hint */}
             {isCalendarWindow &&
               data.partition.recent_games === 0 &&
@@ -403,78 +447,80 @@ export function OverviewView({
                     onClick={() =>
                       onFiltersChange({ ...filters, window: "last_30_games" })
                     }
-                    className="self-start sm:self-center shrink-0 px-3 py-1 rounded-[5px] border border-[#C89B54]/45 bg-[#C89B54]/10 hover:bg-[#C89B54]/18 text-[12.5px] font-medium text-[#EFECE6] transition-colors"
+                    className="self-start sm:self-center shrink-0 px-3 py-1 rounded-[5px] border border-[#C89B54]/45 bg-[#C89B54]/10 hover:bg-[#C89B54]/18 text-[12.5px] font-medium text-[#EFECE6] transition-colors cursor-pointer"
                   >
                     Switch to Last 30 games
                   </button>
                 </div>
               )}
 
-            {/* ABOVE THE FOLD: Asymmetric 2-Zone Hero (Rating & Record Left | Notable Shifts Right) */}
-            <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 pt-7 pb-10 border-b border-[#23201C]">
-              <div className="lg:col-span-8 min-w-0">
-                <RatingTrajectoryChart
-                  trajectory={data.archive.rating_trajectory}
-                  record={data.archive.record}
-                  colorBreakdown={data.archive.color_breakdown}
-                  timeControlBreakdown={data.archive.time_control_breakdown}
-                  windowType={filters.window}
-                  showPoolSelector={filters.time_class === "all"}
-                  onSelectPool={handleSelectRatingPool}
+            {sectionTab === "summary" && (
+              <>
+                {/* ABOVE THE FOLD: Rating & Record Left | Notable Shifts Right */}
+                <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 pt-7 pb-10 border-b border-[#23201C]">
+                  <div className="lg:col-span-8 min-w-0">
+                    <RatingTrajectoryChart
+                      trajectory={data.archive.rating_trajectory}
+                      record={data.archive.record}
+                      colorBreakdown={data.archive.color_breakdown}
+                      timeControlBreakdown={data.archive.time_control_breakdown}
+                      windowType={filters.window}
+                      showPoolSelector={filters.time_class === "all"}
+                      onSelectPool={handleSelectRatingPool}
+                      onDrilldown={onDrilldown}
+                    />
+                  </div>
+
+                  <KeySignalsSection
+                    signals={data.key_signals}
+                    partition={data.partition}
+                    onDrilldown={onDrilldown}
+                  />
+                </section>
+
+                {/* Compact 3-column How Games End strip */}
+                <ArchiveTrendsSection
+                  terminations={data.archive.terminations}
                   onDrilldown={onDrilldown}
                 />
-              </div>
-
-              <KeySignalsSection
-                signals={data.key_signals}
-                partition={data.partition}
-                onDrilldown={onDrilldown}
-              />
-            </section>
-
-            {/* SPEC 005: On-Demand Slice-Scoped Coach Brief & 4-Mode Repertoire */}
-            {coachStatus ? (
-              <OverviewCoachBrief
-                filters={filters}
-                partition={data.partition}
-                coachStatus={coachStatus}
-                analysisBusy={analysisBusy}
-                onAnalyzeLatest50={onAnalyzeLatest50}
-                onDrilldown={onDrilldown}
-              />
-            ) : (
-              <section
-                aria-label="Coach brief"
-                className="py-8 border-b border-[#23201C]"
-              >
-                <CoachSetupPrompt title="Coach brief" />
-              </section>
+              </>
             )}
 
-            {/* CHAPTER 1: Openings (7 cols) & How Games End (5 cols) */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 py-10 border-b border-[#23201C]">
+            {sectionTab === "openings" && (
               <OpeningsSection
                 openings={data.archive.openings}
                 colorFilter={filters.color}
                 onDrilldown={onDrilldown}
               />
+            )}
 
-              <ArchiveTrendsSection
-                terminations={data.archive.terminations}
+            {sectionTab === "performance" && (
+              <EngineTrendsSection
+                engine={data.engine}
+                analysisStatus={analysisStatus}
+                analysisBusy={analysisBusy}
+                analysisError={analysisError}
+                onAnalyzeLatest50={onAnalyzeLatest50}
+                onResumeAnalysis={onResumeAnalysis}
                 onDrilldown={onDrilldown}
               />
-            </div>
+            )}
 
-            {/* CHAPTER 2: Engine Analysis */}
-            <EngineTrendsSection
-              engine={data.engine}
-              analysisStatus={analysisStatus}
-              analysisBusy={analysisBusy}
-              analysisError={analysisError}
-              onAnalyzeLatest50={onAnalyzeLatest50}
-              onResumeAnalysis={onResumeAnalysis}
-              onDrilldown={onDrilldown}
-            />
+            {sectionTab === "coach" &&
+              (coachStatus ? (
+                <OverviewCoachBrief
+                  filters={filters}
+                  partition={data.partition}
+                  coachStatus={coachStatus}
+                  analysisBusy={analysisBusy}
+                  onAnalyzeLatest50={onAnalyzeLatest50}
+                  onDrilldown={onDrilldown}
+                />
+              ) : (
+                <section aria-label="Coach brief" className="pt-7">
+                  <CoachSetupPrompt title="Coach brief" />
+                </section>
+              ))}
           </div>
         ) : null}
       </div>

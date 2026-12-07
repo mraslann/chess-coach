@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
@@ -35,6 +37,7 @@ from app.schemas import (
     WindowType,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/coach", tags=["coach"])
 
 
@@ -67,7 +70,15 @@ def _raise_http_for_coach_error(exc: Exception) -> None:
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "conflict", "message": str(exc), "retryable": False},
         ) from exc
-    raise exc
+    logger.exception("Unhandled coach endpoint error")
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail={
+            "code": "internal_error",
+            "message": "Something went wrong while running the coach.",
+            "retryable": True,
+        },
+    ) from exc
 
 
 @router.get("/status", response_model=CoachStatusResponse)

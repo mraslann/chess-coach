@@ -80,7 +80,7 @@ export function OpeningsSection({
   return (
     <section
       aria-labelledby="overview-openings-heading"
-      className="lg:col-span-7 min-w-0"
+      className="pt-7 min-w-0"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
         <div className="flex flex-wrap items-baseline gap-6">

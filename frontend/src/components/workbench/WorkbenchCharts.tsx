@@ -28,10 +28,10 @@ export interface WorkbenchChartsProps {
 type ChartTab = "eval" | "clock";
 
 const SVG_W = 640;
-const SVG_H = 194;
+const SVG_H = 186;
 const PAD_L = 52;
 const PAD_R = 14;
-const PAD_T = 18;
+const PAD_T = 10;
 const PAD_B = 26;
 const PLOT_W = SVG_W - PAD_L - PAD_R;
 const PLOT_H = SVG_H - PAD_T - PAD_B;
@@ -50,14 +50,6 @@ function pickEvenTickIndices(totalCount: number, maxTicks = 5): number[] {
     }
   }
   return indices;
-}
-
-function getCalloutAnchor(
-  x: number
-): { anchor: "start" | "middle" | "end"; dx: number } {
-  if (x < PAD_L + 72) return { anchor: "start", dx: 4 };
-  if (x > SVG_W - PAD_R - 72) return { anchor: "end", dx: -4 };
-  return { anchor: "middle", dx: 0 };
 }
 
 export function WorkbenchCharts({
@@ -186,17 +178,6 @@ export function WorkbenchCharts({
     const cursorX = xFor(clampedActive);
     const cursorY = yFor(evalPoints[clampedActive].winProbWhite);
     const tickIndices = pickEvenTickIndices(evalPoints.length, 5);
-
-    const whitePeak = evalHighlights.whitePeak;
-    const blackPeak = evalHighlights.blackPeak;
-    const whitePeakX = whitePeak ? xFor(whitePeak.plyNumber) : null;
-    const blackPeakX = blackPeak ? xFor(blackPeak.plyNumber) : null;
-    const whitePeakScore = whitePeak
-      ? formatEvalReadout(whitePeak.evalCp, whitePeak.evalMate)
-      : null;
-    const blackPeakScore = blackPeak
-      ? formatEvalReadout(blackPeak.evalCp, blackPeak.evalMate)
-      : null;
 
     const clipWhiteId = `${clipIdPrefix}-eval-white`;
     const clipBlackId = `${clipIdPrefix}-eval-black`;
@@ -416,49 +397,6 @@ export function WorkbenchCharts({
             strokeWidth="1.8"
           />
 
-          {/* Direct on-chart Peak / Low callout labels */}
-          {whitePeak && whitePeakX !== null && whitePeakScore && (
-            (() => {
-              const { anchor, dx } = getCalloutAnchor(whitePeakX);
-              return (
-                <text
-                  x={(whitePeakX + dx).toFixed(1)}
-                  y={PAD_T - 4}
-                  textAnchor={anchor}
-                  fill="#DFD5C5"
-                  fontSize="10.5"
-                  fontWeight="600"
-                  className="tabular"
-                >
-                  Peak {whitePeakScore} (M{whitePeak.moveNumber})
-                </text>
-              );
-            })()
-          )}
-
-          {blackPeak && blackPeakX !== null && blackPeakScore && (
-            (() => {
-              const { anchor, dx } = getCalloutAnchor(blackPeakX);
-              const labelY = Math.min(
-                PAD_T + PLOT_H - 5,
-                yFor(blackPeak.winProbWhite) - 6
-              );
-              return (
-                <text
-                  x={(blackPeakX + dx).toFixed(1)}
-                  y={Math.max(midY + 13, labelY).toFixed(1)}
-                  textAnchor={anchor}
-                  fill="#C4BEB4"
-                  fontSize="10.5"
-                  fontWeight="600"
-                  className="tabular"
-                >
-                  Low {blackPeakScore} (M{blackPeak.moveNumber})
-                </text>
-              );
-            })()
-          )}
-
           {/* Evenly spaced X-axis move ticks */}
           {tickIndices.map((idx, tickPos) => {
             const pt = evalPoints[idx];
@@ -601,18 +539,9 @@ export function WorkbenchCharts({
           : midY + (clockHighlights.playerAvgSec / maxScale) * halfH
         : null;
 
-    // Longest player think callout coordinates
+    // Longest player think (surfaced in clean clickable footer below chart)
     const longestPt =
       clockHighlights.playerLongest ?? clockHighlights.overallLongest;
-    const longestPairIdx = longestPt
-      ? clockPairs.findIndex(
-          (p) =>
-            p.white?.plyNumber === longestPt.plyNumber ||
-            p.black?.plyNumber === longestPt.plyNumber
-        )
-      : -1;
-    const longestX =
-      longestPairIdx >= 0 ? PAD_L + (longestPairIdx + 0.5) * slotW : null;
 
     function plyFromPointer(
       svgEl: SVGSVGElement,
@@ -910,29 +839,6 @@ export function WorkbenchCharts({
               </g>
             );
           })}
-
-          {/* Direct on-chart Longest Think Callout */}
-          {longestPt &&
-            longestPt.timeSpentSec !== null &&
-            longestX !== null && (
-              (() => {
-                const { anchor, dx } = getCalloutAnchor(longestX);
-                const label = `Longest ${formatDurationCompact(longestPt.timeSpentSec)} (M${longestPt.moveNumber})`;
-                return (
-                  <text
-                    x={(longestX + dx).toFixed(1)}
-                    y={PAD_T - 4}
-                    textAnchor={anchor}
-                    fill="#DFD5C5"
-                    fontSize="10.5"
-                    fontWeight="600"
-                    className="tabular"
-                  >
-                    {label}
-                  </text>
-                );
-              })()
-            )}
 
           {/* X-axis move ticks */}
           {tickIndices.map((idx, tickPos) => {

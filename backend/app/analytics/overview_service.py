@@ -1331,12 +1331,13 @@ def compute_overview_from_rows(
             sample_overall=len(pm_ov),
             unit="cp",
             headline_fn=lambda d, _r, _b, dl: (
-                f"Average centipawn loss improved by {abs(dl):.1f} cp"
+                f"Average pawn loss improved by {abs(dl) / 100.0:.2f} pawns/move"
                 if d == "improvement"
-                else f"Average centipawn loss rose by {abs(dl):.1f} cp"
+                else f"Average pawn loss rose by {abs(dl) / 100.0:.2f} pawns/move"
             ),
             detail_fn=lambda _d, r, b, _dl: (
-                f"Recent {r:.1f} cp ({_plural(len(pm_re), 'analyzed game')}) vs. prior {b:.1f} cp "
+                f"Recent {r / 100.0:.2f} pawns/move ({_plural(len(pm_re), 'analyzed game')}) "
+                f"vs. prior {b / 100.0:.2f} pawns/move "
                 f"({_plural(len(pm_ba), 'analyzed game')}) in {window_label}."
             ),
             drilldown=recent_pm_dd,

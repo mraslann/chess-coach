@@ -138,7 +138,7 @@ export function GameCoachPanel({
       })
       .catch((err: unknown) => {
         if (isAbortError(err) || activeGameIdRef.current !== targetGameId) return;
-        setReviewError(getErrorMessage(err, "Unable to load coaching state."));
+        setReviewError(getErrorMessage(err, "Couldn't load the coaching review."));
       })
       .finally(() => {
         if (activeGameIdRef.current === targetGameId) {
@@ -191,7 +191,7 @@ export function GameCoachPanel({
     } catch (err: unknown) {
       if (isAbortError(err) || activeGameIdRef.current !== targetGameId) return;
       setReviewError(
-        getErrorMessage(err, "Unable to generate coaching review right now.")
+        getErrorMessage(err, "Couldn't generate the coaching review.")
       );
     } finally {
       if (activeGameIdRef.current === targetGameId) {
@@ -249,7 +249,7 @@ export function GameCoachPanel({
       // Preserve draft & failed prompt so clicking Retry works for both typed and quick prompts
       setLastFailedQuestion(q);
       setAskError(
-        getErrorMessage(err, "The AI coach could not answer right now. Try again.")
+        getErrorMessage(err, "Couldn't get a reply from the coach.")
       );
     } finally {
       if (activeGameIdRef.current === targetGameId) {
@@ -286,13 +286,13 @@ export function GameCoachPanel({
           {reviewError && (
             <div
               role="alert"
-              className="px-3 py-2 rounded-[5px] bg-[#281919] border border-[#5A2B2B] text-xs text-[#E39A9A] flex items-center justify-between gap-2"
+              className="px-3 py-2 rounded-[5px] bg-[#181614] border border-[#2F2724] text-xs text-[#CA6C6C] flex items-center justify-between gap-2"
             >
               <span>{reviewError}</span>
               <button
                 type="button"
                 onClick={() => void handleGenerateReview(Boolean(review))}
-                className="shrink-0 font-semibold text-[#EFECE6] hover:text-[#C89B54] cursor-pointer"
+                className="shrink-0 font-medium text-[#EFECE6] hover:text-[#C89B54] cursor-pointer"
               >
                 Retry
               </button>
@@ -714,7 +714,7 @@ export function GameCoachPanel({
           {askError && (
             <div
               role="alert"
-              className="mb-2 px-2.5 py-1.5 rounded-[4px] bg-[#281919] border border-[#5A2B2B] text-xs text-[#E39A9A] flex items-center justify-between gap-2"
+              className="mb-2 px-3 py-2 rounded-[5px] bg-[#181614] border border-[#2F2724] text-xs text-[#CA6C6C] flex items-center justify-between gap-2"
             >
               <span>{askError}</span>
               <button
@@ -722,7 +722,7 @@ export function GameCoachPanel({
                 onClick={() =>
                   void handleSubmitQuestion(lastFailedQuestion ?? undefined)
                 }
-                className="shrink-0 font-semibold text-[#EFECE6] hover:text-[#C89B54] cursor-pointer"
+                className="shrink-0 font-medium text-[#EFECE6] hover:text-[#C89B54] cursor-pointer"
               >
                 Retry
               </button>

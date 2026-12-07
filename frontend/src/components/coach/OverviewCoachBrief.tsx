@@ -108,7 +108,7 @@ export function OverviewCoachBrief({
       })
       .catch((err: unknown) => {
         if (isAbortError(err) || activeSliceRef.current !== targetSlice) return;
-        setError(getErrorMessage(err, "Unable to load Coach brief."));
+        setError(getErrorMessage(err, "Couldn't load the Coach brief."));
       })
       .finally(() => {
         if (activeSliceRef.current === targetSlice) {
@@ -139,7 +139,7 @@ export function OverviewCoachBrief({
     } catch (err: unknown) {
       if (isAbortError(err) || activeSliceRef.current !== targetSlice) return;
       setError(
-        getErrorMessage(err, "Unable to generate Coach brief right now.")
+        getErrorMessage(err, "Couldn't generate the Coach brief.")
       );
     } finally {
       if (activeSliceRef.current === targetSlice) {
@@ -176,7 +176,7 @@ export function OverviewCoachBrief({
       });
     } catch (err: unknown) {
       if (isAbortError(err) || activeSliceRef.current !== targetSlice) return;
-      setQaError(getErrorMessage(err, "Unable to answer right now. Try again."));
+      setQaError(getErrorMessage(err, "Couldn't get a reply from the coach."));
     } finally {
       if (activeSliceRef.current === targetSlice) {
         setQaBusy(false);
@@ -191,7 +191,7 @@ export function OverviewCoachBrief({
 
   if (!configured) {
     return (
-      <section aria-label="Coach brief" className="py-8 border-b border-[#23201C]">
+      <section aria-label="Coach brief" className="pt-7">
         <CoachSetupPrompt
           title="Coach brief"
           setupHint={coachStatus?.setup_hint}
@@ -270,7 +270,7 @@ export function OverviewCoachBrief({
     <section
       aria-label="Coach brief"
       data-overview-coach-brief="true"
-      className="py-8 border-b border-[#23201C]"
+      className="pt-7"
     >
       <div className="border border-[#26231F] bg-[#161513] rounded-[6px] p-5 sm:p-6 space-y-6">
         <div className="flex flex-wrap items-baseline justify-between gap-3 pb-4 border-b border-[#23201C]">
@@ -307,13 +307,13 @@ export function OverviewCoachBrief({
         {error && (
           <div
             role="alert"
-            className="px-3 py-2 rounded-[5px] bg-[#281919] border border-[#5A2B2B] text-xs text-[#E39A9A] flex items-center justify-between gap-2"
+            className="px-3 py-2 rounded-[5px] bg-[#181614] border border-[#2F2724] text-xs text-[#CA6C6C] flex items-center justify-between gap-2"
           >
             <span>{error}</span>
             <button
               type="button"
               onClick={() => void handleGenerateBrief(Boolean(brief))}
-              className="shrink-0 font-semibold text-[#EFECE6] hover:text-[#C89B54] cursor-pointer"
+              className="shrink-0 font-medium text-[#EFECE6] hover:text-[#C89B54] cursor-pointer"
             >
               Retry
             </button>
@@ -500,14 +500,14 @@ export function OverviewCoachBrief({
               {qaError && (
                 <div
                   role="alert"
-                  className="px-3 py-2 rounded-[5px] bg-[#281919] border border-[#5A2B2B] text-xs text-[#E39A9A] flex items-center justify-between gap-2"
+                  className="px-3 py-2 rounded-[5px] bg-[#181614] border border-[#2F2724] text-xs text-[#CA6C6C] flex items-center justify-between gap-2"
                 >
                   <span>{qaError}</span>
                   <button
                     type="button"
                     disabled={qaBusy || !qaInput.trim()}
                     onClick={() => void submitOverviewQuestion()}
-                    className="shrink-0 font-semibold text-[#EFECE6] hover:text-[#C89B54] disabled:opacity-40 cursor-pointer"
+                    className="shrink-0 font-medium text-[#EFECE6] hover:text-[#C89B54] disabled:opacity-40 cursor-pointer"
                   >
                     Retry
                   </button>

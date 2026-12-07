@@ -77,7 +77,7 @@ export function UnlinkAccountDialog({
           {unlinkError && (
             <div
               role="alert"
-              className="mt-3.5 rounded-[4px] border border-[#5A2B2B] bg-[#281919] px-3 py-2 text-xs leading-relaxed text-[#E39A9A]"
+              className="mt-3.5 rounded-[5px] border border-[#2F2724] bg-[#181614] px-3 py-2 text-xs leading-relaxed text-[#CA6C6C]"
             >
               {unlinkError}
             </div>

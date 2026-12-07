@@ -2,7 +2,7 @@
 
 Usage:
   python -m app.coaching.evals.runner --mode offline --output-dir /tmp/spec005-eval
-  python -m app.coaching.evals.runner --mode live --candidates gemini:gemini-3.5-flash
+  python -m app.coaching.evals.runner --mode live --candidates gemini:gemini-3-flash-preview
 """
 
 from __future__ import annotations
@@ -474,7 +474,7 @@ async def _run_cli(args: argparse.Namespace) -> int:
     raw_specs = [s.strip() for s in (args.candidates or "").split(",") if s.strip()]
     if not raw_specs:
         raise SystemExit(
-            "--candidates is required in --mode live (e.g. 'gemini:gemini-3.5-flash')."
+            "--candidates is required in --mode live (e.g. 'gemini:gemini-3-flash-preview')."
         )
 
     selected_scenarios = SCENARIOS[: args.limit] if args.limit and args.limit > 0 else SCENARIOS

@@ -23,7 +23,7 @@ build/
 *.tsbuildinfo
 
 # Local data & Docker volumes
-data/
+/data/
 pgdata/
 *.db
 *.sqlite3

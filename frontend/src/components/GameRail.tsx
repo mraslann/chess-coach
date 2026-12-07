@@ -208,7 +208,7 @@ export function GameRail({
       {dateInvalid && !filterOpen && (
         <div
           role="alert"
-          className="shrink-0 px-3 py-2 border-b border-[#5A2B2B] bg-[#281919] flex items-center justify-between gap-2 text-xs text-[#E39A9A]"
+          className="shrink-0 px-3 py-2 border-b border-[#2F2724] bg-[#181614] flex items-center justify-between gap-2 text-xs text-[#CA6C6C]"
         >
           <span className="leading-snug">
             Start date must be on or before end date.

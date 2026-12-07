@@ -20,7 +20,7 @@ COACH_SETUP_HINT = (
     "OpenAI-compatible provider) in your environment and restart the backend to enable AI coaching."
 )
 
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3-flash-preview"
 DEFAULT_OPENAI_COMPATIBLE_MODEL = "gpt-4o-mini"
 
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "host.docker.internal"})

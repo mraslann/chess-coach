@@ -135,18 +135,14 @@ class OpenAICompatibleProvider:
         except httpx.TimeoutException as exc:
             raise CoachProviderError(
                 code="timeout",
-                user_message=(
-                    "The AI coach timed out waiting for the provider. Try again in a moment."
-                ),
+                user_message="The coach didn't respond in time.",
                 retryable=True,
                 http_status=504,
             ) from exc
         except httpx.HTTPError as exc:
             raise CoachProviderError(
                 code="network_error",
-                user_message=(
-                    "Could not reach the configured AI provider. Check connectivity and retry."
-                ),
+                user_message="Couldn't reach the configured model provider.",
                 retryable=True,
                 http_status=502,
             ) from exc
@@ -154,9 +150,7 @@ class OpenAICompatibleProvider:
         if resp.status_code == 429:
             raise CoachProviderError(
                 code="rate_limit",
-                user_message=(
-                    "The AI provider rate limit or quota was reached. Wait a moment and retry."
-                ),
+                user_message="Model rate limit reached. Wait a moment and retry.",
                 retryable=True,
                 http_status=429,
             )
@@ -164,7 +158,7 @@ class OpenAICompatibleProvider:
             raise CoachProviderError(
                 code="auth_error",
                 user_message=(
-                    "The AI provider rejected the credentials. "
+                    "Model provider rejected the credentials. "
                     "Check LLM_API_KEY and LLM_BASE_URL."
                 ),
                 retryable=False,
@@ -173,9 +167,7 @@ class OpenAICompatibleProvider:
         if resp.status_code >= 400:
             raise CoachProviderError(
                 code="provider_error",
-                user_message=(
-                    f"The AI provider returned HTTP {resp.status_code}. Try again in a moment."
-                ),
+                user_message=f"Model provider returned an error (HTTP {resp.status_code}).",
                 retryable=True,
                 http_status=502,
             )
