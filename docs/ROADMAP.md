@@ -27,20 +27,20 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 - **Exit Criteria:** Fast, responsive, keyboard-navigable game replay and "what-if" move exploration backed by server-side Stockfish evaluation, 129 backend + 22 frontend tests passing, verified visually across desktop/tablet/mobile with Playwright.
 
 ### Spec 005 — Provider-Agnostic AI Coach (Game-by-Game + Trends) & Model Evaluation Harness
-- **Status:** Planned (Next)
+- **Status:** Complete (Merged — `9380991`)
 - **Scope:**
-  - Unified 2-adapter LLM layer (**Google Gemini API** via `google-genai` + **OpenAI-compatible** supporting Groq, OpenRouter, Hugging Face Inference Router, Ollama, and OpenAI; zero-key graceful baseline) + 5 deterministic read-only chess tools (`evaluate_position`, `analyze_candidate_line`, `get_game_context`, `query_player_patterns`, `lookup_opening_or_tablebase` backed by bundled CC0 Lichess opening book + Syzygy endgame tablebase with local Stockfish fallback).
-  - Repeatable 25–30 case coaching benchmark harness comparing candidate models (e.g., Gemini Flash / Pro / Groq / OpenRouter) on real ~1500 games across openings, middlegames, endgames, clock usage, and trends.
-  - **Balanced Game-by-Game LLM Coaching (Mobile-First):** Opening, middlegame, and dedicated endgame coaching (deterministic endgame type classification + tablebase truth), "justified vs. wasted think" clock analysis, critical-moment explanations, and interactive Q&A on any move or variation inside the Spec 004 workbench.
-  - **Trend-Level & Repertoire Coaching:** Prioritized coaching across Endgames, Middlegames, Time Management, and 4-mode Opening recommendations (Double Down, Revise & Counter playing/facing, Hidden Gems, and Style-Matched New Openings with book starter lines clickable onto the board) with direct links to supporting games.
-- **Exit Criteria:** Benchmark report compares candidate models on accuracy, zero-hallucination hard gates, latency, and cost; both game-by-game AI coaching and trend-level coaching work cleanly on desktop and mobile (`375px`) when configured and degrade gracefully when absent.
+  - Unified 2-adapter LLM layer (**Google Gemini API** via `google-genai`, defaulting to `gemini-3.5-flash`, + **OpenAI-compatible** supporting Groq, OpenRouter, Hugging Face Inference Router, Ollama, and OpenAI; zero-key graceful baseline) + 5 deterministic read-only chess tools (`evaluate_position`, `analyze_candidate_line`, `get_game_context`, `query_player_patterns`, `lookup_opening_or_tablebase` backed by bundled CC0 Lichess opening book + optional `<=2.5s` 7-piece Syzygy endgame tablebase with local Stockfish fallback) + pre-delivery legality/index/drill-down verifier.
+  - Repeatable 29-scenario ~1500 coaching evaluation harness (`backend/app/coaching/evals/`) with 4 automated hard pass/fail gates (evaluated on raw pre-strip output) + 4/4 offline fault-injection self-tests comparing candidate models across openings, middlegames, endgames, clock usage, and trends.
+  - **Balanced Game-by-Game LLM Coaching (Mobile-First):** Quiet `Moves | Coach` tablist in the Spec 004 workbench (`Review` + persistent `Ask coach` threads), deterministic endgame classification (6 categories + monotonic final endgame), 5-category clock think-quality diagnostics, reload-safe clickable variations, and mobile `375px` ergonomics.
+  - **Trend-Level & Repertoire Coaching:** Prioritized coaching across Endgames, Middlegames, Time Management, and 4-mode Opening recommendations (Revise & Counter playing/facing, Double Down, Hidden Gems, and Style-Matched New Openings with book starter lines playable in a `<ChessBoard />` preview modal) with locked snapshot drill-down parity.
+- **Exit Criteria:** 152 backend + 26 frontend tests passing, 29-scenario offline harness + 4/4 negative fault-injection checks passing, live `gemini-3.5-flash` smoke evaluation passing 100% of hard gates, reversible migration `0004_ai_coach_persistence`, and Playwright desktop/tablet/mobile verification clean.
 
 ---
 
 ## Phase 2: Adaptive Training & Platform Expansion
 
 ### Spec 006 — Mistake-Replay Drills & Verified Improvement Loop
-- **Status:** Future
+- **Status:** Planned (Next)
 - **Scope:** Spaced-repetition exercises generated directly from recurring weakness positions identified in Spec 003, interactive play-out drills against Stockfish, and longitudinal tracking measuring whether those error patterns actually decline in subsequent live Chess.com games.
 
 ### Spec 007 — Lichess Ingestion Adapter & Multi-Account Support

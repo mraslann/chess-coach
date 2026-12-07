@@ -19,7 +19,7 @@ A personalized, engine-grounded chess coaching workbench that combines **deep ga
 
 - **Backend & Engine:** Python, FastAPI, `python-chess`, native Stockfish (UCI), PostgreSQL (with Postgres-backed worker queue)
 - **Frontend:** TypeScript, React, Vite, Tailwind CSS, Radix UI, Lichess `chessground` (isolated behind a wrapper component)
-- **AI Layer:** Provider-independent adapter (Gemini API, Amazon Bedrock / Ergo, OpenAI-compatible) with constrained read-only chess tools and a full deterministic baseline when no API key is configured
+- **AI Layer:** Provider-independent 2-adapter layer (Google Gemini API via `google-genai` + OpenAI-compatible for Groq, OpenRouter, Hugging Face Router, Ollama, and OpenAI) with 5 constrained read-only chess tools, pre-delivery legality/index verifier, and a full deterministic baseline when no API key is configured
 - **Runtime:** Local-first via Docker Compose (12-factor & cloud-portable)
 
 ## Project Governance & Documentation
@@ -46,5 +46,5 @@ Open `http://localhost:5173` (no AI API keys required).
 
 ## Status
 
-- **Completed:** Spec 001 (`Project Foundation, Chess.com Ingestion & Board-First Studio`), Spec 002 (`Deterministic Stockfish Analysis Pipeline, Depth Slider & Move-by-Move Replay`), Spec 003 (`Player Overview & Overall vs. Recent Trends`), Spec 004 (`Interactive Game Workbench`)
-- **Next:** Spec 005 (`Provider-Agnostic AI Coach & Model Evaluation Harness`)
+- **Completed (Phase 1 — v1 Core Complete):** Spec 001 (`Project Foundation, Chess.com Ingestion & Board-First Studio`), Spec 002 (`Deterministic Stockfish Analysis Pipeline, Depth Slider & Move-by-Move Replay`), Spec 003 (`Player Overview & Overall vs. Recent Trends`), Spec 004 (`Interactive Game Workbench`), Spec 005 (`Provider-Agnostic AI Coach & Model Evaluation Harness`)
+- **Next (Phase 2):** Spec 006 (`Mistake-Replay Drills & Verified Improvement Loop`) — followed by Spec 007 (`Lichess Ingestion Adapter & Multi-Account Support`) and Spec 008 (`Cloud Deployment Packaging & Mobile PWA`)
