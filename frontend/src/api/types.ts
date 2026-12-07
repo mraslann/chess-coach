@@ -44,6 +44,8 @@ export interface HealthResponse {
     warning: string | null;
   };
   ai_configured: boolean;
+  ai_provider?: string | null;
+  ai_model?: string | null;
 }
 
 export interface SyncRun {
@@ -668,4 +670,265 @@ export interface OverviewResponse {
   key_signals: KeySignal[];
   archive: ArchiveTrends;
   engine: EngineTrends;
+}
+
+// ---------------------------------------------------------------------------
+// Spec 005: Provider-Agnostic AI Coach types
+// ---------------------------------------------------------------------------
+
+export type CoachProviderLabel = "disabled" | "gemini" | "openai_compatible";
+
+export type EndgameType =
+  | "Non-endgame"
+  | "Pawn"
+  | "Rook"
+  | "Minor-piece"
+  | "Rook+Minor"
+  | "Queen";
+
+export type ThinkQuality =
+  | "justified_think"
+  | "costly_long_think"
+  | "wasted_think"
+  | "rushed_critical_mistake"
+  | "normal";
+
+export type OpeningInitiatorTag = "played" | "faced" | "mutual";
+
+export interface CoachStatusResponse {
+  configured: boolean;
+  provider_label: CoachProviderLabel;
+  model_name: string | null;
+  setup_hint: string | null;
+}
+
+export interface ToolCallAuditItem {
+  name: string;
+  args_summary: Record<string, unknown>;
+  ok: boolean;
+  duration_ms: number;
+  error: string | null;
+}
+
+export interface VerificationAuditSummary {
+  lines_verified: number;
+  lines_stripped: number;
+  citations_verified: number;
+  citations_stripped: number;
+  drilldowns_verified: number;
+  drilldowns_stripped: number;
+}
+
+export interface ToolCallAudit {
+  provider_label: string;
+  model_name: string;
+  rounds_used: number;
+  tool_calls: ToolCallAuditItem[];
+  verification: VerificationAuditSummary;
+  latency_ms: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+}
+
+export interface VerifiedMoveCitation {
+  ply: number;
+  label: string;
+}
+
+export interface VerifiedVariationAttachment {
+  label: string;
+  anchor_ply: number;
+  anchor_variation_uci: string[];
+  san_moves: string[];
+}
+
+export interface VerifiedBookLineAttachment {
+  opening_name: string;
+  eco: string | null;
+  orientation: PlayerColor;
+  label: string;
+  san_moves: string[];
+}
+
+export interface ReviewPhaseSection {
+  accuracy_pct: number | null;
+  summary: string;
+  move_citations: VerifiedMoveCitation[];
+  variations: VerifiedVariationAttachment[];
+}
+
+export interface ReviewEndgameSection {
+  reached: boolean;
+  entry_type: EndgameType;
+  final_type: EndgameType;
+  accuracy_pct: number | null;
+  summary: string;
+  move_citations: VerifiedMoveCitation[];
+  variations: VerifiedVariationAttachment[];
+}
+
+export interface ClockHighlightItem {
+  ply: number;
+  move_label: string;
+  time_spent_sec: number;
+  think_quality: ThinkQuality;
+  sharpness_gap: number | null;
+  note: string;
+}
+
+export interface ReviewClockSection {
+  applicable: boolean;
+  avg_think_sec: number | null;
+  summary: string;
+  highlights: ClockHighlightItem[];
+}
+
+export interface ReviewCriticalMoment {
+  ply: number;
+  move_label: string;
+  summary: string;
+  variations: VerifiedVariationAttachment[];
+}
+
+export interface GameCoachingReviewPayload {
+  takeaway: string;
+  opening: ReviewPhaseSection;
+  middlegame: ReviewPhaseSection;
+  endgame: ReviewEndgameSection;
+  clock_management: ReviewClockSection;
+  critical_moments: ReviewCriticalMoment[];
+}
+
+export interface GameCoachingReviewRead {
+  id: number;
+  game_id: number;
+  analysis_depth_snapshot: number;
+  provider_label: string;
+  model_name: string;
+  is_stale: boolean;
+  created_at: string;
+  updated_at: string;
+  review: GameCoachingReviewPayload;
+  audit: ToolCallAudit;
+}
+
+export interface GameCoachingReviewStateResponse {
+  review: GameCoachingReviewRead | null;
+  analysis_ready: boolean;
+  game_analysis_status: string;
+  is_stale: boolean;
+}
+
+export interface CoachingMessageAttachments {
+  variations: VerifiedVariationAttachment[];
+  move_citations: VerifiedMoveCitation[];
+  book_lines: VerifiedBookLineAttachment[];
+  drilldowns: GameDrilldownDescriptor[];
+}
+
+export interface CoachingMessageRead {
+  id: number;
+  thread_id: number;
+  role: "user" | "assistant";
+  content: string;
+  anchor_ply: number | null;
+  anchor_label: string | null;
+  anchor_fen: string | null;
+  variation_moves_uci: string[];
+  attachments: CoachingMessageAttachments;
+  provider_label: string | null;
+  model_name: string | null;
+  audit: ToolCallAudit | null;
+  created_at: string;
+}
+
+export interface CoachingThreadRead {
+  id: number;
+  scope: "game" | "overview";
+  game_id: number | null;
+  slice_key: string | null;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages: CoachingMessageRead[];
+}
+
+export interface CoachingThreadListResponse {
+  threads: CoachingThreadRead[];
+}
+
+export interface AskCoachResponse {
+  thread: CoachingThreadRead;
+  user_message: CoachingMessageRead;
+  assistant_message: CoachingMessageRead;
+}
+
+export interface OverviewPriorityItem {
+  rank: number;
+  title: string;
+  category: string;
+  metric_badge: string | null;
+  summary: string;
+  sample_size: number | null;
+  confidence: ConfidenceLevel | null;
+  drilldown: GameDrilldownDescriptor | null;
+}
+
+export interface RepertoireRecommendationItem {
+  mode:
+    | "double_down"
+    | "revise_and_counter"
+    | "hidden_gems"
+    | "new_openings_to_try";
+  opening_name: string;
+  family_key: string | null;
+  color: PlayerColor;
+  initiator_tag: OpeningInitiatorTag | null;
+  sample_size: number | null;
+  score_pct: number | null;
+  confidence: ConfidenceLevel | null;
+  badge_label: string;
+  rationale: string;
+  book_lines: VerifiedBookLineAttachment[];
+  drilldown: GameDrilldownDescriptor | null;
+}
+
+export interface OverviewRepertoireBrief {
+  double_down: RepertoireRecommendationItem[];
+  revise_and_counter: RepertoireRecommendationItem[];
+  hidden_gems: RepertoireRecommendationItem[];
+  new_openings_to_try: RepertoireRecommendationItem[];
+}
+
+export interface OverviewCoachBriefPayload {
+  headline: string;
+  coverage_note: string | null;
+  priorities: OverviewPriorityItem[];
+  repertoire: OverviewRepertoireBrief;
+}
+
+export interface OverviewCoachBriefRead {
+  id: number;
+  slice_key: string;
+  time_class: OverviewTimeClassFilter;
+  color: OverviewColorFilter;
+  rated: OverviewRatedScope;
+  window: OverviewWindowType;
+  snapshot_overall_games: number;
+  snapshot_analyzed_games: number;
+  provider_label: string;
+  model_name: string;
+  is_stale: boolean;
+  created_at: string;
+  updated_at: string;
+  brief: OverviewCoachBriefPayload;
+  audit: ToolCallAudit;
+}
+
+export interface OverviewCoachBriefStateResponse {
+  brief: OverviewCoachBriefRead | null;
+  slice_games: number;
+  slice_analyzed: number;
+  is_stale: boolean;
+  threads: CoachingThreadRead[];
 }

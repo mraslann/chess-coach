@@ -49,10 +49,16 @@ def get_health(
     if not infra_ok:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
+    coach_status = settings.coach_status_info()
+
     return HealthResponse(
         status="ok" if infra_ok else "degraded",
         database=db_health,
         engine=engine_health,
         chesscom_user_agent=ua_health,
-        ai_configured=settings.is_ai_configured(),
+        ai_configured=bool(coach_status["configured"]),
+        ai_provider=str(coach_status["provider_label"]),
+        ai_model=coach_status["model_name"]
+        if isinstance(coach_status["model_name"], str)
+        else None,
     )

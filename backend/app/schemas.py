@@ -42,6 +42,8 @@ class HealthResponse(BaseModel):
     engine: EngineHealth
     chesscom_user_agent: ChessComUserAgentHealth
     ai_configured: bool
+    ai_provider: str | None = None
+    ai_model: str | None = None
 
 
 class SyncRunRead(BaseModel):
@@ -665,3 +667,291 @@ class OverviewResponse(BaseModel):
     key_signals: list[KeySignalRead]
     archive: ArchiveTrendsRead
     engine: EngineTrendsRead
+
+
+# ---------------------------------------------------------------------------
+# Spec 005: Provider-Agnostic AI Coach schemas
+# ---------------------------------------------------------------------------
+
+EndgameTypeLiteral = Literal[
+    "Non-endgame",
+    "Pawn",
+    "Rook",
+    "Minor-piece",
+    "Rook+Minor",
+    "Queen",
+]
+ThinkQualityLiteral = Literal[
+    "justified_think",
+    "costly_long_think",
+    "wasted_think",
+    "rushed_critical_mistake",
+    "normal",
+]
+OpeningInitiatorLiteral = Literal["played", "faced", "mutual"]
+
+
+class CoachStatusResponse(BaseModel):
+    configured: bool
+    provider_label: Literal["disabled", "gemini", "openai_compatible"]
+    model_name: str | None = None
+    setup_hint: str | None = None
+
+
+class ToolCallAuditItem(BaseModel):
+    name: str
+    args_summary: dict[str, object] = Field(default_factory=dict)
+    ok: bool = True
+    duration_ms: int = 0
+    error: str | None = None
+
+
+class VerificationAuditSummary(BaseModel):
+    lines_verified: int = 0
+    lines_stripped: int = 0
+    citations_verified: int = 0
+    citations_stripped: int = 0
+    drilldowns_verified: int = 0
+    drilldowns_stripped: int = 0
+
+
+class ToolCallAuditRead(BaseModel):
+    provider_label: str
+    model_name: str
+    rounds_used: int = 0
+    tool_calls: list[ToolCallAuditItem] = Field(default_factory=list)
+    verification: VerificationAuditSummary = Field(default_factory=VerificationAuditSummary)
+    latency_ms: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class VerifiedMoveCitation(BaseModel):
+    ply: int = Field(..., ge=0)
+    label: str
+
+
+class VerifiedVariationAttachment(BaseModel):
+    label: str
+    anchor_ply: int = Field(..., ge=0)
+    anchor_variation_uci: list[str] = Field(default_factory=list)
+    san_moves: list[str] = Field(default_factory=list)
+
+
+class VerifiedBookLineAttachment(BaseModel):
+    opening_name: str
+    eco: str | None = None
+    orientation: Literal["white", "black"] = "white"
+    label: str
+    san_moves: list[str] = Field(default_factory=list)
+
+
+class ReviewPhaseSection(BaseModel):
+    accuracy_pct: float | None = None
+    summary: str
+    move_citations: list[VerifiedMoveCitation] = Field(default_factory=list)
+    variations: list[VerifiedVariationAttachment] = Field(default_factory=list)
+
+
+class ReviewEndgameSection(BaseModel):
+    reached: bool = False
+    entry_type: EndgameTypeLiteral = "Non-endgame"
+    final_type: EndgameTypeLiteral = "Non-endgame"
+    accuracy_pct: float | None = None
+    summary: str
+    move_citations: list[VerifiedMoveCitation] = Field(default_factory=list)
+    variations: list[VerifiedVariationAttachment] = Field(default_factory=list)
+
+
+class ClockHighlightItem(BaseModel):
+    ply: int = Field(..., ge=1)
+    move_label: str
+    time_spent_sec: float
+    think_quality: ThinkQualityLiteral
+    sharpness_gap: float | None = None
+    note: str
+
+
+class ReviewClockSection(BaseModel):
+    applicable: bool = False
+    avg_think_sec: float | None = None
+    summary: str
+    highlights: list[ClockHighlightItem] = Field(default_factory=list)
+
+
+class ReviewCriticalMoment(BaseModel):
+    ply: int = Field(..., ge=0)
+    move_label: str
+    summary: str
+    variations: list[VerifiedVariationAttachment] = Field(default_factory=list)
+
+
+class GameCoachingReviewPayload(BaseModel):
+    takeaway: str
+    opening: ReviewPhaseSection
+    middlegame: ReviewPhaseSection
+    endgame: ReviewEndgameSection
+    clock_management: ReviewClockSection
+    critical_moments: list[ReviewCriticalMoment] = Field(default_factory=list)
+
+
+class GameCoachingReviewRead(BaseModel):
+    id: int
+    game_id: int
+    analysis_depth_snapshot: int
+    provider_label: str
+    model_name: str
+    is_stale: bool = False
+    created_at: datetime
+    updated_at: datetime
+    review: GameCoachingReviewPayload
+    audit: ToolCallAuditRead
+
+
+class GameCoachingReviewStateResponse(BaseModel):
+    review: GameCoachingReviewRead | None = None
+    analysis_ready: bool
+    game_analysis_status: str
+    is_stale: bool = False
+
+
+class GenerateGameReviewRequest(BaseModel):
+    force_refresh: bool = False
+
+
+class CoachingMessageAttachments(BaseModel):
+    variations: list[VerifiedVariationAttachment] = Field(default_factory=list)
+    move_citations: list[VerifiedMoveCitation] = Field(default_factory=list)
+    book_lines: list[VerifiedBookLineAttachment] = Field(default_factory=list)
+    drilldowns: list[GameDrilldownDescriptor] = Field(default_factory=list)
+
+
+class CoachingMessageRead(BaseModel):
+    id: int
+    thread_id: int
+    role: Literal["user", "assistant"]
+    content: str
+    anchor_ply: int | None = None
+    anchor_label: str | None = None
+    anchor_fen: str | None = None
+    variation_moves_uci: list[str] = Field(default_factory=list)
+    attachments: CoachingMessageAttachments = Field(default_factory=CoachingMessageAttachments)
+    provider_label: str | None = None
+    model_name: str | None = None
+    audit: ToolCallAuditRead | None = None
+    created_at: datetime
+
+
+class CoachingThreadRead(BaseModel):
+    id: int
+    scope: Literal["game", "overview"]
+    game_id: int | None = None
+    slice_key: str | None = None
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    messages: list[CoachingMessageRead] = Field(default_factory=list)
+
+
+class CoachingThreadListResponse(BaseModel):
+    threads: list[CoachingThreadRead] = Field(default_factory=list)
+
+
+class CreateGameThreadRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=160)
+
+
+class AskGameCoachRequest(BaseModel):
+    thread_id: int | None = None
+    question: str = Field(..., min_length=1, max_length=2000)
+    anchor_ply: int = Field(default=0, ge=0)
+    variation_moves_uci: list[str] = Field(default_factory=list, max_length=200)
+
+
+class AskCoachResponse(BaseModel):
+    thread: CoachingThreadRead
+    user_message: CoachingMessageRead
+    assistant_message: CoachingMessageRead
+
+
+class OverviewPriorityItem(BaseModel):
+    rank: int = Field(..., ge=1)
+    title: str
+    category: str
+    metric_badge: str | None = None
+    summary: str
+    sample_size: int | None = None
+    confidence: ConfidenceLevel | None = None
+    drilldown: GameDrilldownDescriptor | None = None
+
+
+class RepertoireRecommendationItem(BaseModel):
+    mode: Literal["double_down", "revise_and_counter", "hidden_gems", "new_openings_to_try"]
+    opening_name: str
+    family_key: str | None = None
+    color: Literal["white", "black"]
+    initiator_tag: OpeningInitiatorLiteral | None = None
+    sample_size: int | None = None
+    score_pct: float | None = None
+    confidence: ConfidenceLevel | None = None
+    badge_label: str
+    rationale: str
+    book_lines: list[VerifiedBookLineAttachment] = Field(default_factory=list)
+    drilldown: GameDrilldownDescriptor | None = None
+
+
+class OverviewRepertoireBrief(BaseModel):
+    double_down: list[RepertoireRecommendationItem] = Field(default_factory=list)
+    revise_and_counter: list[RepertoireRecommendationItem] = Field(default_factory=list)
+    hidden_gems: list[RepertoireRecommendationItem] = Field(default_factory=list)
+    new_openings_to_try: list[RepertoireRecommendationItem] = Field(default_factory=list)
+
+
+class OverviewCoachBriefPayload(BaseModel):
+    headline: str
+    coverage_note: str | None = None
+    priorities: list[OverviewPriorityItem] = Field(default_factory=list)
+    repertoire: OverviewRepertoireBrief = Field(default_factory=OverviewRepertoireBrief)
+
+
+class OverviewCoachBriefRead(BaseModel):
+    id: int
+    slice_key: str
+    time_class: TimeClassFilter
+    color: ColorFilter
+    rated: RatedScope
+    window: WindowType
+    snapshot_overall_games: int
+    snapshot_analyzed_games: int
+    provider_label: str
+    model_name: str
+    is_stale: bool = False
+    created_at: datetime
+    updated_at: datetime
+    brief: OverviewCoachBriefPayload
+    audit: ToolCallAuditRead
+
+
+class OverviewCoachBriefStateResponse(BaseModel):
+    brief: OverviewCoachBriefRead | None = None
+    slice_games: int
+    slice_analyzed: int
+    is_stale: bool = False
+    threads: list[CoachingThreadRead] = Field(default_factory=list)
+
+
+class GenerateOverviewBriefRequest(BaseModel):
+    time_class: TimeClassFilter = "all"
+    color: ColorFilter = "both"
+    rated: RatedScope = "rated_only"
+    window: WindowType = "last_30_games"
+    force_refresh: bool = False
+
+
+class AskOverviewCoachRequest(BaseModel):
+    time_class: TimeClassFilter = "all"
+    color: ColorFilter = "both"
+    rated: RatedScope = "rated_only"
+    window: WindowType = "last_30_games"
+    thread_id: int | None = None
+    question: str = Field(..., min_length=1, max_length=2000)

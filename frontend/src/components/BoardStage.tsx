@@ -12,6 +12,7 @@ import {
   isAbortError,
 } from "../api/client";
 import type {
+  CoachStatusResponse,
   DepthPreset,
   EvaluatePositionResponse,
   GameAnalysisSummary,
@@ -21,6 +22,7 @@ import type {
   GamePly,
   PlayerColor,
   TopPvLine,
+  VerifiedVariationAttachment,
 } from "../api/types";
 import {
   buildMovePairRows,
@@ -61,10 +63,12 @@ import {
   deleteVariation,
   getActiveBoardSnapshot,
   getActiveLineMovesUci,
+  getActiveVariationBranchUci,
   getActiveVariationNode,
   getPositionCacheKey,
   hasAnyVariations,
   insertContinuationAtAnchor,
+  insertContinuationWithAnchorVariation,
   jumpToEnd,
   jumpToMainLinePly,
   jumpToStart,
@@ -78,6 +82,7 @@ import {
 import { AnalyzeGamePopover } from "./AnalyzeGamePopover";
 import { ChessBoard } from "./board/ChessBoard";
 import { PromotionPicker } from "./board/PromotionPicker";
+import { GameCoachPanel, type CoachSubTab } from "./coach/GameCoachPanel";
 import { EvalBar } from "./EvalBar";
 import { EngineLinesStrip } from "./workbench/EngineLinesStrip";
 import { PhaseBreakdown } from "./workbench/PhaseBreakdown";
@@ -106,6 +111,7 @@ interface BoardStageProps {
   deepDepth: number;
   analysisActionLoading: boolean;
   analysisActionError: string | null;
+  coachStatus?: CoachStatusResponse | null;
   onRetryDetail: () => void;
   onRequestAnalyze: (
     gameId: number,
@@ -238,6 +244,7 @@ export function BoardStage({
   deepDepth,
   analysisActionLoading,
   analysisActionError,
+  coachStatus = null,
   onRetryDetail,
   onRequestAnalyze,
   onSaveDefaultDepth,
@@ -268,11 +275,16 @@ export function BoardStage({
     key: string;
     nonce: number;
   } | null>(null);
+  const [studyTab, setStudyTab] = useState<"moves" | "coach">("moves");
+  const [coachSubTab, setCoachSubTab] = useState<CoachSubTab>("review");
 
   const initializedForGameIdRef = useRef<number | null>(null);
   const scoresheetScrollRef = useRef<HTMLDivElement | null>(null);
   const activeMoveRef = useRef<HTMLButtonElement | null>(null);
   const activePositionKeyRef = useRef<string>("");
+  const heroBoardColRef = useRef<HTMLDivElement | null>(null);
+  const movesTabRef = useRef<HTMLButtonElement | null>(null);
+  const coachTabRef = useRef<HTMLButtonElement | null>(null);
 
   const gameId = game?.id ?? null;
   const matchedDetail =
@@ -737,6 +749,14 @@ export function BoardStage({
         ) {
           return;
         }
+        // FR-017: Arrow keys on the Moves | Coach tablist switch tabs without stepping the board
+        if (
+          (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+          (activeEl.getAttribute("role") === "tab" ||
+            Boolean(activeEl.closest('[role="tablist"]')))
+        ) {
+          return;
+        }
       }
 
       if (
@@ -801,6 +821,72 @@ export function BoardStage({
     criticalStepper.nextPly,
   ]);
 
+  const activeMainPlyObj: GamePly | null =
+    matchedDetail && activeMainLinePly >= 1
+      ? matchedDetail.plies[activeMainLinePly - 1] ?? null
+      : null;
+
+  const activeMainMoveNumber = activeMainPlyObj
+    ? moveNumberByPly.get(activeMainPlyObj.ply_number) ??
+      Math.max(1, Math.ceil(activeMainPlyObj.ply_number / 2))
+    : null;
+
+  const activeVariationBranchUci = useMemo(
+    () => getActiveVariationBranchUci(effectiveVariationState),
+    [effectiveVariationState]
+  );
+
+  const coachAnchorLabel = useMemo(() => {
+    if (activeMainLinePly === 0 && !inVariation) {
+      return "Start";
+    }
+    const baseLabel = activeMainPlyObj
+      ? `${activeMainMoveNumber ?? Math.max(1, Math.ceil(activeMainPlyObj.ply_number / 2))}${
+          activeMainPlyObj.side_to_move === "white" ? ". " : "… "
+        }${activeMainPlyObj.san}`
+      : "Start";
+    return inVariation ? `Variation from ${baseLabel}` : baseLabel;
+  }, [activeMainLinePly, inVariation, activeMainPlyObj, activeMainMoveNumber]);
+
+  const scrollBoardIntoViewOnMobile = useCallback(() => {
+    if (typeof window === "undefined" || window.innerWidth >= 900) return;
+    const reduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    heroBoardColRef.current?.scrollIntoView({
+      behavior: reduced ? "auto" : "smooth",
+      block: "nearest",
+    });
+  }, []);
+
+  const handleCoachJumpToPly = useCallback(
+    (ply: number) => {
+      handleJumpMainLine(ply);
+      scrollBoardIntoViewOnMobile();
+    },
+    [handleJumpMainLine, scrollBoardIntoViewOnMobile]
+  );
+
+  const handleCoachPreviewVariation = useCallback(
+    (variation: VerifiedVariationAttachment) => {
+      if (!matchedDetail || variation.san_moves.length === 0) return;
+      initializedForGameIdRef.current = matchedDetail.id;
+      setPendingPromotion(null);
+      setVariationState((prev) =>
+        insertContinuationWithAnchorVariation(
+          prev,
+          matchedDetail,
+          variation.anchor_ply,
+          variation.anchor_variation_uci,
+          variation.san_moves,
+          0
+        )
+      );
+      scrollBoardIntoViewOnMobile();
+    },
+    [matchedDetail, scrollBoardIntoViewOnMobile]
+  );
+
   if (!game) {
     const { heading: emptyHeading, body: emptyBody } =
       getEmptyStageCopy(emptyReason);
@@ -833,11 +919,6 @@ export function BoardStage({
       </section>
     );
   }
-
-  const activeMainPlyObj: GamePly | null =
-    matchedDetail && activeMainLinePly >= 1
-      ? matchedDetail.plies[activeMainLinePly - 1] ?? null
-      : null;
 
   const orientation: PlayerColor = flipped
     ? game.player_color === "white"
@@ -993,11 +1074,6 @@ export function BoardStage({
     analysisDepth !== null &&
     analysisDepth > 0;
 
-  const activeMainMoveNumber = activeMainPlyObj
-    ? moveNumberByPly.get(activeMainPlyObj.ply_number) ??
-      Math.max(1, Math.ceil(activeMainPlyObj.ply_number / 2))
-    : null;
-
   let positionReadout = "Start";
   if (inVariation && activeVariationNode) {
     positionReadout = `Var · ${activeVariationNode.moveNumber}`;
@@ -1084,6 +1160,15 @@ export function BoardStage({
         : !hasEvaluationData || activeMainLinePly === totalPlies)
   );
 
+  const canAskClockPrompt = Boolean(
+    !inVariation &&
+      game.time_class !== "daily" &&
+      activeMainPlyObj &&
+      activeMainPlyObj.side_to_move === game.player_color &&
+      activeMainPlyObj.time_spent_sec !== null &&
+      activeMainPlyObj.time_spent_sec !== undefined
+  );
+
   const startMoveNumForPv = parseFullmoveNumber(boardSnapshot.fen);
 
   return (
@@ -1155,7 +1240,10 @@ export function BoardStage({
           {/* HERO STAGE: EvalBar + 8x8 Interactive Board (Left) | Engine Lines + Scoresheet w/ Variations (Right) */}
           <div className="flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 xl:gap-7 pb-7 border-b border-[#23201C]">
             {/* Left: Hero Board Column (~500px) */}
-            <div className="w-full max-w-[504px] lg:flex-1 lg:max-w-[492px] xl:max-w-[512px] shrink-0 flex flex-col">
+            <div
+              ref={heroBoardColRef}
+              className="w-full max-w-[504px] lg:flex-1 lg:max-w-[492px] xl:max-w-[512px] shrink-0 flex flex-col"
+            >
               {/* Top Player Bar (aligned flush with 8x8 board) */}
               <div className="pl-[30px] sm:pl-[32px] flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -1380,8 +1468,112 @@ export function BoardStage({
               </div>
             </div>
 
-            {/* Right: Compact Engine Lines + Interactive Scoresheet w/ Inline Variations */}
-            <div className="w-full max-w-[504px] lg:w-[324px] xl:w-[336px] shrink-0 flex flex-col lg:h-[578px] border-t lg:border-t-0 lg:border-l border-[#24211D] pt-5 lg:pt-0 lg:pl-6">
+            {/* Right: Quiet Moves | Coach Study Panel */}
+            <div className="w-full max-w-[504px] lg:w-[356px] xl:w-[372px] shrink-0 flex flex-col lg:h-[578px] border-t lg:border-t-0 lg:border-l border-[#24211D] pt-4 lg:pt-0 lg:pl-6">
+              {/* Quiet Moves | Coach Tablist (FR-012 & FR-017) */}
+              <div className="flex items-center justify-between gap-2 border-b border-[#23201C] mb-2.5 shrink-0">
+                <div
+                  role="tablist"
+                  aria-label="Study panel views"
+                  className="flex items-center gap-5"
+                >
+                  <button
+                    ref={movesTabRef}
+                    type="button"
+                    role="tab"
+                    id="study-tab-moves"
+                    aria-selected={studyTab === "moves"}
+                    tabIndex={studyTab === "moves" ? 0 : -1}
+                    onClick={() => setStudyTab("moves")}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setStudyTab("coach");
+                        coachTabRef.current?.focus();
+                      }
+                    }}
+                    className={`pb-2 pt-0.5 text-[13px] border-b-[1.5px] transition-colors cursor-pointer ${
+                      studyTab === "moves"
+                        ? "text-[#EFECE6] border-[#C89B54] font-semibold"
+                        : "text-[#8E887E] border-transparent hover:text-[#D5D0C7]"
+                    }`}
+                  >
+                    Moves
+                  </button>
+                  <button
+                    ref={coachTabRef}
+                    type="button"
+                    role="tab"
+                    id="study-tab-coach"
+                    aria-selected={studyTab === "coach"}
+                    tabIndex={studyTab === "coach" ? 0 : -1}
+                    onClick={() => setStudyTab("coach")}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setStudyTab("moves");
+                        movesTabRef.current?.focus();
+                      }
+                    }}
+                    className={`pb-2 pt-0.5 text-[13px] border-b-[1.5px] transition-colors cursor-pointer ${
+                      studyTab === "coach"
+                        ? "text-[#EFECE6] border-[#C89B54] font-semibold"
+                        : "text-[#8E887E] border-transparent hover:text-[#D5D0C7]"
+                    }`}
+                  >
+                    Coach
+                  </button>
+                </div>
+
+                {studyTab === "coach" && coachStatus?.configured && (
+                  <div className="flex items-center gap-3 pb-1.5 text-[11.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setCoachSubTab("review")}
+                      className={`transition-colors cursor-pointer ${
+                        coachSubTab === "review"
+                          ? "text-[#EFECE6] font-medium"
+                          : "text-[#8E887E] hover:text-[#EFECE6]"
+                      }`}
+                    >
+                      Review
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCoachSubTab("ask")}
+                      className={`transition-colors cursor-pointer ${
+                        coachSubTab === "ask"
+                          ? "text-[#EFECE6] font-medium"
+                          : "text-[#8E887E] hover:text-[#EFECE6]"
+                      }`}
+                    >
+                      Ask coach
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {studyTab === "coach" ? (
+                <GameCoachPanel
+                  game={game}
+                  detail={matchedDetail}
+                  coachStatus={coachStatus}
+                  subTab={coachSubTab}
+                  onSubTabChange={setCoachSubTab}
+                  activeMainLinePly={activeMainLinePly}
+                  inVariation={inVariation}
+                  activeVariationBranchUci={activeVariationBranchUci}
+                  anchorLabel={coachAnchorLabel}
+                  canAskClockPrompt={canAskClockPrompt}
+                  analysisActionLoading={analysisActionLoading}
+                  onRequestAnalyze={(gid) => onRequestAnalyze(gid)}
+                  onJumpToPly={handleCoachJumpToPly}
+                  onPreviewVariation={handleCoachPreviewVariation}
+                />
+              ) : (
+                <>
               {/* Live / Stored Engine Candidate Lines Strip */}
               <EngineLinesStrip
                 source={evalSource}
@@ -1745,6 +1937,8 @@ export function BoardStage({
                   </span>
                 </div>
               </div>
+                </>
+              )}
             </div>
           </div>
 

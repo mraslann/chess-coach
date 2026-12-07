@@ -79,6 +79,15 @@ class User(Base):
     analysis_jobs: Mapped[list[AnalysisJob]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    game_coaching_reviews: Mapped[list[GameCoachingReview]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    overview_coach_briefs: Mapped[list[OverviewCoachBrief]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    coaching_threads: Mapped[list[CoachingThread]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class LinkedAccount(Base):
@@ -114,6 +123,18 @@ class LinkedAccount(Base):
         back_populates="linked_account", cascade="all, delete-orphan"
     )
     games: Mapped[list[Game]] = relationship(
+        back_populates="linked_account", cascade="all, delete-orphan"
+    )
+    game_coaching_reviews: Mapped[list[GameCoachingReview]] = relationship(
+        back_populates="linked_account", cascade="all, delete-orphan"
+    )
+    overview_coach_briefs: Mapped[list[OverviewCoachBrief]] = relationship(
+        back_populates="linked_account", cascade="all, delete-orphan"
+    )
+    coaching_threads: Mapped[list[CoachingThread]] = relationship(
+        back_populates="linked_account", cascade="all, delete-orphan"
+    )
+    coaching_messages: Mapped[list[CoachingMessage]] = relationship(
         back_populates="linked_account", cascade="all, delete-orphan"
     )
 
@@ -269,6 +290,15 @@ class Game(Base):
         cascade="all, delete-orphan",
     )
     analysis_jobs: Mapped[list[AnalysisJob]] = relationship(
+        back_populates="game",
+        cascade="all, delete-orphan",
+    )
+    coaching_review: Mapped[GameCoachingReview | None] = relationship(
+        back_populates="game",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    coaching_threads: Mapped[list[CoachingThread]] = relationship(
         back_populates="game",
         cascade="all, delete-orphan",
     )
@@ -553,6 +583,211 @@ class GameAnalysisSummary(Base):
     worst_deficit_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     game: Mapped[Game] = relationship(back_populates="analysis_summary")
+
+
+class GameCoachingReview(Base):
+    __tablename__ = "game_coaching_reviews"
+    __table_args__ = (
+        UniqueConstraint("game_id", name="uq_game_coaching_reviews_game_id"),
+        Index(
+            "ix_game_coaching_reviews_user_account",
+            "user_id",
+            "linked_account_id",
+        ),
+        CheckConstraint(
+            "analysis_depth_snapshot >= 0",
+            name="ck_game_coaching_reviews_analysis_depth_snapshot",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    linked_account_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("linked_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    game_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False
+    )
+    analysis_depth_snapshot: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    analysis_analyzed_at_snapshot: Mapped[datetime | None] = mapped_column(
+        UTCDateTime(), nullable=True
+    )
+    provider_label: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    review_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    audit_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="game_coaching_reviews")
+    linked_account: Mapped[LinkedAccount] = relationship(back_populates="game_coaching_reviews")
+    game: Mapped[Game] = relationship(back_populates="coaching_review")
+
+
+class OverviewCoachBrief(Base):
+    __tablename__ = "overview_coach_briefs"
+    __table_args__ = (
+        UniqueConstraint(
+            "linked_account_id",
+            "slice_key",
+            name="uq_overview_coach_briefs_account_slice",
+        ),
+        Index(
+            "ix_overview_coach_briefs_user_account",
+            "user_id",
+            "linked_account_id",
+        ),
+        CheckConstraint(
+            "time_class IN ('all', 'rapid', 'blitz', 'bullet', 'daily')",
+            name="ck_overview_coach_briefs_time_class",
+        ),
+        CheckConstraint(
+            "color IN ('both', 'white', 'black')",
+            name="ck_overview_coach_briefs_color",
+        ),
+        CheckConstraint(
+            "rated IN ('rated_only', 'all')",
+            name="ck_overview_coach_briefs_rated",
+        ),
+        CheckConstraint(
+            "\"window\" IN ('last_30_games', 'last_50_games', 'last_30_days', 'last_90_days')",
+            name="ck_overview_coach_briefs_window",
+        ),
+        CheckConstraint(
+            "snapshot_overall_games >= 0",
+            name="ck_overview_coach_briefs_snapshot_overall_games",
+        ),
+        CheckConstraint(
+            "snapshot_analyzed_games >= 0",
+            name="ck_overview_coach_briefs_snapshot_analyzed_games",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    linked_account_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("linked_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    slice_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    time_class: Mapped[str] = mapped_column(String(16), nullable=False)
+    color: Mapped[str] = mapped_column(String(8), nullable=False)
+    rated: Mapped[str] = mapped_column(String(16), nullable=False)
+    window: Mapped[str] = mapped_column(String(24), nullable=False)
+    snapshot_overall_games: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    snapshot_analyzed_games: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    snapshot_max_played_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    snapshot_max_game_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    provider_label: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    brief_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    audit_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="overview_coach_briefs")
+    linked_account: Mapped[LinkedAccount] = relationship(back_populates="overview_coach_briefs")
+
+
+class CoachingThread(Base):
+    __tablename__ = "coaching_threads"
+    __table_args__ = (
+        Index(
+            "ix_coaching_threads_account_game",
+            "linked_account_id",
+            "game_id",
+            desc("updated_at"),
+        ),
+        Index(
+            "ix_coaching_threads_account_slice",
+            "linked_account_id",
+            "slice_key",
+            desc("updated_at"),
+        ),
+        CheckConstraint(
+            "scope IN ('game', 'overview')",
+            name="ck_coaching_threads_scope",
+        ),
+        CheckConstraint(
+            "(scope = 'game' AND game_id IS NOT NULL AND slice_key IS NULL) "
+            "OR (scope = 'overview' AND slice_key IS NOT NULL AND game_id IS NULL)",
+            name="ck_coaching_threads_scope_target",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    linked_account_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("linked_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    scope: Mapped[str] = mapped_column(String(16), nullable=False)
+    game_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    slice_key: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="coaching_threads")
+    linked_account: Mapped[LinkedAccount] = relationship(back_populates="coaching_threads")
+    game: Mapped[Game | None] = relationship(back_populates="coaching_threads")
+    messages: Mapped[list[CoachingMessage]] = relationship(
+        back_populates="thread",
+        cascade="all, delete-orphan",
+        order_by="CoachingMessage.id",
+    )
+
+
+class CoachingMessage(Base):
+    __tablename__ = "coaching_messages"
+    __table_args__ = (
+        Index("ix_coaching_messages_thread_id_id", "thread_id", "id"),
+        CheckConstraint(
+            "role IN ('user', 'assistant')",
+            name="ck_coaching_messages_role",
+        ),
+        CheckConstraint(
+            "anchor_ply IS NULL OR anchor_ply >= 0",
+            name="ck_coaching_messages_anchor_ply",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    thread_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("coaching_threads.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    linked_account_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("linked_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    anchor_ply: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    anchor_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    anchor_fen: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    variation_moves_uci: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    attachments_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    provider_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    audit_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+    thread: Mapped[CoachingThread] = relationship(back_populates="messages")
+    linked_account: Mapped[LinkedAccount] = relationship(back_populates="coaching_messages")
 
 
 @event.listens_for(Game, "before_insert")

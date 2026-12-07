@@ -2,17 +2,25 @@ import { localDateInputToIso } from "../utils/format";
 import type {
   AccountsResponse,
   AnalysisStatus,
+  AskCoachResponse,
   BatchAnalysisScope,
   BatchEnqueueResponse,
+  CoachingThreadListResponse,
+  CoachingThreadRead,
+  CoachStatusResponse,
   DepthPreset,
   EnqueueGameAnalysisResponse,
   EvaluatePositionRequest,
   EvaluatePositionResponse,
+  GameCoachingReviewRead,
+  GameCoachingReviewStateResponse,
   GameDetail,
   GameDrilldownDescriptor,
   GameFiltersState,
   HealthResponse,
   LinkedAccountSummary,
+  OverviewCoachBriefRead,
+  OverviewCoachBriefStateResponse,
   OverviewFilterSlice,
   OverviewResponse,
   PaginatedGamesResponse,
@@ -74,6 +82,15 @@ async function extractErrorDetail(response: Response): Promise<string> {
       const detail = (payload as { detail: unknown }).detail;
       if (typeof detail === "string" && detail.trim()) {
         return detail;
+      }
+      if (
+        detail &&
+        typeof detail === "object" &&
+        !Array.isArray(detail) &&
+        "message" in detail &&
+        typeof (detail as { message: unknown }).message === "string"
+      ) {
+        return (detail as { message: string }).message;
       }
       if (Array.isArray(detail) && detail.length > 0) {
         const messages = detail
@@ -394,4 +411,134 @@ export async function evaluatePosition(
       signal,
     }
   );
+}
+
+// ---------------------------------------------------------------------------
+// Spec 005: Provider-Agnostic AI Coach API client
+// ---------------------------------------------------------------------------
+
+export async function getCoachStatus(
+  signal?: AbortSignal
+): Promise<CoachStatusResponse> {
+  return requestJson<CoachStatusResponse>("/api/coach/status", { signal });
+}
+
+export async function getGameCoachReview(
+  gameId: number,
+  signal?: AbortSignal
+): Promise<GameCoachingReviewStateResponse> {
+  return requestJson<GameCoachingReviewStateResponse>(
+    `/api/coach/games/${gameId}/review`,
+    { signal }
+  );
+}
+
+export async function generateGameCoachReview(
+  gameId: number,
+  options?: { force_refresh?: boolean },
+  signal?: AbortSignal
+): Promise<GameCoachingReviewRead> {
+  return requestJson<GameCoachingReviewRead>(
+    `/api/coach/games/${gameId}/review`,
+    {
+      method: "POST",
+      body: JSON.stringify({ force_refresh: Boolean(options?.force_refresh) }),
+      signal,
+    }
+  );
+}
+
+export async function listGameCoachThreads(
+  gameId: number,
+  signal?: AbortSignal
+): Promise<CoachingThreadListResponse> {
+  return requestJson<CoachingThreadListResponse>(
+    `/api/coach/games/${gameId}/threads`,
+    { signal }
+  );
+}
+
+export async function createGameCoachThread(
+  gameId: number,
+  title?: string
+): Promise<CoachingThreadRead> {
+  return requestJson<CoachingThreadRead>(
+    `/api/coach/games/${gameId}/threads`,
+    {
+      method: "POST",
+      body: JSON.stringify({ title: title ?? null }),
+    }
+  );
+}
+
+export async function askGameCoach(
+  gameId: number,
+  payload: {
+    thread_id?: number | null;
+    question: string;
+    anchor_ply: number;
+    variation_moves_uci: string[];
+  },
+  signal?: AbortSignal
+): Promise<AskCoachResponse> {
+  return requestJson<AskCoachResponse>(`/api/coach/games/${gameId}/ask`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function getOverviewCoachBrief(
+  filters: OverviewFilterSlice,
+  signal?: AbortSignal
+): Promise<OverviewCoachBriefStateResponse> {
+  const params = new URLSearchParams();
+  params.set("time_class", filters.time_class);
+  params.set("color", filters.color);
+  params.set("rated", filters.rated);
+  params.set("window", filters.window);
+  return requestJson<OverviewCoachBriefStateResponse>(
+    `/api/coach/overview/brief?${params.toString()}`,
+    { signal }
+  );
+}
+
+export async function generateOverviewCoachBrief(
+  filters: OverviewFilterSlice,
+  options?: { force_refresh?: boolean },
+  signal?: AbortSignal
+): Promise<OverviewCoachBriefRead> {
+  return requestJson<OverviewCoachBriefRead>("/api/coach/overview/brief", {
+    method: "POST",
+    body: JSON.stringify({
+      time_class: filters.time_class,
+      color: filters.color,
+      rated: filters.rated,
+      window: filters.window,
+      force_refresh: Boolean(options?.force_refresh),
+    }),
+    signal,
+  });
+}
+
+export async function askOverviewCoach(
+  filters: OverviewFilterSlice,
+  payload: {
+    thread_id?: number | null;
+    question: string;
+  },
+  signal?: AbortSignal
+): Promise<AskCoachResponse> {
+  return requestJson<AskCoachResponse>("/api/coach/overview/ask", {
+    method: "POST",
+    body: JSON.stringify({
+      time_class: filters.time_class,
+      color: filters.color,
+      rated: filters.rated,
+      window: filters.window,
+      thread_id: payload.thread_id ?? null,
+      question: payload.question,
+    }),
+    signal,
+  });
 }

@@ -427,6 +427,95 @@ export function insertContinuationAtAnchor(
   return jumpToVariationNode(workingState, landingAnchor.nodeId);
 }
 
+/**
+ * Spec 005 FR-011: Reconstruct a persisted variation anchor path (`anchorVariationUci`)
+ * starting from `anchorPly` (even after page reload or cleared session variations),
+ * then insert `sanMoves` cleanly from that reconstructed anchor and land on move `landMoveIndex`.
+ */
+export function insertContinuationWithAnchorVariation(
+  state: WorkbenchVariationState,
+  detail: GameDetail,
+  anchorPly: number,
+  anchorVariationUci: string[],
+  sanMoves: string[],
+  landMoveIndex = 0
+): WorkbenchVariationState {
+  const clampedPly = Math.max(0, Math.min(anchorPly, detail.plies.length));
+  let workingState = state;
+  let workingAnchor: VariationAnchor = { type: "main", mainLinePly: clampedPly };
+
+  if (anchorVariationUci.length > 0) {
+    for (const rawUci of anchorVariationUci) {
+      const uci = rawUci.trim().toLowerCase();
+      if (uci.length < 4) return state;
+      const movesSoFar = getMovesUciAtAnchor(workingState, detail, workingAnchor);
+      const from = uci.slice(0, 2);
+      const to = uci.slice(2, 4);
+      const promotion = (
+        uci.length >= 5 ? uci.slice(4, 5) : undefined
+      ) as PromotionPiece | undefined;
+      const applied = applyMove(
+        detail.initial_fen,
+        movesSoFar,
+        from,
+        to,
+        promotion
+      );
+      if (!applied) return state;
+      const committed = commitValidatedMoveAtAnchor(
+        workingState,
+        detail,
+        workingAnchor,
+        applied
+      );
+      workingState = committed.state;
+      workingAnchor = committed.nextAnchor;
+    }
+  }
+
+  if (sanMoves.length === 0) {
+    if (workingAnchor.type === "main") {
+      return jumpToMainLinePly(
+        workingState,
+        detail.plies.length,
+        workingAnchor.mainLinePly
+      );
+    }
+    return jumpToVariationNode(workingState, workingAnchor.nodeId);
+  }
+
+  return insertContinuationAtAnchor(
+    workingState,
+    detail,
+    workingAnchor,
+    sanMoves,
+    landMoveIndex
+  );
+}
+
+/**
+ * Return the ordered UCI move list branched off the main line from `cursor.mainLinePly`
+ * to the currently active variation node (empty array when on the main line).
+ */
+export function getActiveVariationBranchUci(
+  state: WorkbenchVariationState
+): string[] {
+  if (state.cursor.mode !== "variation" || !state.cursor.variationNodeId) {
+    return [];
+  }
+  const branch: string[] = [];
+  let curr: VariationNode | undefined = state.nodes[state.cursor.variationNodeId];
+  while (curr) {
+    branch.push(curr.uci);
+    curr =
+      curr.parentType === "variation" && curr.parentNodeId
+        ? state.nodes[curr.parentNodeId]
+        : undefined;
+  }
+  branch.reverse();
+  return branch;
+}
+
 export function canStepBackward(
   state: WorkbenchVariationState
 ): boolean {

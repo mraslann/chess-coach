@@ -1,6 +1,7 @@
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import type {
   AnalysisStatus,
+  CoachStatusResponse,
   GameDrilldownDescriptor,
   LinkedAccountSummary,
   OverviewColorFilter,
@@ -14,6 +15,8 @@ import type {
 } from "../../api/types";
 import { DEFAULT_OVERVIEW_FILTERS } from "../../api/types";
 import { formatNumber, formatWindowLabel } from "../../utils/format";
+import { CoachSetupPrompt } from "../coach/CoachSetupPrompt";
+import { OverviewCoachBrief } from "../coach/OverviewCoachBrief";
 import { ArchiveTrendsSection } from "./ArchiveTrendsSection";
 import { EngineTrendsSection } from "./EngineTrendsSection";
 import { KeySignalsSection } from "./KeySignalsSection";
@@ -32,6 +35,7 @@ interface OverviewViewProps {
   analysisStatus: AnalysisStatus | null;
   analysisBusy: boolean;
   analysisError: string | null;
+  coachStatus?: CoachStatusResponse | null;
   onRetry: () => void;
   onSyncNow: () => void;
   onAnalyzeLatest50: () => Promise<void>;
@@ -97,6 +101,7 @@ export function OverviewView({
   analysisStatus,
   analysisBusy,
   analysisError,
+  coachStatus = null,
   onRetry,
   onSyncNow,
   onAnalyzeLatest50,
@@ -426,6 +431,25 @@ export function OverviewView({
                 onDrilldown={onDrilldown}
               />
             </section>
+
+            {/* SPEC 005: On-Demand Slice-Scoped Coach Brief & 4-Mode Repertoire */}
+            {coachStatus ? (
+              <OverviewCoachBrief
+                filters={filters}
+                partition={data.partition}
+                coachStatus={coachStatus}
+                analysisBusy={analysisBusy}
+                onAnalyzeLatest50={onAnalyzeLatest50}
+                onDrilldown={onDrilldown}
+              />
+            ) : (
+              <section
+                aria-label="Coach brief"
+                className="py-8 border-b border-[#23201C]"
+              >
+                <CoachSetupPrompt title="Coach brief" />
+              </section>
+            )}
 
             {/* CHAPTER 1: Openings (7 cols) & How Games End (5 cols) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 py-10 border-b border-[#23201C]">

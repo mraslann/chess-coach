@@ -1,0 +1,239 @@
+"""Spec 005 Provider-Agnostic AI Coach REST API endpoints (/api/coach/*)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
+from sqlalchemy.orm import Session
+
+from app.api import get_app_settings, get_db_session, get_local_user
+from app.coaching.providers.base import CoachProviderError
+from app.coaching.service import (
+    CoachConflictError,
+    CoachNotFoundError,
+    CoachService,
+    CoachValidationError,
+)
+from app.config import Settings
+from app.models import User
+from app.schemas import (
+    AskCoachResponse,
+    AskGameCoachRequest,
+    AskOverviewCoachRequest,
+    CoachingThreadListResponse,
+    CoachingThreadRead,
+    CoachStatusResponse,
+    ColorFilter,
+    CreateGameThreadRequest,
+    GameCoachingReviewRead,
+    GameCoachingReviewStateResponse,
+    GenerateGameReviewRequest,
+    GenerateOverviewBriefRequest,
+    OverviewCoachBriefRead,
+    OverviewCoachBriefStateResponse,
+    RatedScope,
+    TimeClassFilter,
+    WindowType,
+)
+
+router = APIRouter(prefix="/api/coach", tags=["coach"])
+
+
+def get_coach_service(request: Request) -> CoachService:
+    return request.app.state.coach_service
+
+
+def _raise_http_for_coach_error(exc: Exception) -> None:
+    if isinstance(exc, CoachProviderError):
+        raise HTTPException(
+            status_code=exc.http_status,
+            detail={
+                "code": exc.code,
+                "message": exc.user_message,
+                "retryable": exc.retryable,
+            },
+        ) from exc
+    if isinstance(exc, CoachValidationError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "validation_error", "message": str(exc), "retryable": False},
+        ) from exc
+    if isinstance(exc, CoachNotFoundError):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": str(exc), "retryable": False},
+        ) from exc
+    if isinstance(exc, CoachConflictError):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "conflict", "message": str(exc), "retryable": False},
+        ) from exc
+    raise exc
+
+
+@router.get("/status", response_model=CoachStatusResponse)
+def get_coach_status(
+    settings: Settings = Depends(get_app_settings),
+) -> CoachStatusResponse:
+    """Safe non-secret coaching availability metadata (FR-002)."""
+    info = settings.coach_status_info()
+    return CoachStatusResponse.model_validate(info)
+
+
+@router.get("/games/{game_id}/review", response_model=GameCoachingReviewStateResponse)
+def get_game_review(
+    game_id: int,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_local_user),
+    service: CoachService = Depends(get_coach_service),
+) -> GameCoachingReviewStateResponse:
+    try:
+        return service.get_game_review_state(db, user_id=user.id, game_id=game_id)
+    except Exception as exc:
+        _raise_http_for_coach_error(exc)
+        raise
+
+
+@router.post("/games/{game_id}/review", response_model=GameCoachingReviewRead)
+async def generate_game_review(
+    game_id: int,
+    payload: GenerateGameReviewRequest | None = Body(default=None),
+    user: User = Depends(get_local_user),
+    service: CoachService = Depends(get_coach_service),
+) -> GameCoachingReviewRead:
+    req = payload or GenerateGameReviewRequest()
+    try:
+        return await service.generate_game_review(
+            user_id=user.id,
+            game_id=game_id,
+            force_refresh=req.force_refresh,
+        )
+    except Exception as exc:
+        _raise_http_for_coach_error(exc)
+        raise
+
+
+@router.get("/games/{game_id}/threads", response_model=CoachingThreadListResponse)
+def list_game_threads(
+    game_id: int,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_local_user),
+    service: CoachService = Depends(get_coach_service),
+) -> CoachingThreadListResponse:
+    try:
+        threads = service.list_game_threads(db, user_id=user.id, game_id=game_id)
+        return CoachingThreadListResponse(threads=threads)
+    except Exception as exc:
+        _raise_http_for_coach_error(exc)
+        raise
+
+
+@router.post(
+    "/games/{game_id}/threads",
+    response_model=CoachingThreadRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_game_thread(
+    game_id: int,
+    payload: CreateGameThreadRequest | None = Body(default=None),
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_local_user),
+    service: CoachService = Depends(get_coach_service),
+) -> CoachingThreadRead:
+    req = payload or CreateGameThreadRequest()
+    try:
+        return service.create_game_thread(
+            db,
+            user_id=user.id,
+            game_id=game_id,
+            title=req.title,
+        )
+    except Exception as exc:
+        _raise_http_for_coach_error(exc)
+        raise
+
+
+@router.post("/games/{game_id}/ask", response_model=AskCoachResponse)
+async def ask_game_coach(
+    game_id: int,
+    payload: AskGameCoachRequest,
+    user: User = Depends(get_local_user),
+    service: CoachService = Depends(get_coach_service),
+) -> AskCoachResponse:
+    try:
+        return await service.ask_game_coach(
+            user_id=user.id,
+            game_id=game_id,
+            question=payload.question,
+            anchor_ply=payload.anchor_ply,
+            variation_moves_uci=payload.variation_moves_uci,
+            thread_id=payload.thread_id,
+        )
+    except Exception as exc:
+        _raise_http_for_coach_error(exc)
+        raise
+
+
+@router.get("/overview/brief", response_model=OverviewCoachBriefStateResponse)
+def get_overview_brief(
+    time_class: TimeClassFilter = Query(default="all"),
+    color: ColorFilter = Query(default="both"),
+    rated: RatedScope = Query(default="rated_only"),
+    window: WindowType = Query(default="last_30_games"),
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_local_user),
+    service: CoachService = Depends(get_coach_service),
+) -> OverviewCoachBriefStateResponse:
+    try:
+        return service.get_overview_brief_state(
+            db,
+            user_id=user.id,
+            time_class=time_class,
+            color=color,
+            rated=rated,
+            window=window,
+        )
+    except Exception as exc:
+        _raise_http_for_coach_error(exc)
+        raise
+
+
+@router.post("/overview/brief", response_model=OverviewCoachBriefRead)
+async def generate_overview_brief(
+    payload: GenerateOverviewBriefRequest | None = Body(default=None),
+    user: User = Depends(get_local_user),
+    service: CoachService = Depends(get_coach_service),
+) -> OverviewCoachBriefRead:
+    req = payload or GenerateOverviewBriefRequest()
+    try:
+        return await service.generate_overview_brief(
+            user_id=user.id,
+            time_class=req.time_class,
+            color=req.color,
+            rated=req.rated,
+            window=req.window,
+            force_refresh=req.force_refresh,
+        )
+    except Exception as exc:
+        _raise_http_for_coach_error(exc)
+        raise
+
+
+@router.post("/overview/ask", response_model=AskCoachResponse)
+async def ask_overview_coach(
+    payload: AskOverviewCoachRequest,
+    user: User = Depends(get_local_user),
+    service: CoachService = Depends(get_coach_service),
+) -> AskCoachResponse:
+    try:
+        return await service.ask_overview_coach(
+            user_id=user.id,
+            time_class=payload.time_class,
+            color=payload.color,
+            rated=payload.rated,
+            window=payload.window,
+            question=payload.question,
+            thread_id=payload.thread_id,
+        )
+    except Exception as exc:
+        _raise_http_for_coach_error(exc)
+        raise
