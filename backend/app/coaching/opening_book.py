@@ -116,6 +116,18 @@ class OpeningBookCatalog:
             "nimzowitsch-larsen",
             "polish",
             "grob",
+            "saragossa",
+            "kings-fianchetto",
+            "van-t-kruijs",
+            "mieses",
+            "barnes",
+            "anderssen",
+            "ware",
+            "sodium",
+            "clemenz",
+            "amar",
+            "kadas",
+            "gedult",
         )
         black_prefixes = (
             "sicilian",

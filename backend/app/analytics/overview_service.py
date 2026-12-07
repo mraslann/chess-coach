@@ -131,7 +131,7 @@ class OverviewGameRow:
 
 def _plural(count: int, singular: str, plural: str | None = None) -> str:
     word = singular if count == 1 else (plural or f"{singular}s")
-    return f"{count} {word}"
+    return f"{count:,} {word}"
 
 
 def _record_split(rows: list[OverviewGameRow]) -> dict[str, object]:
@@ -1267,9 +1267,9 @@ def compute_overview_from_rows(
             sample_overall=len(overall_rows),
             unit="pp",
             headline_fn=lambda d, _r, _b, dl: (
-                f"Overall score rose {abs(dl):.1f} points"
+                f"Overall score rose {abs(dl):.1f}%"
                 if d == "improvement"
-                else f"Overall score fell {abs(dl):.1f} points"
+                else f"Overall score fell {abs(dl):.1f}%"
             ),
             detail_fn=lambda _d, r, b, _dl: (
                 f"Recent {r:.1f}% ({_plural(len(recent_rows), 'game')}) vs. prior {b:.1f}% "
@@ -1305,9 +1305,9 @@ def compute_overview_from_rows(
             sample_overall=len(pm_ov),
             unit="pp",
             headline_fn=lambda d, _r, _b, dl: (
-                f"Overall accuracy improved by {abs(dl):.1f} points"
+                f"Overall accuracy improved by {abs(dl):.1f}%"
                 if d == "improvement"
-                else f"Overall accuracy dropped by {abs(dl):.1f} points"
+                else f"Overall accuracy dropped by {abs(dl):.1f}%"
             ),
             detail_fn=lambda _d, r, b, _dl: (
                 f"Recent {r:.1f}% ({_plural(len(pm_re), 'analyzed game')}) vs. prior {b:.1f}% "
@@ -1364,9 +1364,9 @@ def compute_overview_from_rows(
                 sample_overall=n_ov,
                 unit="pp",
                 headline_fn=lambda d, _r, _b, dl, t=title: (
-                    f"{t} accuracy improved by {abs(dl):.1f} points"
+                    f"{t} accuracy improved by {abs(dl):.1f}%"
                     if d == "improvement"
-                    else f"{t} accuracy dropped by {abs(dl):.1f} points"
+                    else f"{t} accuracy dropped by {abs(dl):.1f}%"
                 ),
                 detail_fn=lambda _d, r, b, _dl, nr=n_re, nb=n_ba: (
                     f"Recent {r:.1f}% ({_plural(nr, 'game')}) vs. prior {b:.1f}% "
@@ -1449,9 +1449,9 @@ def compute_overview_from_rows(
             sample_overall=int(conv_ov["winning_games"]),  # type: ignore[arg-type]
             unit="pp",
             headline_fn=lambda d, _r, _b, dl: (
-                f"Winning conversion improved by {abs(dl):.1f} points"
+                f"Winning conversion improved by {abs(dl):.1f}%"
                 if d == "improvement"
-                else f"Winning conversion dropped by {abs(dl):.1f} points"
+                else f"Winning conversion dropped by {abs(dl):.1f}%"
             ),
             detail_fn=lambda _d, r, b, _dl: (
                 f"Recent {r:.1f}% ({conv_re['converted']} of {conv_re['winning_games']} "
@@ -1512,9 +1512,9 @@ def compute_overview_from_rows(
             sample_overall=int(def_ov["worse_games"]),  # type: ignore[arg-type]
             unit="pp",
             headline_fn=lambda d, _r, _b, dl: (
-                f"Defensive save rate rose by {abs(dl):.1f} points"
+                f"Defensive save rate rose by {abs(dl):.1f}%"
                 if d == "improvement"
-                else f"Defensive save rate fell by {abs(dl):.1f} points"
+                else f"Defensive save rate fell by {abs(dl):.1f}%"
             ),
             detail_fn=lambda _d, r, b, _dl: (
                 f"Recent {r:.1f}% ({def_re['saved']} of {def_re['worse_games']} "
@@ -1547,9 +1547,9 @@ def compute_overview_from_rows(
                 sample_overall=int(tt_ov["clocked_analyzed_games"]),  # type: ignore[arg-type]
                 unit="pp",
                 headline_fn=lambda d, _r, _b, dl: (
-                    f"Time-trouble games fell by {abs(dl):.1f} points"
+                    f"Time-trouble games fell by {abs(dl):.1f}%"
                     if d == "improvement"
-                    else f"Time-trouble games rose by {abs(dl):.1f} points"
+                    else f"Time-trouble games rose by {abs(dl):.1f}%"
                 ),
                 detail_fn=lambda _d, r, b, _dl: (
                     f"Recent {r:.1f}% ({tt_re['games_with_time_trouble']} of "
@@ -1629,9 +1629,9 @@ def compute_overview_from_rows(
                 sample_overall=losses_ov,
                 unit="pp",
                 headline_fn=lambda d, _r, _b, dl: (
-                    f"Timeout share of losses fell by {abs(dl):.1f} points"
+                    f"Timeout share of losses fell by {abs(dl):.1f}%"
                     if d == "improvement"
-                    else f"Timeout share of losses rose by {abs(dl):.1f} points"
+                    else f"Timeout share of losses rose by {abs(dl):.1f}%"
                 ),
                 detail_fn=lambda _d, r, b, _dl: (
                     f"Recent {r:.1f}% ({re_timeout_cnt} of "
@@ -1675,9 +1675,9 @@ def compute_overview_from_rows(
                 sample_overall=n_ov,
                 unit="pp",
                 headline_fn=lambda d, _r, _b, dl, dn=display_name, sl=side_label: (
-                    f"{dn} ({sl}) score rose {abs(dl):.1f} points"
+                    f"{dn} ({sl}) score rose {abs(dl):.1f}%"
                     if d == "improvement"
-                    else f"{dn} ({sl}) score fell {abs(dl):.1f} points"
+                    else f"{dn} ({sl}) score fell {abs(dl):.1f}%"
                 ),
                 detail_fn=lambda _d, r, b, _dl, nr=n_re, nb=n_ba: (
                     f"Recent {r:.1f}% ({_plural(nr, 'game')}) vs. prior {b:.1f}% "

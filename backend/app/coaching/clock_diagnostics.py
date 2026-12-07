@@ -257,11 +257,29 @@ def compute_game_clock_diagnostics(
             if not is_analyzed or classification is None:
                 think_quality = None
             else:
+                raw_eval_cp = getattr(ply, "eval_cp", None)
+                player_eval_cp = (
+                    int(raw_eval_cp)
+                    if (raw_eval_cp is not None and side == "white")
+                    else (-int(raw_eval_cp) if raw_eval_cp is not None else None)
+                )
+                is_converting_winning_attack = (
+                    legal_count > 1
+                    and classification in _GOOD_CLASSIFICATIONS
+                    and player_eval_cp is not None
+                    and player_eval_cp >= 500
+                )
+                is_forcing_check_or_mate = legal_count > 1 and (
+                    san.endswith(("+", "#")) or getattr(ply, "eval_mate", None) is not None
+                )
                 is_sharp_or_critical = bool(is_critical) or (
                     sharpness_gap is not None and sharpness_gap >= 10.0
                 )
-                is_routine_or_forced = (not bool(is_critical)) and (
-                    legal_count == 1 or (sharpness_gap is not None and sharpness_gap < 5.0)
+                is_routine_or_forced = (
+                    (not bool(is_critical))
+                    and (not is_forcing_check_or_mate)
+                    and (not is_converting_winning_attack)
+                    and (legal_count == 1 or (sharpness_gap is not None and sharpness_gap < 5.0))
                 )
 
                 if is_long_think:

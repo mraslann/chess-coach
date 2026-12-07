@@ -4,6 +4,14 @@ import type { Api } from "chessground/api";
 import type { Key } from "chessground/types";
 import "./chessboard.css";
 
+export interface ChessBoardMoveBadge {
+  square: string;
+  glyph: string;
+  bg: string;
+  color: string;
+  title?: string;
+}
+
 export interface ChessBoardProps {
   fen: string;
   orientation: "white" | "black";
@@ -13,6 +21,7 @@ export interface ChessBoardProps {
   dests?: Map<string, string[]>;
   inCheck?: boolean;
   bestMoveArrow?: [string, string] | null;
+  moveBadge?: ChessBoardMoveBadge | null;
   /** Changing gameKey snaps board cleanly without gliding pieces across unrelated games. */
   gameKey?: string | number | null;
   /** Increment to force Chessground DOM resync (e.g., after cancelling a pawn promotion). */
@@ -69,6 +78,7 @@ export function ChessBoard({
   dests,
   inCheck = false,
   bestMoveArrow = null,
+  moveBadge = null,
   gameKey = null,
   syncVersion = 0,
   onMove,
@@ -232,6 +242,21 @@ export function ChessBoard({
     };
   }, [bestMoveArrow, orientation]);
 
+  const badgeGeometry = useMemo(() => {
+    if (!moveBadge) return null;
+    const center = squareToCenterCoords(moveBadge.square, orientation);
+    if (!center) return null;
+    // Anchor crisp circular badge cleanly at the top-right corner of the destination square
+    return {
+      cx: Math.min(776, center.x + 34),
+      cy: Math.max(24, center.y - 34),
+      glyph: moveBadge.glyph,
+      bg: moveBadge.bg,
+      color: moveBadge.color,
+      title: moveBadge.title,
+    };
+  }, [moveBadge, orientation]);
+
   return (
     <div
       ref={hostRef}
@@ -275,6 +300,35 @@ export function ChessBoard({
             strokeLinecap="round"
             markerEnd="url(#cc-brass-arrowhead)"
           />
+        </svg>
+      )}
+
+      {badgeGeometry && (
+        <svg
+          aria-hidden="true"
+          data-move-quality-badge={badgeGeometry.glyph}
+          viewBox="0 0 800 800"
+          className="absolute inset-0 w-full h-full pointer-events-none z-[18]"
+        >
+          <circle
+            cx={badgeGeometry.cx}
+            cy={badgeGeometry.cy}
+            r="20"
+            fill={badgeGeometry.bg}
+            stroke="#121110"
+            strokeWidth="3.5"
+          />
+          <text
+            x={badgeGeometry.cx}
+            y={badgeGeometry.cy + 1}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill={badgeGeometry.color}
+            fontSize={badgeGeometry.glyph.length > 1 ? "19" : "22"}
+            fontWeight="700"
+          >
+            {badgeGeometry.glyph}
+          </text>
         </svg>
       )}
     </div>

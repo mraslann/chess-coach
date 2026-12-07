@@ -336,14 +336,23 @@ export function GameRail({
                   }`}
                 />
 
-                {/* Line 1: W/L/D + opponent + short UTC date */}
+                {/* Line 1: W/L/D + player color indicator + opponent + short date */}
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span
                       className={`text-xs font-bold w-3 shrink-0 ${OUTCOME_LETTER_COLOR[game.player_result]}`}
                     >
                       {OUTCOME_LETTER[game.player_result]}
                     </span>
+                    <span
+                      aria-label={`Played as ${game.player_color}`}
+                      title={`You played ${game.player_color === "white" ? "White" : "Black"}`}
+                      className={`w-2.5 h-2.5 rounded-[2px] shrink-0 ${
+                        game.player_color === "white"
+                          ? "bg-[#EFECE6] border border-[#9E988E]"
+                          : "bg-[#1A1815] border border-[#635E56]"
+                      }`}
+                    />
                     <span className="text-[13.5px] font-semibold text-[#EFECE6] truncate">
                       {game.opponent_username}
                     </span>
@@ -353,16 +362,38 @@ export function GameRail({
                   </span>
                 </div>
 
-                {/* Line 2: opening (+ Unrated when applicable) + time control */}
-                <div className="mt-1 pl-5 flex items-center justify-between gap-2 text-xs">
+                {/* Line 2: opening (+ Unrated) + accuracy % (when analyzed) + time control */}
+                <div className="mt-1 pl-[18px] flex items-center justify-between gap-2 text-xs">
                   <span className="text-[#9A948A] truncate">
                     {openingLabel}
                     {!game.rated && (
                       <span className="text-[#68635B]"> · Unrated</span>
                     )}
                   </span>
-                  <span className="tabular text-[#736D65] shrink-0">
-                    {formatTimeControl(game.time_control)}
+                  <span className="tabular text-[#736D65] shrink-0 flex items-center gap-2">
+                    {game.analysis_status === "analyzed" &&
+                    game.player_accuracy !== null &&
+                    game.player_accuracy !== undefined ? (
+                      <span
+                        title={`Stockfish accuracy: ${game.player_accuracy.toFixed(1)}%`}
+                        className={
+                          game.player_accuracy >= 85
+                            ? "text-[#68A27E]"
+                            : game.player_accuracy < 75
+                              ? "text-[#CA6C6C]"
+                              : "text-[#C89B54]"
+                        }
+                      >
+                        {Math.round(game.player_accuracy)}%
+                      </span>
+                    ) : game.analysis_status === "queued" ||
+                      game.analysis_status === "running" ? (
+                      <span
+                        title="Stockfish analysis in progress"
+                        className="w-1.5 h-1.5 rounded-full bg-[#C89B54]/80 inline-block"
+                      />
+                    ) : null}
+                    <span>{formatTimeControl(game.time_control)}</span>
                   </span>
                 </div>
               </button>

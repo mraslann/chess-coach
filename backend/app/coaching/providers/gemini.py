@@ -63,7 +63,7 @@ def _classify_gemini_exception(exc: Exception) -> CoachProviderError:
             code="model_not_found",
             user_message=(
                 "The configured Gemini model isn't available on this key. "
-                "Update LLM_MODEL (e.g. gemini-3-flash-preview) in .env."
+                "Update LLM_MODEL (e.g. gemini-3.5-flash-lite) in .env."
             ),
             retryable=False,
             http_status=502,

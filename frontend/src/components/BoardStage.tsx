@@ -5,6 +5,8 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import {
   evaluatePosition,
@@ -24,6 +26,11 @@ import type {
   TopPvLine,
   VerifiedVariationAttachment,
 } from "../api/types";
+import {
+  loadSoundEnabled,
+  playChessMoveSound,
+  saveSoundEnabled,
+} from "../utils/chessAudio";
 import {
   buildMovePairRows,
   buildPvTokens,
@@ -80,7 +87,10 @@ import {
   type WorkbenchVariationState,
 } from "../workbench/variationTree";
 import { AnalyzeGamePopover } from "./AnalyzeGamePopover";
-import { ChessBoard } from "./board/ChessBoard";
+import {
+  ChessBoard,
+  type ChessBoardMoveBadge,
+} from "./board/ChessBoard";
 import { PromotionPicker } from "./board/PromotionPicker";
 import { GameCoachPanel, type CoachSubTab } from "./coach/GameCoachPanel";
 import { EvalBar } from "./EvalBar";
@@ -258,6 +268,13 @@ export function BoardStage({
   const [flipped, setFlipped] = useState(false);
   const [showBestArrow, setShowBestArrow] = useState(true);
   const [liveEngineEnabled, setLiveEngineEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
+    loadSoundEnabled()
+  );
+  const prevAudioPosRef = useRef<{ gameId: number | null; posKey: string | null }>({
+    gameId: null,
+    posKey: null,
+  });
   const [pendingPromotion, setPendingPromotion] =
     useState<PendingPromotion | null>(null);
   const [boardSyncVersion, setBoardSyncVersion] = useState(0);
@@ -826,6 +843,96 @@ export function BoardStage({
       ? matchedDetail.plies[activeMainLinePly - 1] ?? null
       : null;
 
+  // Play subtle wooden board sound strictly on in-game move navigation / play (silent on load/game-switch)
+  const currentMoveSanForAudio = inVariation
+    ? activeVariationNode?.san ?? null
+    : activeMainPlyObj?.san ?? null;
+
+  useEffect(() => {
+    const currentGameId = matchedDetail?.id ?? null;
+    const prev = prevAudioPosRef.current;
+    prevAudioPosRef.current = {
+      gameId: currentGameId,
+      posKey: activePositionKey,
+    };
+    if (
+      !soundEnabled ||
+      !isVisible ||
+      currentGameId === null ||
+      prev.gameId !== currentGameId ||
+      prev.posKey === activePositionKey ||
+      !currentMoveSanForAudio
+    ) {
+      return;
+    }
+    playChessMoveSound(currentMoveSanForAudio);
+  }, [
+    matchedDetail?.id,
+    activePositionKey,
+    currentMoveSanForAudio,
+    soundEnabled,
+    isVisible,
+  ]);
+
+  const moveBadge: ChessBoardMoveBadge | null = useMemo(() => {
+    if (
+      inVariation ||
+      !hasEvaluationData ||
+      !activeMainPlyObj ||
+      !boardSnapshot.lastMove
+    ) {
+      return null;
+    }
+    const destSquare = boardSnapshot.lastMove[1];
+    const cls = activeMainPlyObj.classification;
+    if (cls === "blunder") {
+      return {
+        square: destSquare,
+        glyph: "??",
+        bg: "#B85353",
+        color: "#FAF8F5",
+        title: "Blunder",
+      };
+    }
+    if (cls === "mistake") {
+      return {
+        square: destSquare,
+        glyph: "?",
+        bg: "#C57E3B",
+        color: "#FAF8F5",
+        title: "Mistake",
+      };
+    }
+    if (cls === "inaccuracy") {
+      return {
+        square: destSquare,
+        glyph: "?!",
+        bg: "#9B8A5E",
+        color: "#121110",
+        title: "Inaccuracy",
+      };
+    }
+    if (cls === "missed_opportunity") {
+      return {
+        square: destSquare,
+        glyph: "!",
+        bg: "#C89B54",
+        color: "#121110",
+        title: "Missed opportunity",
+      };
+    }
+    if (cls === "best" && activeMainPlyObj.is_critical) {
+      return {
+        square: destSquare,
+        glyph: "★",
+        bg: "#4F8A67",
+        color: "#FAF8F5",
+        title: "Best move",
+      };
+    }
+    return null;
+  }, [inVariation, hasEvaluationData, activeMainPlyObj, boardSnapshot.lastMove]);
+
   const activeMainMoveNumber = activeMainPlyObj
     ? moveNumberByPly.get(activeMainPlyObj.ply_number) ??
       Math.max(1, Math.ceil(activeMainPlyObj.ply_number / 2))
@@ -1239,10 +1346,10 @@ export function BoardStage({
 
           {/* HERO STAGE: EvalBar + 8x8 Interactive Board (Left) | Engine Lines + Scoresheet w/ Variations (Right) */}
           <div className="flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 xl:gap-7 pb-7 border-b border-[#23201C]">
-            {/* Left: Hero Board Column (~500px) */}
+            {/* Left: Hero Board Column (balanced so Evaluation graph peeks comfortably above the fold) */}
             <div
               ref={heroBoardColRef}
-              className="w-full max-w-[504px] lg:flex-1 lg:max-w-[492px] xl:max-w-[512px] shrink-0 flex flex-col"
+              className="w-full max-w-[492px] lg:flex-1 lg:max-w-[464px] xl:max-w-[488px] shrink-0 flex flex-col"
             >
               {/* Top Player Bar (aligned flush with 8x8 board) */}
               <div className="pl-[30px] sm:pl-[32px] flex items-center justify-between gap-2 mb-2">
@@ -1303,6 +1410,7 @@ export function BoardStage({
                     dests={legality.dests}
                     inCheck={legality.inCheck}
                     bestMoveArrow={bestMoveArrow}
+                    moveBadge={moveBadge}
                     gameKey={
                       matchedDetail
                         ? `loaded-${matchedDetail.id}`
@@ -1415,6 +1523,30 @@ export function BoardStage({
                   >
                     Live engine
                   </button>
+                  <button
+                    type="button"
+                    aria-pressed={soundEnabled}
+                    aria-label={soundEnabled ? "Mute board sounds" : "Enable board sounds"}
+                    title={soundEnabled ? "Mute board sounds" : "Enable board sounds"}
+                    onClick={() =>
+                      setSoundEnabled((prev) => {
+                        const next = !prev;
+                        saveSoundEnabled(next);
+                        return next;
+                      })
+                    }
+                    className={`p-1.5 rounded-[4px] border transition-colors cursor-pointer ${
+                      soundEnabled
+                        ? "text-[#D5D0C7] border-[#272420] bg-[#171614] hover:text-[#EFECE6] hover:border-[#3D3932]"
+                        : "text-[#6F6961] border-[#23201C] bg-[#141311] hover:text-[#A8A298]"
+                    }`}
+                  >
+                    {soundEnabled ? (
+                      <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    ) : (
+                      <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                  </button>
                 </div>
 
                 {/* Critical-Moment Stepper (FR-011: ALL White+Black is_critical moves) */}
@@ -1469,7 +1601,7 @@ export function BoardStage({
             </div>
 
             {/* Right: Quiet Moves | Coach Study Panel */}
-            <div className="w-full max-w-[504px] lg:w-[356px] xl:w-[372px] shrink-0 flex flex-col lg:h-[578px] border-t lg:border-t-0 lg:border-l border-[#24211D] pt-4 lg:pt-0 lg:pl-6">
+            <div className="w-full max-w-[492px] lg:w-[356px] xl:w-[372px] shrink-0 flex flex-col lg:h-[546px] border-t lg:border-t-0 lg:border-l border-[#24211D] pt-4 lg:pt-0 lg:pl-6">
               {/* Quiet Moves | Coach Tablist (FR-012 & FR-017) */}
               <div className="flex items-center justify-between gap-2 border-b border-[#23201C] mb-2.5 shrink-0">
                 <div

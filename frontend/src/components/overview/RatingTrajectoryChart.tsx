@@ -82,6 +82,19 @@ function getWindowPhrase(windowType: OverviewWindowType): string {
   }
 }
 
+function formatAxisDate(iso: string, includeYear: boolean): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return formatShortLocalDate(iso);
+  }
+  if (!includeYear) {
+    return formatShortLocalDate(iso);
+  }
+  const month = date.toLocaleDateString(undefined, { month: "short" });
+  const shortYear = String(date.getFullYear()).slice(-2);
+  return `${month} '${shortYear}`;
+}
+
 export function RatingTrajectoryChart({
   trajectory,
   record,
@@ -153,6 +166,13 @@ export function RatingTrajectoryChart({
       label: formatNumber(val),
     }));
 
+    const firstDate = new Date(points[0].played_at);
+    const lastDate = new Date(points[points.length - 1].played_at);
+    const spansYears =
+      !Number.isNaN(firstDate.getTime()) &&
+      !Number.isNaN(lastDate.getTime()) &&
+      firstDate.getFullYear() !== lastDate.getFullYear();
+
     const computedXLabels: {
       x: number;
       label: string;
@@ -161,26 +181,26 @@ export function RatingTrajectoryChart({
     if (points.length === 1) {
       computedXLabels.push({
         x: computedCoords[0].x,
-        label: formatShortLocalDate(points[0].played_at),
+        label: formatAxisDate(points[0].played_at, spansYears),
         align: "middle",
       });
     } else {
       computedXLabels.push({
         x: computedCoords[0].x,
-        label: formatShortLocalDate(points[0].played_at),
+        label: formatAxisDate(points[0].played_at, spansYears),
         align: "start",
       });
       if (points.length >= 5) {
         const midIdx = Math.floor(points.length / 2);
         computedXLabels.push({
           x: computedCoords[midIdx].x,
-          label: formatShortLocalDate(points[midIdx].played_at),
+          label: formatAxisDate(points[midIdx].played_at, spansYears),
           align: "middle",
         });
       }
       computedXLabels.push({
         x: computedCoords[points.length - 1].x,
-        label: formatShortLocalDate(points[points.length - 1].played_at),
+        label: formatAxisDate(points[points.length - 1].played_at, spansYears),
         align: "end",
       });
     }
@@ -364,7 +384,6 @@ export function RatingTrajectoryChart({
                 trajectory.period_high !== null
                   ? `Range ${formatNumber(trajectory.period_low)} – ${formatNumber(trajectory.period_high)}`
                   : `${formatNumber(trajectory.total_rated_games)} ${trajectory.total_rated_games === 1 ? "game" : "games"}`}
-                {trajectory.bucketed && " · Condensed"}
               </span>
               <span className="text-[#B6B0A6]">
                 {activePoint ? (

@@ -20,6 +20,7 @@ Enforces Gate 1 verified rules:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
@@ -270,9 +271,12 @@ def build_four_mode_repertoire(
                 )
                 continue
 
-            # Precedence 2: Double Down (excluding Revise & Counter)
+            # Precedence 2: Double Down (only openings the player chooses/initiates, NEVER faced)
             is_double_down = (
-                n >= 10 and score > 50.0 and (score >= 55.0 or score >= color_avg + 5.0)
+                initiator_tag != "faced"
+                and n >= 10
+                and score > 50.0
+                and (score >= 55.0 or score >= color_avg + 5.0)
             )
             if is_double_down:
                 double_down.append(
@@ -303,8 +307,12 @@ def build_four_mode_repertoire(
                 )
                 continue
 
-            # Precedence 3: Hidden Gems (3..9 games, excluding Revise & Counter & Double Down)
-            is_hidden_gem = 3 <= n <= 9 and (score >= 60.0 or score >= color_avg + 8.0)
+            # Precedence 3: Hidden Gems (3..9 games, only openings the player initiates/chooses)
+            is_hidden_gem = (
+                initiator_tag != "faced"
+                and 3 <= n <= 9
+                and (score >= 60.0 or score >= color_avg + 8.0)
+            )
             if is_hidden_gem:
                 hidden_gems.append(
                     RepertoireCandidate(
@@ -333,11 +341,17 @@ def build_four_mode_repertoire(
                     )
                 )
 
-    # Sort historical buckets deterministically by leverage/volume
+    # Sort historical buckets deterministically by leverage & practical volume
     revise_and_counter.sort(
         key=lambda c: (c.score_pct or 50.0, -(c.sample_size or 0), c.family_key)
     )
-    double_down.sort(key=lambda c: (-(c.score_pct or 0.0), -(c.sample_size or 0), c.family_key))
+    double_down.sort(
+        key=lambda c: (
+            -(((c.score_pct or 50.0) - 50.0) * math.log2((c.sample_size or 1) + 1)),
+            -(c.sample_size or 0),
+            c.family_key,
+        )
+    )
     hidden_gems.sort(key=lambda c: (-(c.score_pct or 0.0), -(c.sample_size or 0), c.family_key))
 
     # Mode 4: New Openings to Try (unplayed 0..1 games matched to style profile)

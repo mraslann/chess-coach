@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+import unicodedata
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -92,6 +94,30 @@ class CoachNotFoundError(LookupError):
 
 class CoachConflictError(RuntimeError):
     """Raised on concurrent unlink or duplicate in-flight generation (409)."""
+
+
+_PAREN_PLIES_RE = re.compile(
+    r"\s*\(\s*pl(?:y|ies)\s+\d+(?:\s*(?:,|and|&|-|–|to)\s*\d+)*\s*\)",
+    re.IGNORECASE,
+)
+_PLIES_WORD_RE = re.compile(r"\bplies\b", re.IGNORECASE)
+_PLY_NUMBER_RE = re.compile(r"\bply\s+(\d+)\b", re.IGNORECASE)
+
+
+def _sanitize_coach_prose(text: str) -> str:
+    """Strip internal half-move ('ply'/'plies') leaks from user-facing Coach prose."""
+    if not text:
+        return text
+    cleaned = _PAREN_PLIES_RE.sub("", text)
+    cleaned = _PLIES_WORD_RE.sub("moves", cleaned)
+    cleaned = _PLY_NUMBER_RE.sub(lambda m: f"move {(int(m.group(1)) + 1) // 2}", cleaned)
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
+def _ascii_lower(text: str) -> str:
+    return (
+        unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
+    )
 
 
 def canonical_overview_slice_key(
@@ -205,7 +231,9 @@ def _assemble_verified_game_review(
         fallback_summary: str,
     ) -> ReviewPhaseSection:
         sec_dict = raw_sec if isinstance(raw_sec, dict) else {}
-        text = str(sec_dict.get("summary") or "").strip() or fallback_summary
+        text = (
+            _sanitize_coach_prose(str(sec_dict.get("summary") or "").strip()) or fallback_summary
+        )
         cites: list[VerifiedMoveCitation] = []
         for c in sec_dict.get("move_citations") or []:
             raw_ply = c.get("ply") if isinstance(c, dict) else c
@@ -237,8 +265,8 @@ def _assemble_verified_game_review(
             variations=variations[:2],
         )
 
-    takeaway = str(parsed.get("takeaway") or "").strip() or (
-        run.raw_text.strip()[:500]
+    takeaway = _sanitize_coach_prose(str(parsed.get("takeaway") or "").strip()) or (
+        _sanitize_coach_prose(run.raw_text.strip()[:500])
         if run.raw_text.strip()
         else "Review grounded in local Stockfish analysis."
     )
@@ -319,7 +347,7 @@ def _assemble_verified_game_review(
                         note=note_prefix,
                     )
                 )
-        clock_summary = str(raw_clock.get("summary") or "").strip() or (
+        clock_summary = _sanitize_coach_prose(str(raw_clock.get("summary") or "").strip()) or (
             f"Average think time was {clock_info.avg_think_sec}s per move."
         )
         clock_sec = ReviewClockSection(
@@ -355,7 +383,7 @@ def _assemble_verified_game_review(
                 )
                 if vv is not None:
                     cm_vars.append(vv)
-        cm_summary = str(cm.get("summary") or "").strip()
+        cm_summary = _sanitize_coach_prose(str(cm.get("summary") or "").strip())
         if cm_summary:
             critical_moments.append(
                 ReviewCriticalMoment(
@@ -406,15 +434,39 @@ def _assemble_verified_overview_brief(
     for idx, item in enumerate(parsed.get("priorities") or [], start=1):
         if not isinstance(item, dict):
             continue
-        title = str(item.get("title") or "").strip()
-        summary = str(item.get("summary") or "").strip()
+        title = _sanitize_coach_prose(str(item.get("title") or "").strip())
+        summary = _sanitize_coach_prose(str(item.get("summary") or "").strip())
         if not title or not summary:
             continue
+        category = str(item.get("category") or "general").strip().lower()
         dd = match_verified_drilldown(
             raw_drilldown=item.get("drilldown_ref") or item.get("drilldown"),
             allowed_drilldowns=allowed_drilldowns,
             counter=counter,
         )
+        # If an opening priority resolved to a generic phase drilldown (or None),
+        # prefer the specific opening drilldown matching the named opening & sample size.
+        if category == "opening" and (dd is None or dd.opening_family is None):
+            haystack = _ascii_lower(f"{title} {summary}")
+            raw_n_hint = item.get("sample_size")
+            opening_matches = [
+                cand
+                for cand in allowed_drilldowns
+                if cand.opening_family
+                and (
+                    cand.opening_family.replace("-", " ") in haystack
+                    or (
+                        len(cand.opening_family.split("-")[0]) >= 4
+                        and cand.opening_family.split("-")[0] in haystack
+                    )
+                )
+            ]
+            if opening_matches:
+                if isinstance(raw_n_hint, int):
+                    exact = [c for c in opening_matches if c.expected_count == raw_n_hint]
+                    dd = exact[0] if exact else opening_matches[0]
+                else:
+                    dd = opening_matches[0]
         raw_conf = item.get("confidence")
         conf = raw_conf if raw_conf in {"insufficient", "low", "moderate", "high"} else None
         raw_n = item.get("sample_size")
@@ -423,7 +475,7 @@ def _assemble_verified_overview_brief(
             OverviewPriorityItem(
                 rank=idx,
                 title=title,
-                category=str(item.get("category") or "general"),
+                category=category,
                 metric_badge=str(item.get("metric_badge") or "").strip() or None,
                 summary=summary,
                 sample_size=sample_size,
