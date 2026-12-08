@@ -443,20 +443,40 @@ def commit_game_analysis(
     summary_row.calculation_error_count = summary_data.calculation_error_count
     summary_row.patterns_version = summary_data.patterns_version
 
-    # Atomically replace prior error patterns on commit flush (FR-005, zero premature lock)
-    game.error_patterns = [
-        GameErrorPattern(
-            user_id=game.user_id,
-            linked_account_id=game.linked_account_id,
-            game_id=game.id,
-            ply_number=pat.ply_number,
-            pattern_kind=pat.pattern_kind,
-            pattern_key=pat.pattern_key,
-            phase=pat.phase,
-            win_prob_loss=pat.win_prob_loss,
-        )
-        for pat in output.patterns
-    ]
+    # Atomically reconcile error patterns by unique key (P0-1: zero duplicate-key IntegrityError
+    # on re-analysis and zero premature flush/write-lock before db.commit()).
+    existing_by_key = {
+        (row.ply_number, row.pattern_kind, row.pattern_key): row
+        for row in game.error_patterns
+    }
+    reconciled_patterns: list[GameErrorPattern] = []
+    seen_keys: set[tuple[int, str, str]] = set()
+    for pat in output.patterns:
+        key = (pat.ply_number, pat.pattern_kind, pat.pattern_key)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        existing = existing_by_key.get(key)
+        if existing is not None:
+            existing.user_id = game.user_id
+            existing.linked_account_id = game.linked_account_id
+            existing.phase = pat.phase
+            existing.win_prob_loss = pat.win_prob_loss
+            reconciled_patterns.append(existing)
+        else:
+            reconciled_patterns.append(
+                GameErrorPattern(
+                    user_id=game.user_id,
+                    linked_account_id=game.linked_account_id,
+                    game_id=game.id,
+                    ply_number=pat.ply_number,
+                    pattern_kind=pat.pattern_kind,
+                    pattern_key=pat.pattern_key,
+                    phase=pat.phase,
+                    win_prob_loss=pat.win_prob_loss,
+                )
+            )
+    game.error_patterns = reconciled_patterns
 
     game.analysis_status = "analyzed"
     job.status = "completed"

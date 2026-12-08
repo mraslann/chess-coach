@@ -673,7 +673,7 @@ export function HabitsView({
                     </button>
                     <div className="text-[11.5px] text-[#78726A] mt-0.5">
                       {row.games_reached > 0
-                        ? `${formatNumber(row.games_reached)} games · ${formatNumber(row.wins)}W-${formatNumber(row.draws)}D-${formatNumber(row.losses)}L`
+                        ? `${formatNumber(row.games_reached)} ${row.games_reached === 1 ? "game" : "games"} · ${formatNumber(row.wins)}W-${formatNumber(row.draws)}D-${formatNumber(row.losses)}L`
                         : "No games in this slice"}
                     </div>
                   </div>
@@ -816,7 +816,7 @@ export function HabitsView({
               {tilt_and_fatigue.status === "not_applicable"
                 ? tilt_and_fatigue.not_applicable_reason ||
                   "Live time controls only."
-                : `${formatNumber(tilt_and_fatigue.total_live_games)} live games across ${formatNumber(tilt_and_fatigue.total_sessions)} sessions (<= ${tilt_and_fatigue.session_gap_minutes} min break · longest ${formatNumber(tilt_and_fatigue.longest_session_games)} games)`}
+                : `${formatNumber(tilt_and_fatigue.total_live_games)} live ${tilt_and_fatigue.total_live_games === 1 ? "game" : "games"} across ${formatNumber(tilt_and_fatigue.total_sessions)} ${tilt_and_fatigue.total_sessions === 1 ? "session" : "sessions"} (≤ ${tilt_and_fatigue.session_gap_minutes} min break · longest ${formatNumber(tilt_and_fatigue.longest_session_games)} ${tilt_and_fatigue.longest_session_games === 1 ? "game" : "games"})`}
               {tilt_and_fatigue.status !== "not_applicable" &&
               tilt_and_fatigue.daily_games_excluded > 0
                 ? ` · ${formatNumber(tilt_and_fatigue.daily_games_excluded)} daily excluded`

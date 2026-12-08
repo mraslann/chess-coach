@@ -990,11 +990,19 @@ def tool_query_player_patterns(
                         "baseline_games": habits.tilt_and_fatigue.tilt.baseline.games,
                         "target_score_pct": habits.tilt_and_fatigue.tilt.target.score_pct,
                         "baseline_score_pct": habits.tilt_and_fatigue.tilt.baseline.score_pct,
-                        "score_delta_pct": habits.tilt_and_fatigue.tilt.score_delta_pct,
+                        "score_delta_pct": (
+                            habits.tilt_and_fatigue.tilt.score_delta_pct
+                            if habits.tilt_and_fatigue.tilt.score_status == "ok"
+                            else None
+                        ),
                         "score_status": habits.tilt_and_fatigue.tilt.score_status,
                         "score_confidence": habits.tilt_and_fatigue.tilt.score_confidence,
                         "rating_net_change": habits.tilt_and_fatigue.tilt.target.rating_net_change,
-                        "accuracy_delta_pct": habits.tilt_and_fatigue.tilt.accuracy_delta_pct,
+                        "accuracy_delta_pct": (
+                            habits.tilt_and_fatigue.tilt.accuracy_delta_pct
+                            if habits.tilt_and_fatigue.tilt.accuracy_status == "ok"
+                            else None
+                        ),
                         "accuracy_status": habits.tilt_and_fatigue.tilt.accuracy_status,
                     }
                     if habits.tilt_and_fatigue.tilt is not None
@@ -1010,7 +1018,11 @@ def tool_query_player_patterns(
                         "baseline_score_pct": (
                             habits.tilt_and_fatigue.session_fatigue.baseline.score_pct
                         ),
-                        "score_delta_pct": habits.tilt_and_fatigue.session_fatigue.score_delta_pct,
+                        "score_delta_pct": (
+                            habits.tilt_and_fatigue.session_fatigue.score_delta_pct
+                            if habits.tilt_and_fatigue.session_fatigue.score_status == "ok"
+                            else None
+                        ),
                         "score_status": habits.tilt_and_fatigue.session_fatigue.score_status,
                         "score_confidence": (
                             habits.tilt_and_fatigue.session_fatigue.score_confidence
@@ -1020,6 +1032,8 @@ def tool_query_player_patterns(
                         ),
                         "accuracy_delta_pct": (
                             habits.tilt_and_fatigue.session_fatigue.accuracy_delta_pct
+                            if habits.tilt_and_fatigue.session_fatigue.accuracy_status == "ok"
+                            else None
                         ),
                         "accuracy_status": habits.tilt_and_fatigue.session_fatigue.accuracy_status,
                     }

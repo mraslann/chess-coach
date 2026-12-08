@@ -151,10 +151,24 @@ export function OverviewView({
   const [habitsRetryNonce, setHabitsRetryNonce] = useState(0);
   const habitsAbortRef = useRef<AbortController | null>(null);
   const habitsLoadedKeyRef = useRef<string | null>(null);
+  const hasHabitsDataRef = useRef(false);
 
-  const overallGamesDep = data?.partition.overall_games ?? 0;
-  const overallAnalyzedDep = data?.partition.overall_analyzed ?? 0;
-  const snapshotMaxGameIdDep = data?.partition.snapshot_max_game_id ?? null;
+  const overviewMatchesFilters =
+    data !== null &&
+    data.filters.time_class === filters.time_class &&
+    data.filters.color === filters.color &&
+    data.filters.rated === filters.rated &&
+    data.filters.window === filters.window;
+
+  const overallGamesDep = overviewMatchesFilters
+    ? data.partition.overall_games
+    : 0;
+  const overallAnalyzedDep = overviewMatchesFilters
+    ? data.partition.overall_analyzed
+    : 0;
+  const snapshotMaxGameIdDep = overviewMatchesFilters
+    ? (data.partition.snapshot_max_game_id ?? null)
+    : null;
 
   const habitsSliceVersionKey = [
     filters.time_class,
@@ -188,6 +202,7 @@ export function OverviewView({
         const res = await getOverviewHabits(targetFilters, controller.signal);
         if (controller.signal.aborted) return;
         habitsLoadedKeyRef.current = targetKey;
+        hasHabitsDataRef.current = true;
         setHabitsData(res);
       } catch (err) {
         if (isAbortError(err) || controller.signal.aborted) return;
@@ -205,22 +220,27 @@ export function OverviewView({
   );
 
   useEffect(() => {
-    if (sectionTab !== "habits" || !data || data.partition.overall_games === 0) {
+    if (
+      sectionTab !== "habits" ||
+      !overviewMatchesFilters ||
+      !data ||
+      data.partition.overall_games === 0
+    ) {
       return;
     }
     if (habitsLoadedKeyRef.current === habitsSliceVersionKey) {
       return;
     }
-    void loadHabits(filters, habitsSliceVersionKey, habitsData !== null);
+    void loadHabits(filters, habitsSliceVersionKey, hasHabitsDataRef.current);
     return () => {
       habitsAbortRef.current?.abort();
     };
   }, [
     sectionTab,
+    overviewMatchesFilters,
     data,
     filters,
     habitsSliceVersionKey,
-    habitsData,
     loadHabits,
   ]);
 

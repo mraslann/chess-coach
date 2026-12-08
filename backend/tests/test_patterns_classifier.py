@@ -728,3 +728,44 @@ def test_endgame_entry_final_monotonic_and_endgame_only_peak_worst_wp() -> None:
     assert res.endgame_entry_ply == 2
     assert res.endgame_peak_wp == 88.0  # Max over {50.0, 55.0, 88.0}, NOT 95.0!
     assert res.endgame_worst_wp == 50.0
+
+
+def test_p2_1_see_promotion_capture_includes_promotion_gain() -> None:
+    """P2-1: exd8=Q recaptured by Rxd8 must evaluate to +4 (5 + (9-1) - 9), NOT -4."""
+    from app.analysis.patterns import _see_gain_for_capture
+
+    # White pawn on e7 captures Black rook on d8 promoting to Q; Black rook on a8 recaptures Rxd8.
+    board = chess.Board("r2r2k1/4Pppp/8/8/8/8/5PPP/6K1 w - - 0 30")
+    promo_cap = chess.Move.from_uci("e7d8q")
+    assert _see_gain_for_capture(board, promo_cap) == 4
+
+
+def test_p2_3_delayed_development_uses_board_fullmove_number() -> None:
+    """P2-3: Custom starting FEN with fullmove_number=20 at ply_number=1 must NOT trigger
+    delayed_development_or_castling."""
+    # Uncastled White king with undeveloped minors, but fullmove_number=20 in FEN!
+    fen_late = "r1bqk2r/pppp1ppp/2n2n2/2b1p3/4P3/3P4/PPP2PPP/RNBQKBNR w KQkq - 0 20"
+    plies = _make_single_ply_game(
+        fen_late,
+        "a2a3",
+        player_color="white",
+        best_move_uci="g1f3",
+        best_pv_san=["Nf3", "O-O"],
+        eval_cp_before=20,
+        eval_cp_after=-70,
+        wp_white_before=52.0,
+        wp_white_after=42.0,
+        win_prob_loss=10.0,
+        phase="opening",
+        ply_number=1,
+    )
+    res = classify_game_patterns_and_endgame(
+        initial_fen=fen_late,
+        player_color="white",
+        initial_eval_cp=20,
+        initial_eval_mate=None,
+        initial_eval_win_prob_white=52.0,
+        plies=plies,
+    )
+    motifs = {p.pattern_key for p in res.patterns if p.pattern_kind == "strategic_motif"}
+    assert "delayed_development_or_castling" not in motifs

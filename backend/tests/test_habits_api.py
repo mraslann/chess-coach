@@ -567,3 +567,478 @@ def test_scale_5441_games_under_1s_and_zero_bind_overflow(
     assert g_resp.status_code == 200
     assert g_resp.json()["total"] == tilt_dd["expected_count"]
     assert g_elapsed < 1.0
+
+
+def test_reanalysis_commit_overlapping_and_changed_error_patterns(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """P0-1 regression: re-analyzing the same game with overlapping + changed patterns
+    must never trigger IntegrityError on uq_game_error_patterns_game_ply_kind_key."""
+    from dataclasses import replace
+
+    from app.analysis.patterns import DetectedPatternRow
+    from app.analysis.pipeline import (
+        AnalyzedPlyResult,
+        GameAnalysisOutput,
+        commit_game_analysis,
+    )
+    from app.analysis.scoring import GameSummaryMetrics
+    from app.models import AnalysisJob
+
+    with session_factory() as db:
+        user, acc = _seed_user_and_account(db)
+        g = Game(
+            user_id=user.id,
+            linked_account_id=acc.id,
+            platform="chesscom",
+            external_game_id="reanalyze-overlap-1",
+            external_url="https://www.chess.com/game/live/reanalyze-overlap-1",
+            played_at=datetime(2026, 4, 5, 12, 0, tzinfo=UTC),
+            time_class="rapid",
+            time_control="600",
+            rated=True,
+            rules="chess",
+            player_color="white",
+            white_username="Tester",
+            white_rating=1500,
+            black_username="Opp",
+            black_rating=1500,
+            player_result="loss",
+            termination="resigned",
+            ply_count=1,
+            pgn="1. e4 *",
+            analysis_status="queued",
+        )
+        db.add(g)
+        db.flush()
+        db.add(
+            GamePly(
+                game_id=g.id,
+                ply_number=1,
+                side_to_move="white",
+                san="e4",
+                uci="e2e4",
+                fen="rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            )
+        )
+        job1 = AnalysisJob(
+            user_id=user.id,
+            game_id=g.id,
+            status="running",
+            priority=10,
+            depth_preset="standard",
+            target_depth=12,
+        )
+        db.add(job1)
+        db.commit()
+        gid, job1_id = g.id, job1.id
+
+    base_summary = GameSummaryMetrics(
+        engine_name="Stockfish 16",
+        analysis_depth=12,
+        multipv_count=3,
+        initial_eval_cp=20,
+        initial_eval_mate=None,
+        initial_eval_win_prob_white=52.0,
+        player_accuracy=75.0,
+        opponent_accuracy=80.0,
+        opening_accuracy=75.0,
+        middlegame_accuracy=None,
+        endgame_accuracy=None,
+        player_acpl=40.0,
+        best_count=0,
+        good_count=0,
+        inaccuracy_count=0,
+        mistake_count=1,
+        blunder_count=0,
+        missed_opportunity_count=0,
+        critical_moments_count=1,
+        time_trouble_moves_count=0,
+        tt_blunder_count=0,
+        tt_mistake_count=0,
+        tt_accuracy_sum=0.0,
+        normal_clock_moves_count=1,
+        normal_clock_blunder_count=0,
+        normal_clock_mistake_count=1,
+        normal_clock_accuracy_sum=75.0,
+        peak_win_prob=52.0,
+        worst_win_prob=40.0,
+        peak_advantage_cp=20,
+        worst_deficit_cp=-100,
+        endgame_entry_type="Non-endgame",
+        endgame_final_type="Non-endgame",
+        endgame_entry_ply=None,
+        endgame_peak_wp=None,
+        endgame_worst_wp=None,
+        tactical_oversight_count=0,
+        positional_leak_count=1,
+        calculation_error_count=0,
+        patterns_version=1,
+    )
+    ply_res = AnalyzedPlyResult(
+        ply_number=1,
+        eval_cp=-100,
+        eval_mate=None,
+        eval_win_prob_white=40.0,
+        win_prob_loss=12.0,
+        cpl=120,
+        best_move_uci="d2d4",
+        best_move_san="d4",
+        top_pvs=[],
+        phase="opening",
+        classification="mistake",
+        is_critical=True,
+        is_time_trouble=False,
+    )
+
+    out1 = GameAnalysisOutput(
+        summary=base_summary,
+        plies=[ply_res],
+        patterns=(
+            # Overlapping key (will stay in pass 2 with updated win_prob_loss)
+            DetectedPatternRow(
+                ply_number=1,
+                pattern_kind="error_nature",
+                pattern_key="quiet_positional_leak",
+                phase="opening",
+                win_prob_loss=12.0,
+            ),
+            # Stale key (will be removed in pass 2)
+            DetectedPatternRow(
+                ply_number=1,
+                pattern_kind="strategic_motif",
+                pattern_key="delayed_development_or_castling",
+                phase="opening",
+                win_prob_loss=12.0,
+            ),
+        ),
+    )
+
+    with session_factory() as db:
+        assert commit_game_analysis(db, game_id=gid, job_id=job1_id, output=out1) is True
+
+    # Enqueue & commit a deeper re-analysis with overlapping + changed + removed patterns
+    with session_factory() as db:
+        g_row = db.get(Game, gid)
+        assert g_row is not None
+        job2 = AnalysisJob(
+            user_id=g_row.user_id,
+            game_id=gid,
+            status="running",
+            priority=20,
+            depth_preset="deep",
+            target_depth=18,
+        )
+        db.add(job2)
+        db.commit()
+        job2_id = job2.id
+
+    out2 = GameAnalysisOutput(
+        summary=replace(base_summary, analysis_depth=18),
+        plies=[replace(ply_res, win_prob_loss=15.5)],
+        patterns=(
+            # Same (ply_number, pattern_kind, pattern_key) with updated win_prob_loss & phase
+            DetectedPatternRow(
+                ply_number=1,
+                pattern_kind="error_nature",
+                pattern_key="quiet_positional_leak",
+                phase="middlegame",
+                win_prob_loss=15.5,
+            ),
+            # Brand-new strategic motif replacing the stale one
+            DetectedPatternRow(
+                ply_number=1,
+                pattern_kind="strategic_motif",
+                pattern_key="gave_up_bishop_pair_open",
+                phase="middlegame",
+                win_prob_loss=15.5,
+            ),
+        ),
+    )
+
+    with session_factory() as db:
+        assert commit_game_analysis(db, game_id=gid, job_id=job2_id, output=out2) is True
+
+    with session_factory() as db:
+        rows = db.scalars(
+            select(GameErrorPattern)
+            .where(GameErrorPattern.game_id == gid)
+            .order_by(GameErrorPattern.pattern_kind, GameErrorPattern.pattern_key)
+        ).all()
+        actual_rows = [
+            (r.ply_number, r.pattern_kind, r.pattern_key, r.phase, r.win_prob_loss)
+            for r in rows
+        ]
+        assert actual_rows == [
+            (1, "error_nature", "quiet_positional_leak", "middlegame", 15.5),
+            (1, "strategic_motif", "gave_up_bishop_pair_open", "middlegame", 15.5),
+        ]
+
+
+def test_live_analyze_snapshot_vs_core_backfill_bit_for_bit_parity(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """P0-1 / P1-1 regression: live analyze_game_snapshot() + commit_game_analysis() must match
+    Core backfill_game_patterns_and_endgames() bit-for-bit, including final ply k == N."""
+    import chess
+
+    from app.analysis.pipeline import (
+        GameAnalysisSnapshot,
+        PlySnapshot,
+        analyze_game_snapshot,
+        commit_game_analysis,
+    )
+    from app.engine.uci_analyzer import PositionEvaluation, PvLine
+    from app.models import AnalysisJob
+
+    # Open board: ply 1 White plays Bxe5 (loses bishop pair on open board -> quiet_positional_leak
+    # + gave_up_bishop_pair_open); ply 2 Black plays dxe5; ply 3 (k == N final ply) White hangs
+    # a rook on e1 / plays blunder leaving a mate-in-1 or hanging piece.
+    fen0 = "r1bq1rk1/pp3ppp/2pp1n2/4n3/8/1P3N2/PBPPQPPP/R3KB1R w KQ - 0 10"
+    b = chess.Board(fen0)
+    moves_uci = ["b2e5", "d6e5", "e2e3"]
+    ply_tuples: list[tuple[int, str, str, str, str]] = []
+    for idx, uci in enumerate(moves_uci, start=1):
+        side = "white" if b.turn == chess.WHITE else "black"
+        mv = chess.Move.from_uci(uci)
+        san = b.san(mv)
+        b.push(mv)
+        ply_tuples.append((idx, side, san, uci, b.fen()))
+
+    class _ScriptedAnalyzer:
+        engine_name = "Stockfish Scripted"
+        cached_engine_name = "Stockfish Scripted"
+
+        def evaluate_position(
+            self,
+            board: chess.Board,
+            *,
+            depth: int,
+            multipv: int,
+            timeout_sec: float,
+            game: object | None = None,
+        ) -> PositionEvaluation:
+            del depth, multipv, timeout_sec, game
+            key = " ".join(board.fen().split()[:4])
+            # B_0: White slightly better, best move is O-O-O (quiet)
+            if key == " ".join(fen0.split()[:4]):
+                return PositionEvaluation(
+                    eval_cp=30,
+                    eval_mate=None,
+                    eval_win_prob_white=54.0,
+                    top_pvs=[
+                        PvLine(
+                            rank=1,
+                            move_uci="e1c1",
+                            move_san="O-O-O",
+                            san_line=["O-O-O", "Re8"],
+                            eval_cp=30,
+                            eval_mate=None,
+                            eval_win_prob_white=54.0,
+                        )
+                    ],
+                )
+            # B_1 (after Bxe5): White dropped to -90 (wp=40%), Black's best is dxe5
+            if key == " ".join(ply_tuples[0][4].split()[:4]):
+                return PositionEvaluation(
+                    eval_cp=-90,
+                    eval_mate=None,
+                    eval_win_prob_white=40.0,
+                    top_pvs=[
+                        PvLine(
+                            rank=1,
+                            move_uci="d6e5",
+                            move_san="dxe5",
+                            san_line=["dxe5", "Qe3"],
+                            eval_cp=-90,
+                            eval_mate=None,
+                            eval_win_prob_white=40.0,
+                        )
+                    ],
+                )
+            # B_2 (after dxe5): still -90, White's best is O-O-O
+            if key == " ".join(ply_tuples[1][4].split()[:4]):
+                return PositionEvaluation(
+                    eval_cp=-90,
+                    eval_mate=None,
+                    eval_win_prob_white=40.0,
+                    top_pvs=[
+                        PvLine(
+                            rank=1,
+                            move_uci="e1c1",
+                            move_san="O-O-O",
+                            san_line=["O-O-O", "Re8"],
+                            eval_cp=-90,
+                            eval_mate=None,
+                            eval_win_prob_white=40.0,
+                        )
+                    ],
+                )
+            # B_3 (k == N final ply after Qe3): White blundered (-400, wp=15%), even with non-empty
+            # engine PV on B_N (which is NOT persisted!), live pipeline MUST ignore B_N.top_pvs!
+            return PositionEvaluation(
+                eval_cp=-400,
+                eval_mate=None,
+                eval_win_prob_white=15.0,
+                top_pvs=[
+                    PvLine(
+                        rank=1,
+                        move_uci="f6g4",
+                        move_san="Ng4",
+                        san_line=["Ng4", "Qc5"],
+                        eval_cp=-400,
+                        eval_mate=None,
+                        eval_win_prob_white=15.0,
+                    )
+                ],
+            )
+
+        def close(self) -> None:
+            return None
+
+    with session_factory() as db:
+        user, acc = _seed_user_and_account(db)
+        g = Game(
+            user_id=user.id,
+            linked_account_id=acc.id,
+            platform="chesscom",
+            external_game_id="parity-game-1",
+            external_url="https://www.chess.com/game/live/parity-game-1",
+            played_at=datetime(2026, 4, 6, 12, 0, tzinfo=UTC),
+            time_class="rapid",
+            time_control="600",
+            rated=True,
+            rules="chess",
+            initial_fen=fen0,
+            player_color="white",
+            white_username="Tester",
+            white_rating=1500,
+            black_username="Opp",
+            black_rating=1500,
+            player_result="loss",
+            termination="resigned",
+            ply_count=len(ply_tuples),
+            pgn="10. Bxe5 dxe5 11. Qe3 *",
+            analysis_status="queued",
+        )
+        db.add(g)
+        db.flush()
+        for pnum, side, san, uci, fen in ply_tuples:
+            db.add(
+                GamePly(
+                    game_id=g.id,
+                    ply_number=pnum,
+                    side_to_move=side,
+                    san=san,
+                    uci=uci,
+                    fen=fen,
+                )
+            )
+        job = AnalysisJob(
+            user_id=user.id,
+            game_id=g.id,
+            status="running",
+            priority=10,
+            depth_preset="standard",
+            target_depth=12,
+        )
+        db.add(job)
+        db.commit()
+        gid, job_id, uid = g.id, job.id, user.id
+
+    snap = GameAnalysisSnapshot(
+        game_id=gid,
+        job_id=job_id,
+        user_id=uid,
+        initial_fen=fen0,
+        player_color="white",
+        time_class="rapid",
+        time_control="600",
+        target_depth=12,
+        depth_preset="standard",
+        plies=tuple(
+            PlySnapshot(
+                ply_number=pnum,
+                side_to_move=side,
+                san=san,
+                uci=uci,
+                clock_remaining_sec=None,
+                time_spent_sec=None,
+            )
+            for pnum, side, san, uci, _fen in ply_tuples
+        ),
+    )
+
+    live_out = analyze_game_snapshot(
+        snap, analyzer=_ScriptedAnalyzer(), multipv=3, timeout_sec=5.0
+    )
+    with session_factory() as db:
+        assert commit_game_analysis(db, game_id=gid, job_id=job_id, output=live_out) is True
+
+    def _snapshot_persisted(
+        db_session: Session,
+    ) -> tuple[tuple[object, ...], list[tuple[object, ...]]]:
+        summary = db_session.scalar(
+            select(GameAnalysisSummary).where(GameAnalysisSummary.game_id == gid)
+        )
+        assert summary is not None
+        summary_vals = (
+            summary.endgame_entry_type,
+            summary.endgame_final_type,
+            summary.endgame_entry_ply,
+            summary.endgame_peak_wp,
+            summary.endgame_worst_wp,
+            summary.tactical_oversight_count,
+            summary.positional_leak_count,
+            summary.calculation_error_count,
+            summary.patterns_version,
+        )
+        pat_rows = db_session.scalars(
+            select(GameErrorPattern)
+            .where(GameErrorPattern.game_id == gid)
+            .order_by(
+                GameErrorPattern.ply_number,
+                GameErrorPattern.pattern_kind,
+                GameErrorPattern.pattern_key,
+            )
+        ).all()
+        pat_vals = [
+            (r.ply_number, r.pattern_kind, r.pattern_key, r.phase, r.win_prob_loss)
+            for r in pat_rows
+        ]
+        return summary_vals, pat_vals
+
+    with session_factory() as db:
+        live_summary_vals, live_pat_vals = _snapshot_persisted(db)
+        assert any(p[2] == "gave_up_bishop_pair_open" for p in live_pat_vals)
+        assert any(p[0] == 3 and p[1] == "error_nature" for p in live_pat_vals)
+
+        # Wipe Spec 006 columns & patterns, then re-compute purely via Core backfill
+        summary = db.scalar(
+            select(GameAnalysisSummary).where(GameAnalysisSummary.game_id == gid)
+        )
+        assert summary is not None
+        summary.endgame_entry_type = None
+        summary.endgame_final_type = None
+        summary.endgame_entry_ply = None
+        summary.endgame_peak_wp = None
+        summary.endgame_worst_wp = None
+        summary.tactical_oversight_count = None
+        summary.positional_leak_count = None
+        summary.calculation_error_count = None
+        summary.patterns_version = None
+        db.execute(
+            GameErrorPattern.__table__.delete().where(GameErrorPattern.game_id == gid)
+        )
+        db.commit()
+
+        conn = db.connection()
+        games_done, _rows_ins = backfill_game_patterns_and_endgames(conn)
+        assert games_done == 1
+        db.commit()
+
+    with session_factory() as db:
+        backfill_summary_vals, backfill_pat_vals = _snapshot_persisted(db)
+
+    assert backfill_summary_vals == live_summary_vals
+    assert backfill_pat_vals == live_pat_vals

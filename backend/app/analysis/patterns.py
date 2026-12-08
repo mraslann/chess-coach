@@ -184,6 +184,14 @@ def _has_legal_recapture(board: chess.Board, target_sq: int) -> bool:
     return any(mv.to_square == target_sq and board.is_capture(mv) for mv in board.legal_moves)
 
 
+def _move_material_gain(board: chess.Board, move: chess.Move) -> int:
+    """Immediate material gain of `move` on `board`, including promotion upgrade delta (P2-1)."""
+    gain = _captured_value_on_move(board, move)
+    if move.promotion is not None:
+        gain += _piece_value(move.promotion) - 1
+    return gain
+
+
 def _see_gain_for_capture(
     board: chess.Board,
     capture_move: chess.Move,
@@ -195,7 +203,7 @@ def _see_gain_for_capture(
 
     sq = capture_move.to_square
     work = board.copy(stack=False)
-    gains: list[int] = [_captured_value_on_move(work, capture_move)]
+    gains: list[int] = [_move_material_gain(work, capture_move)]
     work.push(capture_move)
 
     pv_idx = 0
@@ -211,7 +219,7 @@ def _see_gain_for_capture(
             recap = _lowest_legal_recapture(work, sq)
         if recap is None:
             break
-        gains.append(_captured_value_on_move(work, recap))
+        gains.append(_move_material_gain(work, recap))
         work.push(recap)
 
     # Negamax stand-pat backwards pass: side may stop recapturing at any depth >= 1
@@ -611,8 +619,8 @@ def _evaluate_step2_strategic_motifs(
         if not best_also_endgame_trade:
             motifs.append("bad_endgame_transition")
 
-    # 6. delayed_development_or_castling
-    fullmove_num = (ply_number + 1) // 2
+    # 6. delayed_development_or_castling (P2-3: board_prev.fullmove_number respects custom FENs)
+    fullmove_num = board_prev.fullmove_number
     if (
         not is_tactical_oversight
         and fullmove_num <= 12

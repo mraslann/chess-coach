@@ -193,6 +193,15 @@ def test_tools_query_player_patterns_locked_and_non_locked_plus_game_context(
             e["endgame_type"] == "Rook" and len(e["golden_rules"]) >= 3
             for e in habits["endgame_by_type"]
         )
+        # P2-2: Under-sampled tilt & session_fatigue MUST suppress deltas to None in LLM payload!
+        tilt_tool = habits["tilt_and_fatigue"]["tilt"]
+        fatigue_tool = habits["tilt_and_fatigue"]["session_fatigue"]
+        assert tilt_tool is not None and tilt_tool["score_status"] != "ok"
+        assert tilt_tool["score_delta_pct"] is None
+        assert tilt_tool["accuracy_delta_pct"] is None
+        assert fatigue_tool is not None and fatigue_tool["score_status"] != "ok"
+        assert fatigue_tool["score_delta_pct"] is None
+        assert fatigue_tool["accuracy_delta_pct"] is None
 
         # 2. get_game_context includes error_patterns & endgame_playbook
         g_ctx = tool_get_game_context(ctx, {"game_id": game_id})
