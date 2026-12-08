@@ -551,7 +551,7 @@ export function OverviewView({
               <div
                 role="tablist"
                 aria-label="Overview sections"
-                className="flex items-center gap-6"
+                className="flex items-center gap-4 sm:gap-6"
               >
                 {OVERVIEW_SECTION_TABS.map((tab, idx) => {
                   const active = sectionTab === tab.value;
