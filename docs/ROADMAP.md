@@ -39,13 +39,18 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 
 ## Phase 2: Adaptive Training & Platform Expansion
 
-### Spec 006 — Recurring Strategic Leaks & Position-Evaluation Coaching
+### Spec 006 — Recurring Strategic Leaks, Endgame Playbook & Tilt Analytics
 - **Status:** Planned (Next)
-- **Scope:** Deterministic `python-chess` + Stockfish positional motif classification across analyzed games to detect recurring *"looks equal to the naked eye"* mistakes (e.g., surrendering the bishop pair for a knight on an open board, weakening a castled king with unnecessary flank pawn pushes, unfavorable endgame simplifications, delayed development/castling, and quiet strategic vs. tactical error separation). Enforces strict recurrence thresholds (`n` & confidence guards so one-offs are never flagged as habits), surfaces one-click evidence drill-downs in Overview, and teaches practical position-evaluation principles grounded in the player's own recurring games.
+- **Scope:** Deterministic `python-chess` + Stockfish pattern-mining and coaching across analyzed games (strictly recurrence-guarded with exact `n` and confidence thresholds so one-offs are never flagged as habits):
+  - **Recurring "Looks Equal to the Naked Eye" Strategic Leaks & Trade Discipline:** Surrendering the bishop pair for a knight on an open board, weakening a castled king with flank pawn pushes, bad trade discipline (trading down when behind, avoiding simplification when ahead, unfavorable endgame transitions), and delayed development/castling.
+  - **Tactical Blunder-Check Separation (*Checks, Captures, Threats*):** Distinguishing 1-move opponent-threat oversights (hung piece, fork, back-rank) from quiet positional/strategic leaks and deeper calculation errors.
+  - **Endgame Playbook by Endgame Type:** Accuracy and conversion breakdown across Rook, Pawn, Minor-piece, Queen, Heavy-piece, and Complex endgames, pinpointing which endgame family costs the most points with direct game drill-downs and golden-rule Coach guidance.
+  - **Tilt & Session Fatigue Detection:** Deterministic session grouping (`<= 30 min` between games) measuring score and accuracy after consecutive losses (2+ loss streaks) and deep into long sessions (game 6+), sample-guarded with drill-downs.
+  - **Overview & Coach Integration:** Clean, restrained Overview drill-downs and `query_player_patterns` enrichment so the AI Coach teaches position evaluation and concrete habits grounded strictly in your recurring games.
 
-### Spec 007 — Mistake-Replay Drills & Verified Improvement Loop
+### Spec 007 — Mistake-Replay Drills, "Quiz Me" Study & Verified Improvement Loop
 - **Status:** Future
-- **Scope:** Spaced-repetition exercises generated directly from recurring tactical, positional, and endgame weakness positions identified in Specs 003 and 006, interactive play-out drills against Stockfish, and longitudinal tracking measuring whether those error patterns actually decline in subsequent live Chess.com games.
+- **Scope:** Guided **"Quiz me on my mistakes"** mode inside any analyzed game (hiding engine answers while you find the fix), spaced-repetition drills generated directly from recurring tactical, positional, and endgame weakness positions identified in Specs 003 and 006, interactive play-out drills against Stockfish, and longitudinal tracking measuring whether those error patterns actually decline in subsequent live Chess.com games.
 
 ### Spec 008 — Lichess Ingestion Adapter & Multi-Account Support
 - **Status:** Future
