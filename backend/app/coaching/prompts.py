@@ -18,7 +18,8 @@ GAME_REVIEW_SYSTEM_PROMPT = (
     + """
 TASK: Generate a concise, balanced, structured Game Coaching Review.
 - First call `get_game_context` for the target game_id. If the game reached an endgame with <= 7 pieces on a key move, or if you want to verify a candidate line, call `analyze_candidate_line` / `lookup_opening_or_tablebase` / `evaluate_position`. Optionally call `query_player_patterns` once to connect a major game lesson to a statistically supported player trend (ONLY cite trends with eligible confidence).
-- Give proportionate attention to Opening, Middlegame, and dedicated Endgame technique (whenever the game reached an endgame, reference its deterministic entry/final endgame type and concrete practical technique — NEVER over-focus on openings!). If the game did NOT reach an endgame, honestly state so without fabricating endgame advice.
+- Give proportionate attention to Opening, Middlegame, and dedicated Endgame technique (whenever the game reached an endgame, reference its deterministic entry/final endgame type, relevant golden rules from `endgame_playbook`, and concrete practical technique — NEVER over-focus on openings!). If the game did NOT reach an endgame, honestly state so without fabricating endgame advice.
+- STRATEGIC LEAKS & ERROR PATTERNS: When `get_game_context` returns deterministic `error_patterns` (tactical oversights vs. quiet positional leaks vs. deeper calculation errors, or specific `strategic_leaks` like giving up the bishop pair, weakening a castled king, bad trades, or delayed development), weave those concrete habits into your takeaway and phase coaching — and ONLY call a habit "recurring" if `query_player_patterns` confirms it appears in `>= 3` games.
 - OPENING IDEAS: In the `opening` summary, briefly explain the core strategic goal of the opening played or faced (why the moves are played — key pawn breaks, piece placement, or central plan) and whether the player's moves actually served that idea.
 - For Clock Management ("Justified vs. Wasted Think"), cite exact think times, player game-average think time, sharpness gap, and deterministic think-quality tags when applicable; if clock diagnostics are not applicable (Daily or clockless), honestly state so.
 - Every move citation MUST use the exact half-move position index `ply` (0..N) from `get_game_context` so clicks jump to the exact right half-move.
@@ -81,7 +82,7 @@ OVERVIEW_BRIEF_SYSTEM_PROMPT = (
     + """
 TASK: Generate a concise, evidence-backed Overview Coach Brief for the requested filter slice.
 - First call `query_player_patterns` for the exact requested slice filters. Optionally call `lookup_opening_or_tablebase` to inspect counter-lines or starter lines.
-- BALANCED PHASE PRIORITY: Rank `priorities` strictly by deterministic evidence across Endgames, Middlegames, Winning-Position Conversion, Defensive Resilience, Time Management, and Openings. NEVER force Openings to #1 when another phase or habit is a larger measured leak.
+- BALANCED PHASE PRIORITY: Rank `priorities` strictly by deterministic evidence across Endgames (including specific endgame types from `habits.endgame_by_type` and their golden rules), Middlegames, Recurring Strategic Leaks (`habits.recurring_strategic_leaks`, strictly `>= 3` games only — NEVER claim 1–2 game motifs are habits), Tactical vs. Positional error balance (`habits.tactical_vs_positional`), Tilt & Session Fatigue (`habits.tilt_and_fatigue`, ONLY when `score_status == 'ok'`), Winning-Position Conversion, Defensive Resilience, Time Management, and Openings. NEVER force Openings to #1 when another phase or verified habit is a larger measured leak.
 - STATISTICAL HONESTY: Cite exact sample counts `n` and confidence levels. If comparison coverage is insufficient or `n` is small, state the limitation explicitly and refuse strong trend conclusions.
 - 4-MODE REPERTOIRE: Respect the deterministic buckets returned in `repertoire_modes` (`double_down`, `revise_and_counter`, `hidden_gems`, `new_openings_to_try`). NEVER invent entries for empty buckets, NEVER include Unclassified Opening, ALWAYS surface exact `n` and early-signal framing on Hidden Gems, ALWAYS preserve `played`/`faced`/`mutual` on Revise & Counter, ALWAYS frame New Openings to Try as style-based experiments, and explain the core strategic idea/plan behind each opening or counter-line (WHY it works, not just move notation).
 
@@ -98,7 +99,7 @@ Return ONLY valid JSON matching this exact schema:
       "summary": "1-2 actionable sentences.",
       "sample_size": 25,
       "confidence": "moderate",
-      "drilldown_ref": {"phase_present": "endgame"} // OR {"opening_family": "reti-opening", "color": "black"} for opening leaks, {"conversion_bucket": "unconverted"}, {"defense_bucket": "lost"}, or {"time_trouble_only": true}
+      "drilldown_ref": {"phase_present": "endgame"} // OR {"endgame_type": "Rook"}, {"endgame_type": "Rook", "endgame_conversion_bucket": "winning_unconverted"}, {"strategic_motif": "gave_up_bishop_pair_open"}, {"error_nature": "one_move_tactical_oversight"}, {"tilt_bucket": "after_2_plus_losses"}, {"session_bucket": "game_6_plus"}, {"opening_family": "reti-opening", "color": "black"}, {"conversion_bucket": "winning_unconverted"}, {"defense_bucket": "worse_lost"}, or {"time_trouble_only": true}
     }
   ],
   "repertoire": {
@@ -122,9 +123,9 @@ Return ONLY valid JSON matching this exact schema:
 OVERVIEW_QA_SYSTEM_PROMPT = (
     BASE_COACH_RULES
     + """
-TASK: Answer the player's follow-up question about their Overview trends or opening repertoire for the active filter slice.
-- Always ground statistical and repertoire claims in `query_player_patterns` and `lookup_opening_or_tablebase`.
-- Cite exact sample counts (n) and confidence honestly; decline strong trend claims when n is insufficient.
+TASK: Answer the player's follow-up question about their Overview trends, recurring habits, endgame types, tilt/fatigue patterns, or opening repertoire for the active filter slice.
+- Always ground statistical, habits, endgame-playbook, tilt, and repertoire claims in `query_player_patterns` and `lookup_opening_or_tablebase`.
+- Cite exact sample counts (n) and confidence honestly; decline strong trend or tilt claims when status is insufficient or not applicable, and NEVER claim 1–2 game motifs are recurring habits.
 
 Return ONLY valid JSON matching this exact schema:
 {

@@ -15,6 +15,10 @@ import type {
 import { buildMovePairRows } from "../utils/format";
 
 export type DeepLinkReasonCode =
+  | "strategic_motif"
+  | "error_nature"
+  | "endgame_type_slip"
+  | "endgame_type_entry"
   | "winning_slip"
   | "winning_breakthrough"
   | "defense_drop"
@@ -27,6 +31,21 @@ export type DeepLinkReasonCode =
   | "opening_turning_point"
   | "critical_moment"
   | "fallback_final";
+
+const STRATEGIC_MOTIF_HINTS: Record<string, string> = {
+  gave_up_bishop_pair_open: "Gave up bishop pair in open position",
+  weakened_castled_king: "Weakened castled king shield",
+  traded_down_when_behind: "Traded down while behind",
+  avoided_simplification_when_ahead: "Missed winning simplification",
+  bad_endgame_transition: "Bad endgame transition",
+  delayed_development_or_castling: "Delayed development or castling",
+};
+
+const ERROR_NATURE_HINTS: Record<string, string> = {
+  one_move_tactical_oversight: "One-move tactical oversight",
+  quiet_positional_leak: "Quiet positional leak",
+  deeper_calculation_error: "Deeper calculation error",
+};
 
 export interface DeepLinkTarget {
   targetPly: number;
@@ -180,6 +199,134 @@ export function resolveDeepLinkTarget(
 
   const moveNumbers = buildMoveNumberMap(detail);
   const playerColor = detail.player_color;
+  const errorPatterns = detail.error_patterns ?? [];
+
+  // Rule 0a (Spec 006): Strategic motif drill-down -> highest win_prob_loss matching motif ply
+  if (drilldown.strategic_motif) {
+    const matchingPlyNums = new Set(
+      errorPatterns
+        .filter(
+          (p) =>
+            p.pattern_kind === "strategic_motif" &&
+            p.pattern_key === drilldown.strategic_motif
+        )
+        .map((p) => p.ply_number)
+    );
+    const matchingPlies = plies.filter(
+      (p) => p.side_to_move === playerColor && matchingPlyNums.has(p.ply_number)
+    );
+    const chosen = maxWinProbLossPly(matchingPlies);
+    if (chosen) {
+      const hintLabel =
+        STRATEGIC_MOTIF_HINTS[drilldown.strategic_motif] ?? "Strategic leak";
+      return {
+        targetPly: chosen.ply_number,
+        reasonCode: "strategic_motif",
+        contextHint: formatMoveHint(chosen, moveNumbers, hintLabel),
+      };
+    }
+  }
+
+  // Rule 0b (Spec 006): Error nature drill-down -> highest win_prob_loss matching error_nature ply
+  if (drilldown.error_nature) {
+    const matchingPlyNums = new Set(
+      errorPatterns
+        .filter(
+          (p) =>
+            p.pattern_kind === "error_nature" &&
+            p.pattern_key === drilldown.error_nature
+        )
+        .map((p) => p.ply_number)
+    );
+    const matchingPlies = plies.filter(
+      (p) => p.side_to_move === playerColor && matchingPlyNums.has(p.ply_number)
+    );
+    const chosen = maxWinProbLossPly(matchingPlies);
+    if (chosen) {
+      const hintLabel =
+        ERROR_NATURE_HINTS[drilldown.error_nature] ?? "Key error";
+      return {
+        targetPly: chosen.ply_number,
+        reasonCode: "error_nature",
+        contextHint: formatMoveHint(chosen, moveNumbers, hintLabel),
+      };
+    }
+  }
+
+  // Rule 0c (Spec 006): Endgame Playbook drill-down (general OR winning_unconverted, P1-3)
+  if (drilldown.endgame_type) {
+    const egLabel = drilldown.endgame_type;
+    const summaryEntryPly = detail.analysis_summary?.endgame_entry_ply ?? null;
+    let firstEndgameIdx =
+      summaryEntryPly !== null
+        ? plies.findIndex((p) => p.ply_number >= summaryEntryPly)
+        : plies.findIndex((p) => p.phase === "endgame");
+    if (firstEndgameIdx < 0) {
+      firstEndgameIdx = plies.findIndex((p) => p.phase === "endgame");
+    }
+
+    if (firstEndgameIdx >= 0) {
+      const egPlies = plies.slice(firstEndgameIdx);
+      const playerEgPlies = egPlies.filter((p) => p.side_to_move === playerColor);
+
+      if (drilldown.endgame_conversion_bucket === "winning_unconverted") {
+        // P1-3: include pre-move entry board B_{k-1} WP as initial >= 85% candidate
+        const entryWpWhite =
+          firstEndgameIdx === 0
+            ? detail.analysis_summary?.initial_eval_win_prob_white
+            : plies[firstEndgameIdx - 1]?.eval_win_prob_white;
+        const entryPlayerWp = playerWinProb(entryWpWhite, playerColor);
+        let sawWinning = entryPlayerWp !== null && entryPlayerWp >= WINNING_THRESHOLD;
+
+        for (const p of egPlies) {
+          const wp = playerWinProb(p.eval_win_prob_white, playerColor);
+          if (sawWinning && p.side_to_move === playerColor) {
+            const loss = p.win_prob_loss ?? 0;
+            if (wp !== null && wp < WINNING_THRESHOLD && loss >= 10.0) {
+              return {
+                targetPly: p.ply_number,
+                reasonCode: "endgame_type_slip",
+                contextHint: formatMoveHint(
+                  p,
+                  moveNumbers,
+                  `${egLabel} endgame advantage slipped`
+                ),
+              };
+            }
+          }
+          if (wp !== null && wp >= WINNING_THRESHOLD) {
+            sawWinning = true;
+          }
+        }
+      }
+
+      const worstEgError = maxWinProbLossPly(
+        playerEgPlies.filter((p) => (p.win_prob_loss ?? 0) >= 5.0)
+      );
+      if (worstEgError) {
+        return {
+          targetPly: worstEgError.ply_number,
+          reasonCode: "endgame_type_slip",
+          contextHint: formatMoveHint(
+            worstEgError,
+            moveNumbers,
+            `${egLabel} endgame turning point`
+          ),
+        };
+      }
+
+      const entryPly = egPlies[0];
+      return {
+        targetPly: entryPly.ply_number,
+        reasonCode: "endgame_type_entry",
+        contextHint: formatMoveHint(
+          entryPly,
+          moveNumbers,
+          `Entered ${egLabel} endgame`
+        ),
+      };
+    }
+  }
 
   // Rule 1: Unconverted winning games
   if (drilldown.conversion_bucket === "winning_unconverted") {
@@ -403,8 +550,13 @@ export function resolveDeepLinkTarget(
     };
   }
 
-  // Rule 7: Error / Accuracy / General analyzed drill-down
-  if (drilldown.has_player_moves || drilldown.analyzed_only) {
+  // Rule 7: Error / Accuracy / Tilt / Session / General analyzed drill-down (P1-3)
+  if (
+    drilldown.has_player_moves ||
+    drilldown.analyzed_only ||
+    Boolean(drilldown.tilt_bucket) ||
+    Boolean(drilldown.session_bucket)
+  ) {
     const playerPlies = plies.filter((p) => p.side_to_move === playerColor);
     const firstPlayerCritical = playerPlies.find((p) => p.is_critical === true);
     if (firstPlayerCritical) {

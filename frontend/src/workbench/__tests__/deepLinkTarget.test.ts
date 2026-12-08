@@ -299,4 +299,160 @@ describe("deepLinkTarget (FR-013)", () => {
       contextHint: null,
     });
   });
+
+  it("Spec 006 Rule 0a & 0b: strategic_motif and error_nature jump to highest-loss matching move", () => {
+    const game = makeGame(
+      [
+        makePly(1, { side_to_move: "white", win_prob_loss: 6 }),
+        makePly(3, { side_to_move: "white", win_prob_loss: 11 }),
+        makePly(5, { side_to_move: "white", win_prob_loss: 19 }),
+      ],
+      {
+        error_patterns: [
+          {
+            ply_number: 1,
+            pattern_kind: "strategic_motif",
+            pattern_key: "gave_up_bishop_pair_open",
+            phase: "middlegame",
+            win_prob_loss: 6,
+          },
+          {
+            ply_number: 3,
+            pattern_kind: "strategic_motif",
+            pattern_key: "gave_up_bishop_pair_open",
+            phase: "middlegame",
+            win_prob_loss: 11,
+          },
+          {
+            ply_number: 5,
+            pattern_kind: "error_nature",
+            pattern_key: "one_move_tactical_oversight",
+            phase: "middlegame",
+            win_prob_loss: 19,
+          },
+        ],
+      }
+    );
+
+    const motifTarget = resolveDeepLinkTarget(
+      game,
+      makeDrilldown({
+        strategic_motif: "gave_up_bishop_pair_open",
+        analyzed_only: true,
+      })
+    );
+    expect(motifTarget.targetPly).toBe(3);
+    expect(motifTarget.reasonCode).toBe("strategic_motif");
+    expect(motifTarget.contextHint).toContain("bishop pair");
+
+    const natureTarget = resolveDeepLinkTarget(
+      game,
+      makeDrilldown({
+        error_nature: "one_move_tactical_oversight",
+        analyzed_only: true,
+      })
+    );
+    expect(natureTarget.targetPly).toBe(5);
+    expect(natureTarget.reasonCode).toBe("error_nature");
+    expect(natureTarget.contextHint).toContain("One-move tactical oversight");
+  });
+
+  it("Spec 006 Rule 0c (P1-3): winning_unconverted checks pre-move B_{k-1} entry WP >= 85%", () => {
+    // Player entered Rook endgame on ply 3 ALREADY winning (B_2 eval_win_prob_white = 90%),
+    // and immediately threw it away on ply 3 (dropping to 52% with loss = 38%)!
+    const game = makeGame(
+      [
+        makePly(1, { phase: "middlegame", eval_win_prob_white: 55 }),
+        makePly(2, {
+          phase: "middlegame",
+          side_to_move: "black",
+          eval_win_prob_white: 90,
+        }),
+        makePly(3, {
+          phase: "endgame",
+          side_to_move: "white",
+          eval_win_prob_white: 52,
+          win_prob_loss: 38,
+        }),
+        makePly(4, {
+          phase: "endgame",
+          side_to_move: "black",
+          eval_win_prob_white: 48,
+        }),
+      ],
+      {
+        player_color: "white",
+        player_result: "draw",
+        analysis_summary: {
+          engine_name: "Stockfish 17.1",
+          analysis_depth: 14,
+          multipv_count: 3,
+          analyzed_at: "2026-12-08T10:00:00Z",
+          initial_eval_cp: 0,
+          initial_eval_mate: null,
+          initial_eval_win_prob_white: 50,
+          player_accuracy: 80,
+          opponent_accuracy: 80,
+          opening_accuracy: null,
+          middlegame_accuracy: 85,
+          endgame_accuracy: 62,
+          player_acpl: 40,
+          best_count: 2,
+          good_count: 0,
+          inaccuracy_count: 0,
+          mistake_count: 0,
+          blunder_count: 1,
+          missed_opportunity_count: 0,
+          critical_moments_count: 1,
+          time_trouble_moves_count: 0,
+          peak_win_prob: 90,
+          worst_win_prob: 48,
+          peak_advantage_cp: 400,
+          worst_deficit_cp: -20,
+          endgame_entry_type: "Rook",
+          endgame_final_type: "Rook",
+          endgame_entry_ply: 3,
+          endgame_peak_wp: 90,
+          endgame_worst_wp: 48,
+        },
+      }
+    );
+
+    const target = resolveDeepLinkTarget(
+      game,
+      makeDrilldown({
+        endgame_type: "Rook",
+        endgame_conversion_bucket: "winning_unconverted",
+        analyzed_only: true,
+      })
+    );
+    expect(target.targetPly).toBe(3);
+    expect(target.reasonCode).toBe("endgame_type_slip");
+    expect(target.contextHint).toContain("Rook endgame advantage slipped");
+  });
+
+  it("Spec 006 Rule 7 (P1-3): tilt_bucket / session_bucket jumps to critical moment on analyzed games and final on unanalyzed", () => {
+    const analyzedTilt = makeGame([
+      makePly(1, { side_to_move: "white", is_critical: false }),
+      makePly(3, { side_to_move: "white", is_critical: true, win_prob_loss: 24 }),
+      makePly(5, { side_to_move: "white", is_critical: false }),
+    ]);
+    const target = resolveDeepLinkTarget(
+      analyzedTilt,
+      makeDrilldown({ tilt_bucket: "after_2_plus_losses" })
+    );
+    expect(target.targetPly).toBe(3);
+    expect(target.reasonCode).toBe("critical_moment");
+
+    const unanalyzedSession = makeGame([makePly(1), makePly(2)], {
+      analysis_status: "pending",
+      analysis_summary: null,
+    });
+    const fallback = resolveDeepLinkTarget(
+      unanalyzedSession,
+      makeDrilldown({ session_bucket: "game_6_plus" })
+    );
+    expect(fallback.targetPly).toBe(2);
+    expect(fallback.reasonCode).toBe("fallback_final");
+  });
 });

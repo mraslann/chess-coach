@@ -1,11 +1,17 @@
 import type { GameDrilldownDescriptor, WorkspaceTab } from "../api/types";
 
-export type OverviewSectionTab = "summary" | "openings" | "performance" | "coach";
+export type OverviewSectionTab =
+  | "summary"
+  | "openings"
+  | "performance"
+  | "habits"
+  | "coach";
 
 const VALID_SECTIONS = new Set<OverviewSectionTab>([
   "summary",
   "openings",
   "performance",
+  "habits",
   "coach",
 ]);
 

@@ -168,6 +168,24 @@ class GameAnalysisSummaryRead(BaseModel):
     worst_win_prob: float | None = None
     peak_advantage_cp: int | None = None
     worst_deficit_cp: int | None = None
+    endgame_entry_type: str | None = None
+    endgame_final_type: str | None = None
+    endgame_entry_ply: int | None = None
+    endgame_peak_wp: float | None = None
+    endgame_worst_wp: float | None = None
+    tactical_oversight_count: int | None = None
+    positional_leak_count: int | None = None
+    calculation_error_count: int | None = None
+
+
+class GameErrorPatternRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    ply_number: int
+    pattern_kind: Literal["error_nature", "strategic_motif"]
+    pattern_key: str
+    phase: GamePhase
+    win_prob_loss: float
 
 
 class GamePlyRead(BaseModel):
@@ -198,6 +216,7 @@ class GameDetail(GameSummary):
     pgn: str
     plies: list[GamePlyRead]
     analysis_summary: GameAnalysisSummaryRead | None = None
+    error_patterns: list[GameErrorPatternRead] = Field(default_factory=list)
     analysis_error: str | None = None
     analysis_target_depth: int | None = None
 
@@ -311,6 +330,29 @@ TerminationCategoryLiteral = Literal[
 ]
 ConversionBucket = Literal["winning_all", "winning_converted", "winning_unconverted"]
 DefenseBucket = Literal["worse_all", "worse_saved", "worse_lost"]
+ErrorNatureLiteral = Literal[
+    "one_move_tactical_oversight",
+    "quiet_positional_leak",
+    "deeper_calculation_error",
+]
+StrategicMotifLiteral = Literal[
+    "gave_up_bishop_pair_open",
+    "weakened_castled_king",
+    "traded_down_when_behind",
+    "avoided_simplification_when_ahead",
+    "bad_endgame_transition",
+    "delayed_development_or_castling",
+]
+ReachableEndgameTypeLiteral = Literal[
+    "Rook",
+    "Pawn",
+    "Minor-piece",
+    "Rook+Minor",
+    "Queen",
+]
+EndgameConversionBucket = Literal["winning_unconverted"]
+TiltBucket = Literal["after_2_plus_losses", "non_tilt"]
+SessionBucket = Literal["game_6_plus", "games_1_to_3"]
 SignalDirection = Literal["improvement", "regression", "persistent_pattern"]
 SignalCategory = Literal[
     "results",
@@ -389,6 +431,12 @@ class GameDrilldownDescriptor(BaseModel):
     conversion_bucket: ConversionBucket | None = None
     defense_bucket: DefenseBucket | None = None
     time_trouble_only: bool = False
+    error_nature: ErrorNatureLiteral | None = None
+    strategic_motif: StrategicMotifLiteral | None = None
+    endgame_type: ReachableEndgameTypeLiteral | None = None
+    endgame_conversion_bucket: EndgameConversionBucket | None = None
+    tilt_bucket: TiltBucket | None = None
+    session_bucket: SessionBucket | None = None
 
 
 class RecordSplit(BaseModel):
@@ -957,3 +1005,127 @@ class AskOverviewCoachRequest(BaseModel):
     window: WindowType = "last_30_games"
     thread_id: int | None = None
     question: str = Field(..., min_length=1, max_length=2000)
+
+
+# ---------------------------------------------------------------------------
+# Spec 006: Strategic Leaks, Endgame Playbook & Tilt Analytics schemas
+# ---------------------------------------------------------------------------
+
+
+class ErrorNatureItemRead(BaseModel):
+    key: ErrorNatureLiteral
+    label: str
+    description: str
+    count_overall: int
+    distinct_games: int
+    share_pct: float | None = None
+    share_comparison: MetricComparison
+    per_game: MetricComparison
+    drilldown: GameDrilldownDescriptor
+
+
+class ErrorNatureBreakdownRead(BaseModel):
+    analyzed_games: int
+    total_classified_errors: int
+    items: list[ErrorNatureItemRead]
+
+
+class StrategicLeakItemRead(BaseModel):
+    motif_key: StrategicMotifLiteral
+    title: str
+    description: str
+    coaching_cue: str
+    distinct_games: int
+    occurrences: int
+    recent_games: int
+    baseline_games: int
+    avg_win_prob_loss: float
+    confidence: EligibleConfidence
+    drilldown: GameDrilldownDescriptor
+
+
+class StrategicLeaksSummaryRead(BaseModel):
+    analyzed_games: int
+    min_recurring_games: int = 3
+    below_threshold_count: int = 0
+    items: list[StrategicLeakItemRead] = Field(default_factory=list)
+
+
+class EndgamePlaybookItemRead(BaseModel):
+    endgame_type: ReachableEndgameTypeLiteral
+    label: str
+    games_reached: int
+    wins: int
+    draws: int
+    losses: int
+    score_pct: float | None = None
+    accuracy: MetricComparison
+    winning_games: int
+    winning_converted: int
+    winning_unconverted: int
+    winning_conversion_pct: float | None = None
+    winning_conversion_status: MetricStatus
+    worse_games: int
+    worse_saved: int
+    worse_lost: int
+    defensive_save_pct: float | None = None
+    defensive_save_status: MetricStatus
+    golden_rules: list[str]
+    typical_pitfalls: list[str]
+    drilldown: GameDrilldownDescriptor
+    unconverted_drilldown: GameDrilldownDescriptor
+
+
+class EndgamePlaybookRead(BaseModel):
+    analyzed_games: int
+    total_endgame_games: int
+    items: list[EndgamePlaybookItemRead]
+
+
+class SessionGroupMetricsRead(BaseModel):
+    games: int
+    wins: int
+    draws: int
+    losses: int
+    score_pct: float | None = None
+    rating_net_change: int | None = None
+    rated_delta_games: int = 0
+    analyzed_games: int = 0
+    avg_accuracy: float | None = None
+
+
+class SessionDiagnosticComparisonRead(BaseModel):
+    label: str
+    comparison_label: str
+    min_sample_required: int = 10
+    target: SessionGroupMetricsRead
+    baseline: SessionGroupMetricsRead
+    score_delta_pct: float | None = None
+    score_confidence: ConfidenceLevel
+    score_status: MetricStatus
+    accuracy_delta_pct: float | None = None
+    accuracy_confidence: ConfidenceLevel
+    accuracy_status: MetricStatus
+    drilldown: GameDrilldownDescriptor
+    comparison_drilldown: GameDrilldownDescriptor
+
+
+class TiltAndFatigueRead(BaseModel):
+    status: MetricStatus
+    not_applicable_reason: str | None = None
+    session_gap_minutes: int = 30
+    daily_games_excluded: int = 0
+    total_live_games: int = 0
+    total_sessions: int = 0
+    longest_session_games: int = 0
+    tilt: SessionDiagnosticComparisonRead | None = None
+    session_fatigue: SessionDiagnosticComparisonRead | None = None
+
+
+class OverviewHabitsResponse(BaseModel):
+    filters: OverviewFilterSlice
+    partition: WindowPartitionSummary
+    tactical_vs_positional: ErrorNatureBreakdownRead
+    strategic_leaks: StrategicLeaksSummaryRead
+    endgame_playbook: EndgamePlaybookRead
+    tilt_and_fatigue: TiltAndFatigueRead

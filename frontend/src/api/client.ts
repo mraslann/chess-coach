@@ -22,6 +22,7 @@ import type {
   OverviewCoachBriefRead,
   OverviewCoachBriefStateResponse,
   OverviewFilterSlice,
+  OverviewHabitsResponse,
   OverviewResponse,
   PaginatedGamesResponse,
   SyncMode,
@@ -301,6 +302,27 @@ export async function getGames({
     if (drilldown.time_trouble_only) {
       params.set("time_trouble_only", "true");
     }
+    if (drilldown.error_nature) {
+      params.set("error_nature", drilldown.error_nature);
+    }
+    if (drilldown.strategic_motif) {
+      params.set("strategic_motif", drilldown.strategic_motif);
+    }
+    if (drilldown.endgame_type) {
+      params.set("endgame_type", drilldown.endgame_type);
+    }
+    if (drilldown.endgame_conversion_bucket) {
+      params.set(
+        "endgame_conversion_bucket",
+        drilldown.endgame_conversion_bucket
+      );
+    }
+    if (drilldown.tilt_bucket) {
+      params.set("tilt_bucket", drilldown.tilt_bucket);
+    }
+    if (drilldown.session_bucket) {
+      params.set("session_bucket", drilldown.session_bucket);
+    }
   } else {
     if (filters.timeClass) {
       params.set("time_class", filters.timeClass);
@@ -353,6 +375,21 @@ export async function getOverview(
   return requestJson<OverviewResponse>(`/api/overview?${params.toString()}`, {
     signal,
   });
+}
+
+export async function getOverviewHabits(
+  filters: OverviewFilterSlice,
+  signal?: AbortSignal
+): Promise<OverviewHabitsResponse> {
+  const params = new URLSearchParams();
+  params.set("time_class", filters.time_class);
+  params.set("color", filters.color);
+  params.set("rated", filters.rated);
+  params.set("window", filters.window);
+  return requestJson<OverviewHabitsResponse>(
+    `/api/overview/habits?${params.toString()}`,
+    { signal }
+  );
 }
 
 export async function getGameDetail(

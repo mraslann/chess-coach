@@ -117,6 +117,22 @@ export interface GameAnalysisSummary {
   worst_win_prob: number | null;
   peak_advantage_cp: number | null;
   worst_deficit_cp: number | null;
+  endgame_entry_type?: string | null;
+  endgame_final_type?: string | null;
+  endgame_entry_ply?: number | null;
+  endgame_peak_wp?: number | null;
+  endgame_worst_wp?: number | null;
+  tactical_oversight_count?: number | null;
+  positional_leak_count?: number | null;
+  calculation_error_count?: number | null;
+}
+
+export interface GameErrorPattern {
+  ply_number: number;
+  pattern_kind: "error_nature" | "strategic_motif";
+  pattern_key: string;
+  phase: MovePhase;
+  win_prob_loss: number;
 }
 
 export interface AnalysisStatus {
@@ -242,6 +258,7 @@ export interface GameDetail extends GameListItem {
   pgn: string;
   plies: GamePly[];
   analysis_summary?: GameAnalysisSummary | null;
+  error_patterns?: GameErrorPattern[];
   analysis_error?: string | null;
   analysis_target_depth?: number | null;
 }
@@ -305,6 +322,26 @@ export type ConversionBucket =
   | "winning_converted"
   | "winning_unconverted";
 export type DefenseBucket = "worse_all" | "worse_saved" | "worse_lost";
+export type ErrorNatureKey =
+  | "one_move_tactical_oversight"
+  | "quiet_positional_leak"
+  | "deeper_calculation_error";
+export type StrategicMotifKey =
+  | "gave_up_bishop_pair_open"
+  | "weakened_castled_king"
+  | "traded_down_when_behind"
+  | "avoided_simplification_when_ahead"
+  | "bad_endgame_transition"
+  | "delayed_development_or_castling";
+export type ReachableEndgameType =
+  | "Rook"
+  | "Pawn"
+  | "Minor-piece"
+  | "Rook+Minor"
+  | "Queen";
+export type EndgameConversionBucket = "winning_unconverted";
+export type TiltBucket = "after_2_plus_losses" | "non_tilt";
+export type SessionBucket = "game_6_plus" | "games_1_to_3";
 export type SignalDirection =
   | "improvement"
   | "regression"
@@ -392,6 +429,12 @@ export interface GameDrilldownDescriptor {
   conversion_bucket: ConversionBucket | null;
   defense_bucket: DefenseBucket | null;
   time_trouble_only: boolean;
+  error_nature?: ErrorNatureKey | null;
+  strategic_motif?: StrategicMotifKey | null;
+  endgame_type?: ReachableEndgameType | null;
+  endgame_conversion_bucket?: EndgameConversionBucket | null;
+  tilt_bucket?: TiltBucket | null;
+  session_bucket?: SessionBucket | null;
 }
 
 export interface RecordSplit {
@@ -933,4 +976,127 @@ export interface OverviewCoachBriefStateResponse {
   slice_analyzed: number;
   is_stale: boolean;
   threads: CoachingThreadRead[];
+}
+
+// ---------------------------------------------------------------------------
+// Spec 006: Strategic Leaks, Endgame Playbook & Tilt Analytics types
+// ---------------------------------------------------------------------------
+
+export interface ErrorNatureItem {
+  key: ErrorNatureKey;
+  label: string;
+  description: string;
+  count_overall: number;
+  distinct_games: number;
+  share_pct: number | null;
+  share_comparison: MetricComparison;
+  per_game: MetricComparison;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface ErrorNatureBreakdown {
+  analyzed_games: number;
+  total_classified_errors: number;
+  items: ErrorNatureItem[];
+}
+
+export interface StrategicLeakItem {
+  motif_key: StrategicMotifKey;
+  title: string;
+  description: string;
+  coaching_cue: string;
+  distinct_games: number;
+  occurrences: number;
+  recent_games: number;
+  baseline_games: number;
+  avg_win_prob_loss: number;
+  confidence: EligibleConfidence;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface StrategicLeaksSummary {
+  analyzed_games: number;
+  min_recurring_games: number;
+  below_threshold_count: number;
+  items: StrategicLeakItem[];
+}
+
+export interface EndgamePlaybookItem {
+  endgame_type: ReachableEndgameType;
+  label: string;
+  games_reached: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score_pct: number | null;
+  accuracy: MetricComparison;
+  winning_games: number;
+  winning_converted: number;
+  winning_unconverted: number;
+  winning_conversion_pct: number | null;
+  winning_conversion_status: MetricStatus;
+  worse_games: number;
+  worse_saved: number;
+  worse_lost: number;
+  defensive_save_pct: number | null;
+  defensive_save_status: MetricStatus;
+  golden_rules: string[];
+  typical_pitfalls: string[];
+  drilldown: GameDrilldownDescriptor;
+  unconverted_drilldown: GameDrilldownDescriptor;
+}
+
+export interface EndgamePlaybook {
+  analyzed_games: number;
+  total_endgame_games: number;
+  items: EndgamePlaybookItem[];
+}
+
+export interface SessionGroupMetrics {
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score_pct: number | null;
+  rating_net_change: number | null;
+  rated_delta_games: number;
+  analyzed_games: number;
+  avg_accuracy: number | null;
+}
+
+export interface SessionDiagnosticComparison {
+  label: string;
+  comparison_label: string;
+  min_sample_required: number;
+  target: SessionGroupMetrics;
+  baseline: SessionGroupMetrics;
+  score_delta_pct: number | null;
+  score_confidence: ConfidenceLevel;
+  score_status: MetricStatus;
+  accuracy_delta_pct: number | null;
+  accuracy_confidence: ConfidenceLevel;
+  accuracy_status: MetricStatus;
+  drilldown: GameDrilldownDescriptor;
+  comparison_drilldown: GameDrilldownDescriptor;
+}
+
+export interface TiltAndFatigue {
+  status: MetricStatus;
+  not_applicable_reason: string | null;
+  session_gap_minutes: number;
+  daily_games_excluded: number;
+  total_live_games: number;
+  total_sessions: number;
+  longest_session_games: number;
+  tilt: SessionDiagnosticComparison | null;
+  session_fatigue: SessionDiagnosticComparison | null;
+}
+
+export interface OverviewHabitsResponse {
+  filters: OverviewFilterSlice;
+  partition: WindowPartitionSummary;
+  tactical_vs_positional: ErrorNatureBreakdown;
+  strategic_leaks: StrategicLeaksSummary;
+  endgame_playbook: EndgamePlaybook;
+  tilt_and_fatigue: TiltAndFatigue;
 }

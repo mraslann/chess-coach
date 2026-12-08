@@ -92,6 +92,15 @@ class GameSummaryMetrics:
     worst_win_prob: float | None = None
     peak_advantage_cp: int | None = None
     worst_deficit_cp: int | None = None
+    endgame_entry_type: str | None = None
+    endgame_final_type: str | None = None
+    endgame_entry_ply: int | None = None
+    endgame_peak_wp: float | None = None
+    endgame_worst_wp: float | None = None
+    tactical_oversight_count: int | None = None
+    positional_leak_count: int | None = None
+    calculation_error_count: int | None = None
+    patterns_version: int | None = None
 
 
 def _clamp(value: float, low: float, high: float) -> float:

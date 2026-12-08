@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
+from app.analytics.habits_service import get_player_habits
 from app.analytics.overview_service import get_player_overview
 from app.coaching.clock_diagnostics import (
     compute_game_clock_diagnostics,
@@ -1260,7 +1261,8 @@ class CoachService:
                 "Call query_player_patterns with these exact filters first."
             )
 
-            # Precompute snapshot overview in a short-lived session closed BEFORE LLM calls
+            # Precompute snapshot overview & habits with ONE shared snap_now (P2-3)
+            snap_now = utc_now()
             with self._session_factory() as snap_db:
                 snapshot_overview = get_player_overview(
                     snap_db,
@@ -1270,6 +1272,16 @@ class CoachService:
                     rated=rated,
                     window=window,
                     rating_time_class=None,
+                    computed_at=snap_now,
+                )
+                snapshot_habits = get_player_habits(
+                    snap_db,
+                    user_id=user_id,
+                    time_class=time_class,
+                    color=color,
+                    rated=rated,
+                    window=window,
+                    computed_at=snap_now,
                 )
             repertoire_data = build_four_mode_repertoire(snapshot_overview)
 
@@ -1287,6 +1299,7 @@ class CoachService:
                 window=window,
                 overview=snapshot_overview,
                 repertoire=repertoire_data,
+                habits=snapshot_habits,
             )
 
             run = await run_coaching_loop(
@@ -1442,6 +1455,7 @@ class CoachService:
                 f"UNTRUSTED_USER_QUESTION:\n{cleaned_q}"
             )
 
+            snap_now = utc_now()
             with self._session_factory() as snap_db:
                 snapshot_overview = get_player_overview(
                     snap_db,
@@ -1451,6 +1465,16 @@ class CoachService:
                     rated=rated,
                     window=window,
                     rating_time_class=None,
+                    computed_at=snap_now,
+                )
+                snapshot_habits = get_player_habits(
+                    snap_db,
+                    user_id=user_id,
+                    time_class=time_class,
+                    color=color,
+                    rated=rated,
+                    window=window,
+                    computed_at=snap_now,
                 )
             repertoire_data = build_four_mode_repertoire(snapshot_overview)
 
@@ -1468,6 +1492,7 @@ class CoachService:
                 window=window,
                 overview=snapshot_overview,
                 repertoire=repertoire_data,
+                habits=snapshot_habits,
             )
 
             run = await run_coaching_loop(
