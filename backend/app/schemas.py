@@ -1005,6 +1005,7 @@ class AskOverviewCoachRequest(BaseModel):
     window: WindowType = "last_30_games"
     thread_id: int | None = None
     question: str = Field(..., min_length=1, max_length=2000)
+    page_context: str | None = Field(default=None, max_length=120)
 
 
 # ---------------------------------------------------------------------------

@@ -244,6 +244,7 @@ async def ask_overview_coach(
             window=payload.window,
             question=payload.question,
             thread_id=payload.thread_id,
+            page_context=payload.page_context,
         )
     except Exception as exc:
         _raise_http_for_coach_error(exc)

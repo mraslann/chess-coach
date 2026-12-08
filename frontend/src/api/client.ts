@@ -571,6 +571,7 @@ export async function askOverviewCoach(
   payload: {
     thread_id?: number | null;
     question: string;
+    page_context?: string | null;
   },
   signal?: AbortSignal
 ): Promise<AskCoachResponse> {
@@ -583,6 +584,7 @@ export async function askOverviewCoach(
       window: filters.window,
       thread_id: payload.thread_id ?? null,
       question: payload.question,
+      page_context: payload.page_context ?? null,
     }),
     signal,
   });

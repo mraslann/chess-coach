@@ -92,6 +92,7 @@ import {
   type ChessBoardMoveBadge,
 } from "./board/ChessBoard";
 import { PromotionPicker } from "./board/PromotionPicker";
+import type { LiveGameCoachContext } from "./coach/FloatingCoachDrawer";
 import { GameCoachPanel, type CoachSubTab } from "./coach/GameCoachPanel";
 import { EvalBar } from "./EvalBar";
 import { EngineLinesStrip } from "./workbench/EngineLinesStrip";
@@ -133,6 +134,7 @@ interface BoardStageProps {
   ) => Promise<void>;
   onSaveDefaultDepth: (depth: number) => Promise<void>;
   onBackToList?: () => void;
+  onLiveCoachContextChange?: (context: LiveGameCoachContext | null) => void;
   emptyReason?: EmptyStageReason;
   className?: string;
 }
@@ -259,6 +261,7 @@ export function BoardStage({
   onRequestAnalyze,
   onSaveDefaultDepth,
   onBackToList,
+  onLiveCoachContextChange,
   emptyReason = "unselected",
   className = "",
 }: BoardStageProps) {
@@ -994,6 +997,56 @@ export function BoardStage({
     [matchedDetail, scrollBoardIntoViewOnMobile]
   );
 
+  const canAskClockPrompt = Boolean(
+    !inVariation &&
+      game &&
+      game.time_class !== "daily" &&
+      activeMainPlyObj &&
+      activeMainPlyObj.side_to_move === game.player_color &&
+      activeMainPlyObj.time_spent_sec !== null &&
+      activeMainPlyObj.time_spent_sec !== undefined
+  );
+
+  const coachJumpRef = useRef(handleCoachJumpToPly);
+  coachJumpRef.current = handleCoachJumpToPly;
+  const coachPreviewVarRef = useRef(handleCoachPreviewVariation);
+  coachPreviewVarRef.current = handleCoachPreviewVariation;
+
+  useEffect(() => {
+    if (!onLiveCoachContextChange) return;
+    if (!game) {
+      onLiveCoachContextChange(null);
+      return;
+    }
+    onLiveCoachContextChange({
+      game,
+      detail: matchedDetail,
+      activeMainLinePly,
+      inVariation,
+      activeVariationBranchUci,
+      anchorLabel: coachAnchorLabel,
+      canAskClockPrompt,
+      jumpToPly: (ply: number) => coachJumpRef.current(ply),
+      previewVariation: (v: VerifiedVariationAttachment) =>
+        coachPreviewVarRef.current(v),
+    });
+  }, [
+    onLiveCoachContextChange,
+    game,
+    matchedDetail,
+    activeMainLinePly,
+    inVariation,
+    activeVariationBranchUci,
+    coachAnchorLabel,
+    canAskClockPrompt,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      onLiveCoachContextChange?.(null);
+    };
+  }, [onLiveCoachContextChange]);
+
   if (!game) {
     const { heading: emptyHeading, body: emptyBody } =
       getEmptyStageCopy(emptyReason);
@@ -1265,15 +1318,6 @@ export function BoardStage({
       (inVariation
         ? !liveEngineEnabled
         : !hasEvaluationData || activeMainLinePly === totalPlies)
-  );
-
-  const canAskClockPrompt = Boolean(
-    !inVariation &&
-      game.time_class !== "daily" &&
-      activeMainPlyObj &&
-      activeMainPlyObj.side_to_move === game.player_color &&
-      activeMainPlyObj.time_spent_sec !== null &&
-      activeMainPlyObj.time_spent_sec !== undefined
   );
 
   const startMoveNumForPv = parseFullmoveNumber(boardSnapshot.fen);

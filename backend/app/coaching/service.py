@@ -1413,6 +1413,7 @@ class CoachService:
         window: WindowType,
         question: str,
         thread_id: int | None = None,
+        page_context: str | None = None,
     ) -> AskCoachResponse:
         cleaned_q = question.strip()
         if not cleaned_q:
@@ -1450,8 +1451,37 @@ class CoachService:
                         )
 
             provider = self._resolve_provider()
+            page_context_descriptions = {
+                "habits": (
+                    "Overview -> Habits tab (Tactical vs. Positional error split, "
+                    "severity-ranked Recurring Strategic Leaks, Endgame Playbook by type, "
+                    "and Tilt & Session Fatigue diagnostics)"
+                ),
+                "openings": (
+                    "Overview -> Openings tab (Opening family W/D/L scores, recent vs. "
+                    "baseline shifts, and repertoire recommendations)"
+                ),
+                "performance": (
+                    "Overview -> Performance tab (Phase accuracy, Winning conversion, "
+                    "Defensive resilience, Termination profile, and Time-trouble splits)"
+                ),
+                "summary": (
+                    "Overview -> Summary tab (Rating trajectory, Notable shifts, and "
+                    "overall vs. recent snapshot)"
+                ),
+                "coach": "Overview -> Coach tab (Player Coach Brief & prioritized training plan)",
+            }
+            ctx_key = (page_context or "").strip().lower()
+            ctx_line = ""
+            if ctx_key in page_context_descriptions:
+                ctx_desc = page_context_descriptions[ctx_key]
+                ctx_line = f"CURRENT_PAGE_CONTEXT: User is viewing {ctx_desc}.\n"
+            elif ctx_key:
+                ctx_line = f"CURRENT_PAGE_CONTEXT: User is viewing {ctx_key}.\n"
+
             user_prompt = (
-                f"OVERVIEW_SLICE: tc={time_class}, color={color}, rated={rated}, win={window}\n\n"
+                f"OVERVIEW_SLICE: tc={time_class}, color={color}, rated={rated}, win={window}\n"
+                f"{ctx_line}\n"
                 f"UNTRUSTED_USER_QUESTION:\n{cleaned_q}"
             )
 

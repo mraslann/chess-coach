@@ -39,6 +39,10 @@ import {
   type WorkspaceTab,
 } from "./api/types";
 import { BoardStage } from "./components/BoardStage";
+import {
+  FloatingCoachDrawer,
+  type LiveGameCoachContext,
+} from "./components/coach/FloatingCoachDrawer";
 import { GameRail } from "./components/GameRail";
 import { OnboardingView } from "./components/OnboardingView";
 import { OverviewView } from "./components/overview/OverviewView";
@@ -180,6 +184,8 @@ export function App() {
       : true
   );
   const [unlinkOpen, setUnlinkOpen] = useState(false);
+  const [liveGameCoachContext, setLiveGameCoachContext] =
+    useState<LiveGameCoachContext | null>(null);
 
   const hasLoadedGamesRef = useRef(false);
   const hasLoadedOverviewRef = useRef(false);
@@ -1371,10 +1377,23 @@ export function App() {
               await handleUpdateAnalysisSettings({ default_depth: depth });
             }}
             onBackToList={handleBackToList}
+            onLiveCoachContextChange={setLiveGameCoachContext}
             emptyReason={emptyStageReason}
             className={stageVisibilityClass}
           />
         </main>
+      )}
+
+      {/* Floating Context-Aware Ask Coach Drawer */}
+      {account && (
+        <FloatingCoachDrawer
+          activeTab={activeTab}
+          overviewSection={overviewSection}
+          overviewFilters={overviewFilters}
+          liveGame={activeTab === "games" ? liveGameCoachContext : null}
+          coachStatus={coachStatus}
+          onDrilldown={handleOverviewDrilldown}
+        />
       )}
 
       {/* Unlink Confirmation Dialog */}
