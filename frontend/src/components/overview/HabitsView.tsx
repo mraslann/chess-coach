@@ -510,14 +510,14 @@ export function HabitsView({
               </div>
             </div>
 
-            {/* Right 6 cols: Recurring Strategic Leaks (>= 3 distinct games only) */}
+            {/* Right 6 cols: Recurring Strategic Leaks (mistakes & blunders only, ranked by total impact) */}
             <div className="lg:col-span-6 lg:pl-8 lg:border-l lg:border-[#23201C] min-w-0">
               <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
                 <h3 className="text-[14px] font-semibold text-[#D5D0C7]">
                   Recurring strategic leaks
                 </h3>
                 <span className="text-[12px] text-[#78726A] tabular">
-                  Requires {strategic_leaks.min_recurring_games}+ games
+                  Mistakes &amp; blunders · {strategic_leaks.min_recurring_games}+ games
                 </span>
               </div>
 
@@ -527,10 +527,10 @@ export function HabitsView({
                     No recurring strategic leaks detected yet.
                   </p>
                   <p className="mt-1.5 text-[12.5px] text-[#8E887E] leading-relaxed">
-                    Strategic habits are only surfaced after appearing in at
-                    least {strategic_leaks.min_recurring_games} distinct
-                    analyzed games so isolated one-off mistakes are never
-                    treated as chronic patterns.
+                    Strategic habits are only surfaced after causing serious
+                    mistakes or blunders (10%+ win-chance drop) in at least{" "}
+                    {strategic_leaks.min_recurring_games} distinct analyzed
+                    games, ranked by total impact.
                     {strategic_leaks.below_threshold_count > 0
                       ? ` ${formatNumber(strategic_leaks.below_threshold_count)} isolated ${
                           strategic_leaks.below_threshold_count === 1
@@ -546,36 +546,96 @@ export function HabitsView({
                 </div>
               ) : (
                 <div className="divide-y divide-[#1E1C19]">
-                  {strategic_leaks.items.map((leak) => (
-                    <div key={leak.motif_key} className="py-3.5 first:pt-0">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <h4 className="text-[13.5px] font-medium text-[#EFECE6]">
-                          {leak.title}
-                        </h4>
-                        <span className="text-[12px] text-[#9A948A] tabular">
-                          {formatNumber(leak.distinct_games)} games ·{" "}
-                          {formatConfidenceLabel(leak.confidence)}
-                        </span>
+                  {strategic_leaks.items.map((leak) => {
+                    const severityParts: Array<{
+                      label: string;
+                      tone: string;
+                    }> = [];
+                    if (leak.blunder_count > 0) {
+                      severityParts.push({
+                        label: `${formatNumber(leak.blunder_count)} ${
+                          leak.blunder_count === 1 ? "blunder" : "blunders"
+                        }`,
+                        tone: "text-[#CA6C6C]",
+                      });
+                    }
+                    if (leak.mistake_count > 0) {
+                      severityParts.push({
+                        label: `${formatNumber(leak.mistake_count)} ${
+                          leak.mistake_count === 1 ? "mistake" : "mistakes"
+                        }`,
+                        tone: "text-[#C89B54]",
+                      });
+                    }
+                    if (leak.missed_opportunity_count > 0) {
+                      severityParts.push({
+                        label: `${formatNumber(leak.missed_opportunity_count)} ${
+                          leak.missed_opportunity_count === 1
+                            ? "missed win"
+                            : "missed wins"
+                        }`,
+                        tone: "text-[#B5A992]",
+                      });
+                    }
+
+                    return (
+                      <div key={leak.motif_key} className="py-3.5 first:pt-0">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <h4 className="text-[13.5px] font-medium text-[#EFECE6]">
+                            {leak.title}
+                          </h4>
+                          <span className="text-[12px] text-[#9A948A] tabular">
+                            {formatNumber(leak.distinct_games)} games ·{" "}
+                            {formatConfidenceLabel(leak.confidence)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[12.5px] text-[#9A948A] leading-relaxed">
+                          {leak.coaching_cue}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] tabular">
+                          <span className="text-[#78726A] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            {severityParts.length > 0 ? (
+                              <>
+                                {severityParts.map((part, idx) => (
+                                  <span
+                                    key={part.label}
+                                    className="inline-flex items-center gap-1.5"
+                                  >
+                                    {idx > 0 && (
+                                      <span className="text-[#56514B]">·</span>
+                                    )}
+                                    <span className={part.tone}>
+                                      {part.label}
+                                    </span>
+                                  </span>
+                                ))}
+                                <span className="text-[#56514B]">·</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>
+                                  {formatNumber(leak.occurrences)}{" "}
+                                  {leak.occurrences === 1 ? "move" : "moves"}
+                                </span>
+                                <span className="text-[#56514B]">·</span>
+                              </>
+                            )}
+                            <span>
+                              avg −{leak.avg_win_prob_loss.toFixed(1)}% win
+                              chances
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onDrilldown(leak.drilldown)}
+                            className="text-[#C89B54] hover:underline cursor-pointer"
+                          >
+                            Review {formatNumber(leak.distinct_games)} games
+                          </button>
+                        </div>
                       </div>
-                      <p className="mt-1 text-[12.5px] text-[#9A948A] leading-relaxed">
-                        {leak.coaching_cue}
-                      </p>
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] tabular">
-                        <span className="text-[#78726A]">
-                          Avg drop {leak.avg_win_prob_loss.toFixed(1)}% win
-                          chances · {formatNumber(leak.occurrences)}{" "}
-                          {leak.occurrences === 1 ? "move" : "moves"}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onDrilldown(leak.drilldown)}
-                          className="text-[#C89B54] hover:underline cursor-pointer"
-                        >
-                          Review {formatNumber(leak.distinct_games)} games
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   {strategic_leaks.below_threshold_count > 0 && (
                     <p className="pt-3 text-[12px] text-[#78726A]">
                       {formatNumber(strategic_leaks.below_threshold_count)}{" "}

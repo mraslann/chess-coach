@@ -122,9 +122,9 @@ def test_p0_1_bishop_takes_knight_recaptured_is_quiet_positional_not_hung_piece(
         best_move_uci="f1e1",
         opp_pv_san=["bxc6", "Nxe5"],
         wp_white_before=54.0,
-        wp_white_after=46.5,
-        win_prob_loss=7.5,
-        classification="inaccuracy",
+        wp_white_after=42.5,
+        win_prob_loss=11.5,
+        classification="mistake",
     )
     res = classify_game_patterns_and_endgame(
         initial_fen=fen,
@@ -137,8 +137,32 @@ def test_p0_1_bishop_takes_knight_recaptured_is_quiet_positional_not_hung_piece(
     assert res.patterns_version == PATTERNS_VERSION
     assert _pattern_keys(res, "error_nature") == ["quiet_positional_leak"]
     assert _pattern_keys(res, "strategic_motif") == ["gave_up_bishop_pair_open"]
+    assert all(p.classification == "mistake" for p in res.patterns)
     assert res.tactical_oversight_count == 0
     assert res.positional_leak_count == 1
+
+    # Option A severity guard: minor inaccuracy (5%-9.9%) still classifies error_nature,
+    # but MUST NOT emit a strategic_motif habit row.
+    mild_plies = _make_single_ply_game(
+        fen,
+        "b5c6",
+        best_move_uci="f1e1",
+        opp_pv_san=["bxc6", "Nxe5"],
+        wp_white_before=54.0,
+        wp_white_after=46.5,
+        win_prob_loss=7.5,
+        classification="inaccuracy",
+    )
+    mild_res = classify_game_patterns_and_endgame(
+        initial_fen=fen,
+        player_color="white",
+        initial_eval_cp=40,
+        initial_eval_mate=None,
+        initial_eval_win_prob_white=54.0,
+        plies=mild_plies,
+    )
+    assert _pattern_keys(mild_res, "error_nature") == ["quiet_positional_leak"]
+    assert _pattern_keys(mild_res, "strategic_motif") == []
 
 
 def test_one_move_tactical_oversight_hung_piece_and_en_passant_subtraction() -> None:
@@ -493,9 +517,9 @@ def test_p0_2_traded_down_when_behind_and_any_equal_trade_guard() -> None:
             best_move_uci="d4e4",
             opp_pv_san=["Rxd5"],
             wp_white_before=30.0,
-            wp_white_after=22.0,
-            win_prob_loss=8.0,
-            classification="inaccuracy",
+            wp_white_after=18.5,
+            win_prob_loss=11.5,
+            classification="mistake",
         ),
     )
     assert "traded_down_when_behind" in _pattern_keys(res_pos, "strategic_motif")
@@ -514,9 +538,9 @@ def test_p0_2_traded_down_when_behind_and_any_equal_trade_guard() -> None:
             best_move_uci="d1d8",
             opp_pv_san=["bxc6"],
             wp_white_before=30.0,
-            wp_white_after=23.0,
-            win_prob_loss=7.0,
-            classification="inaccuracy",
+            wp_white_after=19.0,
+            win_prob_loss=11.0,
+            classification="mistake",
         ),
     )
     assert "traded_down_when_behind" not in _pattern_keys(res_trap, "strategic_motif")
@@ -614,7 +638,7 @@ def test_p0_2_bad_endgame_transition_checks_post_recapture_and_best_move_guard()
 
 
 def test_delayed_development_or_castling_and_good_move_guard() -> None:
-    """Early queen sortie while uncastled/undeveloped triggers; good/best moves never trigger."""
+    """Early queen sortie while uncastled triggers at mistake+; good/inaccuracy never."""
     fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
     res = classify_game_patterns_and_endgame(
         initial_fen=fen,
@@ -628,10 +652,10 @@ def test_delayed_development_or_castling_and_good_move_guard() -> None:
             best_move_uci="f1b5",
             opp_pv_san=["Nf6"],
             wp_white_before=52.0,
-            wp_white_after=45.0,
-            win_prob_loss=7.0,
+            wp_white_after=40.5,
+            win_prob_loss=11.5,
             phase="opening",
-            classification="inaccuracy",
+            classification="mistake",
             ply_number=5,
         ),
     )

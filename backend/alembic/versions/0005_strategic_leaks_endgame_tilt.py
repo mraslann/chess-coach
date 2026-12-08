@@ -157,7 +157,7 @@ def upgrade() -> None:
     # 4. Run Core-table-isolated zero-Stockfish backfills
     conn = op.get_bind()
     backfill_started_at(conn)
-    backfill_game_patterns_and_endgames(conn)
+    backfill_game_patterns_and_endgames(conn, target_version=1)
 
 
 def downgrade() -> None:

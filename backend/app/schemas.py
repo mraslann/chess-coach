@@ -1040,6 +1040,10 @@ class StrategicLeakItemRead(BaseModel):
     recent_games: int
     baseline_games: int
     avg_win_prob_loss: float
+    total_win_prob_loss: float = 0.0
+    blunder_count: int = 0
+    mistake_count: int = 0
+    missed_opportunity_count: int = 0
     confidence: EligibleConfidence
     drilldown: GameDrilldownDescriptor
 

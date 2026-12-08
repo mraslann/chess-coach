@@ -366,13 +366,13 @@ def test_core_backfill_zero_stockfish_and_cascade_delete(
                     san="Bxc6",
                     uci="b5c6",
                     fen=b1.fen(),
-                    eval_cp=-30,
-                    eval_win_prob_white=46.5,
-                    win_prob_loss=7.5,
+                    eval_cp=-120,
+                    eval_win_prob_white=42.0,
+                    win_prob_loss=12.0,
                     best_move_uci="f1e1",
                     top_pvs=[{"rank": 1, "san_line": ["Re1", "Re8"]}],
                     phase="middlegame",
-                    classification="inaccuracy",
+                    classification="mistake",
                 ),
                 GamePly(
                     game_id=g.id,
@@ -1042,3 +1042,117 @@ def test_live_analyze_snapshot_vs_core_backfill_bit_for_bit_parity(
 
     assert backfill_summary_vals == live_summary_vals
     assert backfill_pat_vals == live_pat_vals
+
+
+def test_strategic_leaks_ranked_by_total_impact_with_severity_counts(
+    valid_settings,
+    session_factory: sessionmaker[Session],
+    healthy_engine_probe,
+) -> None:
+    """Higher total win-chance impact ranks above higher raw game count, with severity counts."""
+    with session_factory() as db:
+        user, acc = _seed_user_and_account(db)
+        base = datetime(2026, 4, 1, 12, 0, tzinfo=UTC)
+        game_ids: list[int] = []
+        for idx in range(5):
+            g = Game(
+                user_id=user.id,
+                linked_account_id=acc.id,
+                platform="chesscom",
+                external_game_id=f"impact-rank-{idx}",
+                external_url=f"https://www.chess.com/game/live/impact-rank-{idx}",
+                played_at=base + timedelta(hours=idx * 2),
+                time_class="rapid",
+                time_control="600",
+                rated=True,
+                rules="chess",
+                player_color="white",
+                white_username="Tester",
+                white_rating=1500,
+                black_username=f"Opp{idx}",
+                black_rating=1500,
+                player_result="loss",
+                termination="resigned",
+                ply_count=30,
+                pgn="1. e4 e5 *",
+                analysis_status="analyzed",
+            )
+            db.add(g)
+            db.flush()
+            db.add(
+                GameAnalysisSummary(
+                    game_id=g.id,
+                    engine_name="Stockfish 17.1",
+                    analysis_depth=14,
+                    multipv_count=3,
+                    player_accuracy=74.0,
+                    patterns_version=PATTERNS_VERSION,
+                )
+            )
+            game_ids.append(g.id)
+
+        # Leak A: 5 games, all mild 11% mistakes -> total_win_prob_loss = 55.0
+        for gid in game_ids:
+            db.add(
+                GameErrorPattern(
+                    user_id=user.id,
+                    linked_account_id=acc.id,
+                    game_id=gid,
+                    ply_number=9,
+                    pattern_kind="strategic_motif",
+                    pattern_key="delayed_development_or_castling",
+                    phase="opening",
+                    win_prob_loss=11.0,
+                    classification="mistake",
+                )
+            )
+
+        # Leak B: only 4 games, but 2 blunders (30% each) + 1 missed win (20%) + 1 mistake (12%)
+        # -> total_win_prob_loss = 92.0 (MUST rank #1 above Leak A!)
+        leak_b_specs = [
+            (game_ids[0], 30.0, "blunder"),
+            (game_ids[1], 30.0, "blunder"),
+            (game_ids[2], 20.0, "missed_opportunity"),
+            (game_ids[3], 12.0, "mistake"),
+        ]
+        for gid, wpl, cls in leak_b_specs:
+            db.add(
+                GameErrorPattern(
+                    user_id=user.id,
+                    linked_account_id=acc.id,
+                    game_id=gid,
+                    ply_number=19,
+                    pattern_kind="strategic_motif",
+                    pattern_key="weakened_castled_king",
+                    phase="middlegame",
+                    win_prob_loss=wpl,
+                    classification=cls,
+                )
+            )
+        db.commit()
+
+    app = create_app(
+        settings=valid_settings,
+        session_factory=session_factory,
+        engine_health_fn=lambda: healthy_engine_probe,
+    )
+    client = TestClient(app)
+    resp = client.get("/api/overview/habits")
+    assert resp.status_code == 200
+    items = resp.json()["strategic_leaks"]["items"]
+    assert [it["motif_key"] for it in items] == [
+        "weakened_castled_king",
+        "delayed_development_or_castling",
+    ]
+    top = items[0]
+    assert top["distinct_games"] == 4
+    assert top["total_win_prob_loss"] == 92.0
+    assert top["blunder_count"] == 2
+    assert top["mistake_count"] == 1
+    assert top["missed_opportunity_count"] == 1
+    second = items[1]
+    assert second["distinct_games"] == 5
+    assert second["total_win_prob_loss"] == 55.0
+    assert second["blunder_count"] == 0
+    assert second["mistake_count"] == 5
+    assert second["missed_opportunity_count"] == 0

@@ -19,7 +19,8 @@ from app.analysis.scoring import (
 )
 from app.coaching.endgame import EndgameType, classify_game_endgame
 
-PATTERNS_VERSION = 1
+PATTERNS_VERSION = 2
+STRATEGIC_MOTIF_MIN_WIN_PROB_LOSS = 10.0
 
 ErrorNatureKey = Literal[
     "one_move_tactical_oversight",
@@ -81,6 +82,7 @@ class DetectedPatternRow:
     pattern_key: str
     phase: GamePhase
     win_prob_loss: float
+    classification: str | None = None
 
 
 @dataclass(frozen=True)
@@ -509,10 +511,22 @@ def _evaluate_step2_strategic_motifs(
     win_prob_loss: float,
     cp_before: int,
     is_tactical_oversight: bool,
+    classification: str | None = None,
 ) -> list[StrategicMotifKey]:
-    """Step 2: evaluate all 6 false-positive-guarded strategic motifs (FR-002, P0-2, P2-1)."""
-    # Common pre-guards: not in check, not garbage time
-    if board_prev.is_check() or win_prob_before <= 10.0 or win_prob_after >= 92.0:
+    """Step 2: evaluate all 6 false-positive-guarded strategic motifs (FR-002, P0-2, P2-1).
+
+    Severity-gated: only serious errors (`mistake`, `blunder`, `missed_opportunity`) costing
+    at least `STRATEGIC_MOTIF_MIN_WIN_PROB_LOSS` (`10.0%` win chances) are recorded as
+    strategic leaks so minor inaccuracies (`5%–9.9%`) never inflate habit counts.
+    """
+    # Common pre-guards: severe errors only, not in check, not garbage time
+    if (
+        classification not in SEVERE_ERROR_CLASSIFICATIONS
+        or win_prob_loss < STRATEGIC_MOTIF_MIN_WIN_PROB_LOSS
+        or board_prev.is_check()
+        or win_prob_before <= 10.0
+        or win_prob_after >= 92.0
+    ):
         return []
 
     color = chess.WHITE if player_color == "white" else chess.BLACK
@@ -803,7 +817,7 @@ def classify_game_patterns_and_endgame(
             v_player_captured=v_player_captured,
         )
 
-        # Step 2: 6 false-positive-guarded strategic motifs
+        # Step 2: 6 false-positive-guarded strategic motifs (severe errors >= 10% win-chance loss)
         motifs = _evaluate_step2_strategic_motifs(
             board_prev=board_prev,
             board_after=board_after,
@@ -819,6 +833,7 @@ def classify_game_patterns_and_endgame(
             win_prob_loss=ply.win_prob_loss,
             cp_before=cp_before,
             is_tactical_oversight=is_tactical,
+            classification=ply.classification,
         )
 
         # Step 3: Mutually exclusive error_nature
@@ -845,6 +860,7 @@ def classify_game_patterns_and_endgame(
                 pattern_key=error_nature,
                 phase=ply.phase,
                 win_prob_loss=round(ply.win_prob_loss, 4),
+                classification=ply.classification,
             )
         )
         for motif_key in motifs:
@@ -855,6 +871,7 @@ def classify_game_patterns_and_endgame(
                     pattern_key=motif_key,
                     phase=ply.phase,
                     win_prob_loss=round(ply.win_prob_loss, 4),
+                    classification=ply.classification,
                 )
             )
 

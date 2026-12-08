@@ -721,6 +721,7 @@ class GameErrorPattern(Base):
     pattern_key: Mapped[str] = mapped_column(String(48), nullable=False)
     phase: Mapped[str] = mapped_column(String(16), nullable=False)
     win_prob_loss: Mapped[float] = mapped_column(Float, nullable=False)
+    classification: Mapped[str | None] = mapped_column(String(24), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="error_patterns")
     linked_account: Mapped[LinkedAccount] = relationship(back_populates="error_patterns")

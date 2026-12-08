@@ -1010,6 +1010,10 @@ export interface StrategicLeakItem {
   recent_games: number;
   baseline_games: number;
   avg_win_prob_loss: number;
+  total_win_prob_loss: number;
+  blunder_count: number;
+  mistake_count: number;
+  missed_opportunity_count: number;
   confidence: EligibleConfidence;
   drilldown: GameDrilldownDescriptor;
 }

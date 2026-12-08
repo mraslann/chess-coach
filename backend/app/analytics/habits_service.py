@@ -101,6 +101,7 @@ class PatternSampleRow:
     pattern_kind: str
     pattern_key: str
     win_prob_loss: float
+    classification: str | None = None
 
 
 def _plural(count: int, singular: str, plural: str | None = None) -> str:
@@ -288,6 +289,7 @@ def _fetch_habits_rows_and_patterns(
             GameErrorPattern.pattern_kind,
             GameErrorPattern.pattern_key,
             GameErrorPattern.win_prob_loss,
+            GameErrorPattern.classification,
         )
         .select_from(GameErrorPattern)
         .join(Game, GameErrorPattern.game_id == Game.id)
@@ -305,6 +307,7 @@ def _fetch_habits_rows_and_patterns(
             pattern_kind=str(p.pattern_kind),
             pattern_key=str(p.pattern_key),
             win_prob_loss=float(p.win_prob_loss),
+            classification=str(p.classification) if p.classification is not None else None,
         )
         for p in raw_patterns
     ]
@@ -426,6 +429,9 @@ def compute_habits_from_rows(
     motif_games_ba: dict[str, set[int]] = defaultdict(set)
     motif_occurrences: dict[str, int] = defaultdict(int)
     motif_wp_loss_sum: dict[str, float] = defaultdict(float)
+    motif_blunders: dict[str, int] = defaultdict(int)
+    motif_mistakes: dict[str, int] = defaultdict(int)
+    motif_missed_opps: dict[str, int] = defaultdict(int)
 
     for pat in patterns:
         if pat.game_id not in analyzed_game_ids:
@@ -441,6 +447,12 @@ def compute_habits_from_rows(
             motif_games_ov[pat.pattern_key].add(pat.game_id)
             motif_occurrences[pat.pattern_key] += 1
             motif_wp_loss_sum[pat.pattern_key] += pat.win_prob_loss
+            if pat.classification == "blunder":
+                motif_blunders[pat.pattern_key] += 1
+            elif pat.classification == "mistake":
+                motif_mistakes[pat.pattern_key] += 1
+            elif pat.classification == "missed_opportunity":
+                motif_missed_opps[pat.pattern_key] += 1
             if pat.game_id in recent_ids:
                 motif_games_re[pat.pattern_key].add(pat.game_id)
             else:
@@ -531,7 +543,8 @@ def compute_habits_from_rows(
             below_threshold_count += 1
             continue
         occ = motif_occurrences[motif_key]
-        avg_loss = motif_wp_loss_sum[motif_key] / occ if occ > 0 else 0.0
+        total_loss = motif_wp_loss_sum[motif_key]
+        avg_loss = total_loss / occ if occ > 0 else 0.0
         recurring_leaks.append(
             {
                 "motif_key": motif_key,
@@ -543,6 +556,10 @@ def compute_habits_from_rows(
                 "recent_games": len(motif_games_re.get(motif_key, set())),
                 "baseline_games": len(motif_games_ba.get(motif_key, set())),
                 "avg_win_prob_loss": round(avg_loss, 1),
+                "total_win_prob_loss": round(total_loss, 1),
+                "blunder_count": motif_blunders[motif_key],
+                "mistake_count": motif_mistakes[motif_key],
+                "missed_opportunity_count": motif_missed_opps[motif_key],
                 "confidence": _recurring_motif_confidence(d_games),
                 "drilldown": make_dd(
                     label=f"{_plural(d_games, 'game')}: {meta.title}",
@@ -555,8 +572,8 @@ def compute_habits_from_rows(
 
     recurring_leaks.sort(
         key=lambda item: (
+            -float(item["total_win_prob_loss"]),  # type: ignore[arg-type]
             -int(item["distinct_games"]),  # type: ignore[arg-type]
-            -float(item["avg_win_prob_loss"]),  # type: ignore[arg-type]
             str(item["motif_key"]),
         )
     )

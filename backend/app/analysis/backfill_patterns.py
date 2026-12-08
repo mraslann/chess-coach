@@ -162,8 +162,12 @@ def backfill_game_patterns_and_endgames(
         sa.column("classification", sa.String),
         sa.column("top_pvs", sa.JSON),
     )
-    patterns_tbl = sa.table(
-        "game_error_patterns",
+    existing_pattern_cols = {
+        col["name"] for col in sa.inspect(conn).get_columns("game_error_patterns")
+    }
+    has_classification_col = "classification" in existing_pattern_cols
+
+    pattern_table_cols: list[sa.Column[Any]] = [
         sa.column("user_id", sa.Integer),
         sa.column("linked_account_id", sa.Integer),
         sa.column("game_id", sa.Integer),
@@ -172,7 +176,10 @@ def backfill_game_patterns_and_endgames(
         sa.column("pattern_key", sa.String),
         sa.column("phase", sa.String),
         sa.column("win_prob_loss", sa.Float),
-    )
+    ]
+    if has_classification_col:
+        pattern_table_cols.append(sa.column("classification", sa.String))
+    patterns_tbl = sa.table("game_error_patterns", *pattern_table_cols)
 
     games_backfilled = 0
     patterns_inserted = 0
@@ -365,18 +372,19 @@ def backfill_game_patterns_and_endgames(
                     }
                 )
                 for pat in classified.patterns:
-                    pattern_inserts.append(
-                        {
-                            "user_id": meta["user_id"],
-                            "linked_account_id": meta["linked_account_id"],
-                            "game_id": gid,
-                            "ply_number": pat.ply_number,
-                            "pattern_kind": pat.pattern_kind,
-                            "pattern_key": pat.pattern_key,
-                            "phase": pat.phase,
-                            "win_prob_loss": pat.win_prob_loss,
-                        }
-                    )
+                    row_payload: dict[str, object] = {
+                        "user_id": meta["user_id"],
+                        "linked_account_id": meta["linked_account_id"],
+                        "game_id": gid,
+                        "ply_number": pat.ply_number,
+                        "pattern_kind": pat.pattern_kind,
+                        "pattern_key": pat.pattern_key,
+                        "phase": pat.phase,
+                        "win_prob_loss": pat.win_prob_loss,
+                    }
+                    if has_classification_col:
+                        row_payload["classification"] = pat.classification
+                    pattern_inserts.append(row_payload)
                 games_backfilled += 1
 
             # Replace any prior patterns for this batch (idempotent across version upgrades)

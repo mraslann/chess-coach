@@ -462,6 +462,7 @@ def commit_game_analysis(
             existing.linked_account_id = game.linked_account_id
             existing.phase = pat.phase
             existing.win_prob_loss = pat.win_prob_loss
+            existing.classification = pat.classification
             reconciled_patterns.append(existing)
         else:
             reconciled_patterns.append(
@@ -474,6 +475,7 @@ def commit_game_analysis(
                     pattern_key=pat.pattern_key,
                     phase=pat.phase,
                     win_prob_loss=pat.win_prob_loss,
+                    classification=pat.classification,
                 )
             )
     game.error_patterns = reconciled_patterns

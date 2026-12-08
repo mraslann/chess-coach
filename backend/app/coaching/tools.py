@@ -951,6 +951,10 @@ def tool_query_player_patterns(
                     "distinct_games": leak.distinct_games,
                     "occurrences": leak.occurrences,
                     "avg_win_prob_loss": leak.avg_win_prob_loss,
+                    "total_win_prob_loss": leak.total_win_prob_loss,
+                    "blunder_count": leak.blunder_count,
+                    "mistake_count": leak.mistake_count,
+                    "missed_opportunity_count": leak.missed_opportunity_count,
                     "confidence": leak.confidence,
                     "coaching_cue": leak.coaching_cue,
                 }
