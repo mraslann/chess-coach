@@ -46,5 +46,5 @@ Open `http://localhost:5173` (no AI API keys required).
 
 ## Status
 
-- **Completed (Phase 1 — v1 Core Complete):** Spec 001 (`Project Foundation, Chess.com Ingestion & Board-First Studio`), Spec 002 (`Deterministic Stockfish Analysis Pipeline, Depth Slider & Move-by-Move Replay`), Spec 003 (`Player Overview & Overall vs. Recent Trends`), Spec 004 (`Interactive Game Workbench`), Spec 005 (`Provider-Agnostic AI Coach & Model Evaluation Harness`)
-- **Next (Phase 2):** Spec 006 (`Recurring Strategic Leaks & Position-Evaluation Coaching`) — followed by Spec 007 (`Mistake-Replay Drills & Verified Improvement Loop`), Spec 008 (`Lichess Ingestion Adapter & Multi-Account Support`), and Spec 009 (`Cloud Deployment Packaging & Mobile PWA`)
+- **Completed:** Spec 001 (`Project Foundation, Chess.com Ingestion & Board-First Studio`), Spec 002 (`Deterministic Stockfish Analysis Pipeline, Depth Slider & Move-by-Move Replay`), Spec 003 (`Player Overview & Overall vs. Recent Trends`), Spec 004 (`Interactive Game Workbench`), Spec 005 (`Provider-Agnostic AI Coach & Model Evaluation Harness`), Spec 006 (`Recurring Strategic Leaks, Endgame Playbook & Tilt Analytics`)
+- **Next (Phase 2):** Spec 007 (`Mistake-Replay Drills, "Quiz Me" Study & Verified Improvement Loop`) — followed by Spec 008 (`Lichess Ingestion Adapter & Multi-Account Support`), and Spec 009 (`Cloud Deployment Packaging & Mobile PWA`)

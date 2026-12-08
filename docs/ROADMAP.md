@@ -40,16 +40,17 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 ## Phase 2: Adaptive Training & Platform Expansion
 
 ### Spec 006 — Recurring Strategic Leaks, Endgame Playbook & Tilt Analytics
-- **Status:** Planned (Next)
+- **Status:** Complete (Merged — `2db405a`)
 - **Scope:** Deterministic `python-chess` + Stockfish pattern-mining and coaching across analyzed games (strictly recurrence-guarded with exact `n` and confidence thresholds so one-offs are never flagged as habits):
-  - **Recurring "Looks Equal to the Naked Eye" Strategic Leaks & Trade Discipline:** Surrendering the bishop pair for a knight on an open board, weakening a castled king with flank pawn pushes, bad trade discipline (trading down when behind, avoiding simplification when ahead, unfavorable endgame transitions), and delayed development/castling.
-  - **Tactical Blunder-Check Separation (*Checks, Captures, Threats*):** Distinguishing 1-move opponent-threat oversights (hung piece, fork, back-rank) from quiet positional/strategic leaks and deeper calculation errors.
-  - **Endgame Playbook by Endgame Type:** Accuracy and conversion breakdown across Rook, Pawn, Minor-piece, Queen, Heavy-piece, and Complex endgames, pinpointing which endgame family costs the most points with direct game drill-downs and golden-rule Coach guidance.
-  - **Tilt & Session Fatigue Detection:** Deterministic session grouping (`<= 30 min` between games) measuring score and accuracy after consecutive losses (2+ loss streaks) and deep into long sessions (game 6+), sample-guarded with drill-downs.
-  - **Overview & Coach Integration:** Clean, restrained Overview drill-downs and `query_player_patterns` enrichment so the AI Coach teaches position evaluation and concrete habits grounded strictly in your recurring games.
+  - **Recurring "Looks Equal to the Naked Eye" Strategic Leaks & Trade Discipline:** Surrendering the bishop pair for a knight on an open board, weakening a castled king with shield pawn pushes, bad trade discipline (trading down when behind, avoiding simplification when ahead, unfavorable endgame transitions), and delayed development/castling, gated to `>= 3` distinct games.
+  - **Tactical Blunder-Check Separation (*Checks, Captures, Threats*):** Distinguishing 1-move opponent-threat oversights (hung piece, fork, back-rank) from quiet positional leaks and deeper calculation errors via `net_opp_gain` SEE accounting.
+  - **Endgame Playbook by Endgame Type:** Accuracy, winning conversion, and defensive save breakdown across Rook, Pawn, Minor-piece, Rook + Minor, and Queen endgames with expandable ~1500 golden rules, pitfalls, and slipped-winning game drill-downs.
+  - **Tilt & Session Fatigue Detection:** True live inter-game session grouping (`<= 30 min` break between `played_at` and next `started_at`, excluding `daily`) measuring score, rating net change, and accuracy after 2+ consecutive losses and deep into sessions (`game 6+`), sample-guarded (`n >= 10`) with drill-downs.
+  - **Overview `Habits` Sub-Tab & Coach Integration:** Calm 5th Overview lens (`Summary | Openings | Performance | Habits | Coach`), move-level drill-down landing, reversible migration `0005_strategic_leaks_tilt` with zero-Stockfish backfill, and `query_player_patterns` Coach enrichment.
+- **Exit Criteria:** 176 backend + 33 frontend tests passing, live Postgres 16 `0004 → 0005 → 0004 → 0005` + `ON DELETE CASCADE` + zero-Stockfish backfill verified, independent Gate 2 review APPROVED, and Playwright desktop/mobile/drilldown visual QA clean.
 
 ### Spec 007 — Mistake-Replay Drills, "Quiz Me" Study & Verified Improvement Loop
-- **Status:** Future
+- **Status:** Planned (Next)
 - **Scope:** Guided **"Quiz me on my mistakes"** mode inside any analyzed game (hiding engine answers while you find the fix), spaced-repetition drills generated directly from recurring tactical, positional, and endgame weakness positions identified in Specs 003 and 006, interactive play-out drills against Stockfish, and longitudinal tracking measuring whether those error patterns actually decline in subsequent live Chess.com games.
 
 ### Spec 008 — Lichess Ingestion Adapter & Multi-Account Support
