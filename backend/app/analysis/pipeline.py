@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -14,6 +14,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
+from app.analysis.patterns import (
+    DetectedPatternRow,
+    PatternPlyInput,
+    classify_game_patterns_and_endgame,
+)
 from app.analysis.scoring import (
     GamePhase,
     GameSummaryMetrics,
@@ -30,7 +35,7 @@ from app.analysis.scoring import (
     win_prob_for_side,
 )
 from app.engine.uci_analyzer import EngineAnalyzer
-from app.models import AnalysisJob, Game, GameAnalysisSummary, utc_now
+from app.models import AnalysisJob, Game, GameAnalysisSummary, GameErrorPattern, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +95,7 @@ class GameAnalysisOutput:
 
     summary: GameSummaryMetrics
     plies: list[AnalyzedPlyResult]
+    patterns: tuple[DetectedPatternRow, ...] = ()
 
 
 def analyze_game_snapshot(
@@ -115,7 +121,27 @@ def analyze_game_snapshot(
             initial_eval_win_prob_white=None,
             plies=[],
         )
-        return GameAnalysisOutput(summary=summary, plies=[])
+        classified_empty = classify_game_patterns_and_endgame(
+            initial_fen=snapshot.initial_fen,
+            player_color=snapshot.player_color,
+            initial_eval_cp=None,
+            initial_eval_mate=None,
+            initial_eval_win_prob_white=None,
+            plies=[],
+        )
+        summary = replace(
+            summary,
+            endgame_entry_type=classified_empty.endgame_entry_type,
+            endgame_final_type=classified_empty.endgame_final_type,
+            endgame_entry_ply=classified_empty.endgame_entry_ply,
+            endgame_peak_wp=classified_empty.endgame_peak_wp,
+            endgame_worst_wp=classified_empty.endgame_worst_wp,
+            tactical_oversight_count=classified_empty.tactical_oversight_count,
+            positional_leak_count=classified_empty.positional_leak_count,
+            calculation_error_count=classified_empty.calculation_error_count,
+            patterns_version=classified_empty.patterns_version,
+        )
+        return GameAnalysisOutput(summary=summary, plies=[], patterns=())
 
     board = chess.Board(snapshot.initial_fen) if snapshot.initial_fen else chess.Board()
     game_token = object()
@@ -132,6 +158,7 @@ def analyze_game_snapshot(
 
     analyzed_plies: list[AnalyzedPlyResult] = []
     scored_inputs: list[ScoredPlyInput] = []
+    pattern_inputs: list[PatternPlyInput] = []
     previous_phase: GamePhase | None = None
 
     for idx, ply in enumerate(snapshot.plies, start=1):
@@ -158,6 +185,7 @@ def analyze_game_snapshot(
                 f"for game {snapshot.game_id}."
             )
         board.push(move)
+        fen_after = board.fen()
 
         # Evaluate post-move position B_k: MultiPV=1 on final position B_P (FR-008)
         next_multipv = 1 if idx == total_plies else multipv
@@ -242,6 +270,23 @@ def analyze_game_snapshot(
                 is_time_trouble=time_trouble,
             )
         )
+        # Strictly persisted-ply inputs (never unpersisted B_N.top_pvs) for 100% backfill parity
+        pattern_inputs.append(
+            PatternPlyInput(
+                ply_number=ply.ply_number,
+                side_to_move=ply.side_to_move,
+                uci=ply.uci,
+                fen=fen_after,
+                eval_cp=after_eval.eval_cp,
+                eval_mate=after_eval.eval_mate,
+                eval_win_prob_white=after_eval.eval_win_prob_white,
+                win_prob_loss=win_prob_loss,
+                best_move_uci=best_move_uci,
+                phase=phase,
+                classification=classification,
+                top_pvs=top_pvs_payload,
+            )
+        )
 
         prev_eval = after_eval
 
@@ -263,7 +308,27 @@ def analyze_game_snapshot(
         initial_eval_win_prob_white=eval_b0.eval_win_prob_white,
         plies=scored_inputs,
     )
-    return GameAnalysisOutput(summary=summary, plies=analyzed_plies)
+    classified = classify_game_patterns_and_endgame(
+        initial_fen=snapshot.initial_fen,
+        player_color=snapshot.player_color,
+        initial_eval_cp=eval_b0.eval_cp,
+        initial_eval_mate=eval_b0.eval_mate,
+        initial_eval_win_prob_white=eval_b0.eval_win_prob_white,
+        plies=pattern_inputs,
+    )
+    summary = replace(
+        summary,
+        endgame_entry_type=classified.endgame_entry_type,
+        endgame_final_type=classified.endgame_final_type,
+        endgame_entry_ply=classified.endgame_entry_ply,
+        endgame_peak_wp=classified.endgame_peak_wp,
+        endgame_worst_wp=classified.endgame_worst_wp,
+        tactical_oversight_count=classified.tactical_oversight_count,
+        positional_leak_count=classified.positional_leak_count,
+        calculation_error_count=classified.calculation_error_count,
+        patterns_version=classified.patterns_version,
+    )
+    return GameAnalysisOutput(summary=summary, plies=analyzed_plies, patterns=classified.patterns)
 
 
 def commit_game_analysis(
@@ -282,7 +347,11 @@ def commit_game_analysis(
     """
     game = db.scalar(
         select(Game)
-        .options(selectinload(Game.plies), selectinload(Game.analysis_summary))
+        .options(
+            selectinload(Game.plies),
+            selectinload(Game.analysis_summary),
+            selectinload(Game.error_patterns),
+        )
         .where(Game.id == game_id)
         .with_for_update()
     )
@@ -364,6 +433,30 @@ def commit_game_analysis(
     summary_row.worst_win_prob = summary_data.worst_win_prob
     summary_row.peak_advantage_cp = summary_data.peak_advantage_cp
     summary_row.worst_deficit_cp = summary_data.worst_deficit_cp
+    summary_row.endgame_entry_type = summary_data.endgame_entry_type
+    summary_row.endgame_final_type = summary_data.endgame_final_type
+    summary_row.endgame_entry_ply = summary_data.endgame_entry_ply
+    summary_row.endgame_peak_wp = summary_data.endgame_peak_wp
+    summary_row.endgame_worst_wp = summary_data.endgame_worst_wp
+    summary_row.tactical_oversight_count = summary_data.tactical_oversight_count
+    summary_row.positional_leak_count = summary_data.positional_leak_count
+    summary_row.calculation_error_count = summary_data.calculation_error_count
+    summary_row.patterns_version = summary_data.patterns_version
+
+    # Atomically replace prior error patterns on commit flush (FR-005, zero premature lock)
+    game.error_patterns = [
+        GameErrorPattern(
+            user_id=game.user_id,
+            linked_account_id=game.linked_account_id,
+            game_id=game.id,
+            ply_number=pat.ply_number,
+            pattern_kind=pat.pattern_kind,
+            pattern_key=pat.pattern_key,
+            phase=pat.phase,
+            win_prob_loss=pat.win_prob_loss,
+        )
+        for pat in output.patterns
+    ]
 
     game.analysis_status = "analyzed"
     job.status = "completed"

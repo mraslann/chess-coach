@@ -396,6 +396,7 @@ class SyncManager:
                 platform=parsed.platform,
                 external_game_id=parsed.external_game_id,
                 external_url=parsed.external_url,
+                started_at=parsed.started_at,
                 played_at=parsed.played_at,
                 time_class=parsed.time_class,
                 time_control=parsed.time_control,

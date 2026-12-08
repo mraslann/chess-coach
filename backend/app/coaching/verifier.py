@@ -293,12 +293,22 @@ def match_verified_drilldown(
         )
         return None
 
-    # Match by label, opening_family, phase, conversion/defense bucket, or time_trouble
+    # Match by label, opening_family, phase, conversion/defense bucket, time_trouble, or Habits keys
     if isinstance(raw_drilldown, str):
         needle = raw_drilldown.strip().lower()
         for desc in allowed_drilldowns:
-            if desc.label.lower() == needle or (
-                desc.opening_family and desc.opening_family.lower() == needle
+            if (
+                desc.label.lower() == needle
+                or (desc.opening_family and desc.opening_family.lower() == needle)
+                or (desc.strategic_motif and desc.strategic_motif.lower() == needle)
+                or (desc.error_nature and desc.error_nature.lower() == needle)
+                or (
+                    desc.endgame_type
+                    and desc.endgame_conversion_bucket is None
+                    and desc.endgame_type.lower() == needle
+                )
+                or (desc.tilt_bucket and desc.tilt_bucket.lower() == needle)
+                or (desc.session_bucket and desc.session_bucket.lower() == needle)
             ):
                 counter.drilldowns_verified += 1
                 return desc
@@ -314,9 +324,52 @@ def match_verified_drilldown(
         conv = str(raw_drilldown.get("conversion_bucket") or "").strip().lower()
         defn = str(raw_drilldown.get("defense_bucket") or "").strip().lower()
         tt_only = bool(raw_drilldown.get("time_trouble_only", False))
+        strategic_motif = str(raw_drilldown.get("strategic_motif") or "").strip().lower()
+        error_nature = str(raw_drilldown.get("error_nature") or "").strip().lower()
+        endgame_type = str(raw_drilldown.get("endgame_type") or "").strip().lower()
+        endgame_conv = str(raw_drilldown.get("endgame_conversion_bucket") or "").strip().lower()
+        tilt_bucket = str(raw_drilldown.get("tilt_bucket") or "").strip().lower()
+        session_bucket = str(raw_drilldown.get("session_bucket") or "").strip().lower()
 
         for desc in allowed_drilldowns:
             if label and desc.label.lower() == label:
+                counter.drilldowns_verified += 1
+                return desc
+            if (
+                strategic_motif
+                and desc.strategic_motif
+                and desc.strategic_motif.lower() == strategic_motif
+            ):
+                counter.drilldowns_verified += 1
+                return desc
+            if (
+                error_nature
+                and desc.error_nature
+                and desc.error_nature.lower() == error_nature
+            ):
+                counter.drilldowns_verified += 1
+                return desc
+            # P1-2: strict non-colliding (endgame_type, endgame_conversion_bucket) pair match
+            if (
+                endgame_type
+                and desc.endgame_type
+                and desc.endgame_type.lower() == endgame_type
+                and (desc.endgame_conversion_bucket or "").lower() == endgame_conv
+            ):
+                counter.drilldowns_verified += 1
+                return desc
+            if (
+                tilt_bucket
+                and desc.tilt_bucket
+                and desc.tilt_bucket.lower() == tilt_bucket
+            ):
+                counter.drilldowns_verified += 1
+                return desc
+            if (
+                session_bucket
+                and desc.session_bucket
+                and desc.session_bucket.lower() == session_bucket
+            ):
                 counter.drilldowns_verified += 1
                 return desc
             if (

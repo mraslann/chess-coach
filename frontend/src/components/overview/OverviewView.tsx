@@ -1,5 +1,10 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, SlidersHorizontal } from "lucide-react";
+import {
+  getErrorMessage,
+  getOverviewHabits,
+  isAbortError,
+} from "../../api/client";
 import type {
   AnalysisStatus,
   CoachStatusResponse,
@@ -7,6 +12,7 @@ import type {
   LinkedAccountSummary,
   OverviewColorFilter,
   OverviewFilterSlice,
+  OverviewHabitsResponse,
   OverviewRatedScope,
   OverviewResponse,
   OverviewTimeClassFilter,
@@ -21,6 +27,7 @@ import { CoachSetupPrompt } from "../coach/CoachSetupPrompt";
 import { OverviewCoachBrief } from "../coach/OverviewCoachBrief";
 import { ArchiveTrendsSection } from "./ArchiveTrendsSection";
 import { EngineTrendsSection } from "./EngineTrendsSection";
+import { HabitsView } from "./HabitsView";
 import { KeySignalsSection } from "./KeySignalsSection";
 import { OpeningsSection } from "./OpeningsSection";
 import { RatingTrajectoryChart } from "./RatingTrajectoryChart";
@@ -81,6 +88,7 @@ const OVERVIEW_SECTION_TABS: { value: OverviewSectionTab; label: string }[] = [
   { value: "summary", label: "Summary" },
   { value: "openings", label: "Openings" },
   { value: "performance", label: "Performance" },
+  { value: "habits", label: "Habits" },
   { value: "coach", label: "Coach" },
 ];
 
@@ -132,6 +140,89 @@ export function OverviewView({
     }
   };
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  // Slice-scoped Habits fetching with stale-request isolation & background refresh (P2-3)
+  const [habitsData, setHabitsData] = useState<OverviewHabitsResponse | null>(
+    null
+  );
+  const [habitsLoading, setHabitsLoading] = useState(false);
+  const [habitsRefreshing, setHabitsRefreshing] = useState(false);
+  const [habitsError, setHabitsError] = useState<string | null>(null);
+  const [habitsRetryNonce, setHabitsRetryNonce] = useState(0);
+  const habitsAbortRef = useRef<AbortController | null>(null);
+  const habitsLoadedKeyRef = useRef<string | null>(null);
+
+  const overallGamesDep = data?.partition.overall_games ?? 0;
+  const overallAnalyzedDep = data?.partition.overall_analyzed ?? 0;
+  const snapshotMaxGameIdDep = data?.partition.snapshot_max_game_id ?? null;
+
+  const habitsSliceVersionKey = [
+    filters.time_class,
+    filters.color,
+    filters.rated,
+    filters.window,
+    overallGamesDep,
+    overallAnalyzedDep,
+    snapshotMaxGameIdDep ?? "none",
+    habitsRetryNonce,
+  ].join("|");
+
+  const loadHabits = useCallback(
+    async (
+      targetFilters: OverviewFilterSlice,
+      targetKey: string,
+      hasExistingData: boolean
+    ) => {
+      habitsAbortRef.current?.abort();
+      const controller = new AbortController();
+      habitsAbortRef.current = controller;
+
+      if (hasExistingData) {
+        setHabitsRefreshing(true);
+      } else {
+        setHabitsLoading(true);
+      }
+      setHabitsError(null);
+
+      try {
+        const res = await getOverviewHabits(targetFilters, controller.signal);
+        if (controller.signal.aborted) return;
+        habitsLoadedKeyRef.current = targetKey;
+        setHabitsData(res);
+      } catch (err) {
+        if (isAbortError(err) || controller.signal.aborted) return;
+        setHabitsError(
+          getErrorMessage(err, "Couldn't load habits diagnostics.")
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setHabitsLoading(false);
+          setHabitsRefreshing(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (sectionTab !== "habits" || !data || data.partition.overall_games === 0) {
+      return;
+    }
+    if (habitsLoadedKeyRef.current === habitsSliceVersionKey) {
+      return;
+    }
+    void loadHabits(filters, habitsSliceVersionKey, habitsData !== null);
+    return () => {
+      habitsAbortRef.current?.abort();
+    };
+  }, [
+    sectionTab,
+    data,
+    filters,
+    habitsSliceVersionKey,
+    habitsData,
+    loadHabits,
+  ]);
 
   const mobileFilterSummary = [
     formatWindowLabel(filters.window),
@@ -545,6 +636,25 @@ export function OverviewView({
                 analysisStatus={analysisStatus}
                 analysisBusy={analysisBusy}
                 analysisError={analysisError}
+                onAnalyzeLatest50={onAnalyzeLatest50}
+                onResumeAnalysis={onResumeAnalysis}
+                onDrilldown={onDrilldown}
+              />
+            )}
+
+            {sectionTab === "habits" && (
+              <HabitsView
+                data={habitsData}
+                loading={habitsLoading}
+                refreshing={habitsRefreshing}
+                error={habitsError}
+                analysisStatus={analysisStatus}
+                analysisBusy={analysisBusy}
+                analysisError={analysisError}
+                onRetry={() => {
+                  habitsLoadedKeyRef.current = null;
+                  setHabitsRetryNonce((n) => n + 1);
+                }}
                 onAnalyzeLatest50={onAnalyzeLatest50}
                 onResumeAnalysis={onResumeAnalysis}
                 onDrilldown={onDrilldown}

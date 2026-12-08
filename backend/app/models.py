@@ -88,6 +88,9 @@ class User(Base):
     coaching_threads: Mapped[list[CoachingThread]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    error_patterns: Mapped[list[GameErrorPattern]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class LinkedAccount(Base):
@@ -135,6 +138,9 @@ class LinkedAccount(Base):
         back_populates="linked_account", cascade="all, delete-orphan"
     )
     coaching_messages: Mapped[list[CoachingMessage]] = relationship(
+        back_populates="linked_account", cascade="all, delete-orphan"
+    )
+    error_patterns: Mapped[list[GameErrorPattern]] = relationship(
         back_populates="linked_account", cascade="all, delete-orphan"
     )
 
@@ -251,6 +257,7 @@ class Game(Base):
     platform: Mapped[str] = mapped_column(String(32), nullable=False)
     external_game_id: Mapped[str] = mapped_column(String(255), nullable=False)
     external_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     played_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, index=True)
     time_class: Mapped[str] = mapped_column(String(16), nullable=False)
     time_control: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -301,6 +308,11 @@ class Game(Base):
     coaching_threads: Mapped[list[CoachingThread]] = relationship(
         back_populates="game",
         cascade="all, delete-orphan",
+    )
+    error_patterns: Mapped[list[GameErrorPattern]] = relationship(
+        back_populates="game",
+        cascade="all, delete-orphan",
+        order_by="(GameErrorPattern.ply_number, GameErrorPattern.id)",
     )
 
 
@@ -539,6 +551,55 @@ class GameAnalysisSummary(Base):
             "worst_deficit_cp IS NULL OR (worst_deficit_cp >= -1000 AND worst_deficit_cp <= 1000)",
             name="ck_game_analysis_summaries_worst_deficit_cp",
         ),
+        # Spec 006 endgame & error-nature rollup constraints + indexes
+        CheckConstraint(
+            "endgame_entry_type IS NULL OR endgame_entry_type IN "
+            "('Non-endgame', 'Pawn', 'Rook', 'Minor-piece', 'Rook+Minor', 'Queen')",
+            name="ck_game_analysis_summaries_endgame_entry_type",
+        ),
+        CheckConstraint(
+            "endgame_final_type IS NULL OR endgame_final_type IN "
+            "('Non-endgame', 'Pawn', 'Rook', 'Minor-piece', 'Rook+Minor', 'Queen')",
+            name="ck_game_analysis_summaries_endgame_final_type",
+        ),
+        CheckConstraint(
+            "endgame_entry_ply IS NULL OR endgame_entry_ply >= 1",
+            name="ck_game_analysis_summaries_endgame_entry_ply",
+        ),
+        CheckConstraint(
+            "endgame_peak_wp IS NULL OR (endgame_peak_wp >= 0.0 AND endgame_peak_wp <= 100.0)",
+            name="ck_game_analysis_summaries_endgame_peak_wp",
+        ),
+        CheckConstraint(
+            "endgame_worst_wp IS NULL OR (endgame_worst_wp >= 0.0 AND endgame_worst_wp <= 100.0)",
+            name="ck_game_analysis_summaries_endgame_worst_wp",
+        ),
+        CheckConstraint(
+            "tactical_oversight_count IS NULL OR tactical_oversight_count >= 0",
+            name="ck_game_analysis_summaries_tactical_oversight_count",
+        ),
+        CheckConstraint(
+            "positional_leak_count IS NULL OR positional_leak_count >= 0",
+            name="ck_game_analysis_summaries_positional_leak_count",
+        ),
+        CheckConstraint(
+            "calculation_error_count IS NULL OR calculation_error_count >= 0",
+            name="ck_game_analysis_summaries_calculation_error_count",
+        ),
+        CheckConstraint(
+            "patterns_version IS NULL OR patterns_version >= 1",
+            name="ck_game_analysis_summaries_patterns_version",
+        ),
+        Index(
+            "ix_game_analysis_summaries_endgame_entry_type",
+            "endgame_entry_type",
+            "game_id",
+        ),
+        Index(
+            "ix_game_analysis_summaries_endgame_final_type",
+            "endgame_final_type",
+            "game_id",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -582,7 +643,88 @@ class GameAnalysisSummary(Base):
     peak_advantage_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
     worst_deficit_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Spec 006 deterministic endgame & error-nature rollups
+    endgame_entry_type: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    endgame_final_type: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    endgame_entry_ply: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    endgame_peak_wp: Mapped[float | None] = mapped_column(Float, nullable=True)
+    endgame_worst_wp: Mapped[float | None] = mapped_column(Float, nullable=True)
+    tactical_oversight_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    positional_leak_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    calculation_error_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    patterns_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     game: Mapped[Game] = relationship(back_populates="analysis_summary")
+
+
+class GameErrorPattern(Base):
+    """Persisted deterministic per-ply error-nature and strategic-motif records (Spec 006)."""
+
+    __tablename__ = "game_error_patterns"
+    __table_args__ = (
+        UniqueConstraint(
+            "game_id",
+            "ply_number",
+            "pattern_kind",
+            "pattern_key",
+            name="uq_game_error_patterns_game_ply_kind_key",
+        ),
+        Index(
+            "ix_game_error_patterns_user_kind_key_game",
+            "user_id",
+            "pattern_kind",
+            "pattern_key",
+            "game_id",
+        ),
+        Index(
+            "ix_game_error_patterns_user_account_game",
+            "user_id",
+            "linked_account_id",
+            "game_id",
+        ),
+        CheckConstraint("ply_number >= 1", name="ck_game_error_patterns_ply_number"),
+        CheckConstraint(
+            "pattern_kind IN ('error_nature', 'strategic_motif')",
+            name="ck_game_error_patterns_pattern_kind",
+        ),
+        CheckConstraint(
+            "(pattern_kind = 'error_nature' AND pattern_key IN "
+            "('one_move_tactical_oversight', 'quiet_positional_leak', 'deeper_calculation_error')) "
+            "OR (pattern_kind = 'strategic_motif' AND pattern_key IN "
+            "('gave_up_bishop_pair_open', 'weakened_castled_king', 'traded_down_when_behind', "
+            "'avoided_simplification_when_ahead', 'bad_endgame_transition', "
+            "'delayed_development_or_castling'))",
+            name="ck_game_error_patterns_kind_key",
+        ),
+        CheckConstraint(
+            "phase IN ('opening', 'middlegame', 'endgame')",
+            name="ck_game_error_patterns_phase",
+        ),
+        CheckConstraint(
+            "win_prob_loss >= 0.0 AND win_prob_loss <= 100.0",
+            name="ck_game_error_patterns_win_prob_loss",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    linked_account_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("linked_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    game_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ply_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    pattern_kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    pattern_key: Mapped[str] = mapped_column(String(48), nullable=False)
+    phase: Mapped[str] = mapped_column(String(16), nullable=False)
+    win_prob_loss: Mapped[float] = mapped_column(Float, nullable=False)
+
+    user: Mapped[User] = relationship(back_populates="error_patterns")
+    linked_account: Mapped[LinkedAccount] = relationship(back_populates="error_patterns")
+    game: Mapped[Game] = relationship(back_populates="error_patterns")
 
 
 class GameCoachingReview(Base):

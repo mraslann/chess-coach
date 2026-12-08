@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import unquote, urlparse
 
@@ -34,6 +34,60 @@ _SAN_TOKEN_RE = re.compile(
     r"^([NBKRQ]?[a-h]?[1-8]?x?[a-h][1-8](?:=?[NBRQ])?|O-O-O|O-O|0-0-0|0-0)[+#]?$"
 )
 _RESULT_TOKENS = frozenset({"1-0", "0-1", "1/2-1/2", "*"})
+_PGN_HEADER_TAG_RE = re.compile(r'\[([A-Za-z0-9_]+)\s+"([^"]*)"\]')
+_MAX_LIVE_GAME_DURATION_SEC = 86400.0  # 24h sanity cap for live games
+
+
+def extract_pgn_started_at(
+    pgn_prefix: str | None,
+    played_at: datetime,
+    *,
+    time_class: str | None = None,
+) -> datetime | None:
+    """Fast header-prefix regex extraction of UTC start timestamp validated against `played_at`.
+
+    Handles UTC midnight rollover (e.g. game started 23:55 UTC, ended 00:10 UTC next day)
+    and rejects implausible durations (< 0s or > 24h for live games).
+    """
+    if not pgn_prefix or (time_class and time_class.strip().lower() == "daily"):
+        return None
+
+    headers: dict[str, str] = {}
+    for match in _PGN_HEADER_TAG_RE.finditer(pgn_prefix[:1024]):
+        key, val = match.group(1), match.group(2).strip()
+        if key not in headers:
+            headers[key] = val
+
+    time_val = headers.get("StartTime") or headers.get("UTCTime") or ""
+    date_val = headers.get("UTCDate") or headers.get("Date") or headers.get("EndDate") or ""
+    if not time_val or "?" in time_val or not date_val or "?" in date_val:
+        return None
+
+    try:
+        candidate = datetime.strptime(f"{date_val} {time_val}", "%Y.%m.%d %H:%M:%S").replace(
+            tzinfo=UTC
+        )
+    except ValueError:
+        return None
+
+    played_utc = (
+        played_at.replace(tzinfo=UTC)
+        if played_at.tzinfo is None
+        else played_at.astimezone(UTC)
+    )
+
+    # Midnight rollover: if StartTime on EndDate/UTCDate falls after played_at, try previous UTC day
+    if candidate > played_utc:
+        rolled = candidate - timedelta(days=1)
+        delta_rolled = (played_utc - rolled).total_seconds()
+        if 0.0 <= delta_rolled <= _MAX_LIVE_GAME_DURATION_SEC:
+            return rolled
+        return None
+
+    delta_sec = (played_utc - candidate).total_seconds()
+    if 0.0 <= delta_sec <= _MAX_LIVE_GAME_DURATION_SEC:
+        return candidate
+    return None
 
 
 def _find_unrecognized_movetext_tokens(raw_pgn: str) -> list[str]:
@@ -383,6 +437,7 @@ def parse_chesscom_game(
         :64
     ]
     time_class = _infer_time_class(raw_game, time_control)
+    started_at = extract_pgn_started_at(raw_pgn, played_at, time_class=time_class)
     increment_sec = parse_increment_seconds(time_control)
     rated = bool(raw_game.get("rated", True))
 
@@ -468,5 +523,6 @@ def parse_chesscom_game(
         ply_count=len(plies),
         pgn=raw_pgn,
         plies=plies,
+        started_at=started_at,
     )
     return ParseOutcome(status="ok", game=parsed_game)

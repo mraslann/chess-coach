@@ -169,6 +169,25 @@ def build_drilldown_descriptor(
     | None = None,
     defense_bucket: Literal["worse_all", "worse_saved", "worse_lost"] | None = None,
     time_trouble_only: bool = False,
+    error_nature: Literal[
+        "one_move_tactical_oversight",
+        "quiet_positional_leak",
+        "deeper_calculation_error",
+    ]
+    | None = None,
+    strategic_motif: Literal[
+        "gave_up_bishop_pair_open",
+        "weakened_castled_king",
+        "traded_down_when_behind",
+        "avoided_simplification_when_ahead",
+        "bad_endgame_transition",
+        "delayed_development_or_castling",
+    ]
+    | None = None,
+    endgame_type: Literal["Rook", "Pawn", "Minor-piece", "Rook+Minor", "Queen"] | None = None,
+    endgame_conversion_bucket: Literal["winning_unconverted"] | None = None,
+    tilt_bucket: Literal["after_2_plus_losses", "non_tilt"] | None = None,
+    session_bucket: Literal["game_6_plus", "games_1_to_3"] | None = None,
 ) -> dict[str, object]:
     """Build a canonical GameDrilldownDescriptor matching GET /api/games 1:1 (FR-014)."""
     window_min_played_at: datetime | None = None
@@ -215,6 +234,12 @@ def build_drilldown_descriptor(
         "conversion_bucket": conversion_bucket,
         "defense_bucket": defense_bucket,
         "time_trouble_only": time_trouble_only,
+        "error_nature": error_nature,
+        "strategic_motif": strategic_motif,
+        "endgame_type": endgame_type,
+        "endgame_conversion_bucket": endgame_conversion_bucket,
+        "tilt_bucket": tilt_bucket,
+        "session_bucket": session_bucket,
     }
 
 

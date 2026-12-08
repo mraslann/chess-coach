@@ -10,6 +10,11 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
+from app.analytics.endgame_playbook import (
+    STRATEGIC_MOTIF_CATALOG,
+    get_endgame_playbook,
+)
+from app.analytics.habits_service import get_player_habits
 from app.analytics.overview_service import get_player_overview
 from app.coaching.clock_diagnostics import (
     compute_game_clock_diagnostics,
@@ -28,8 +33,8 @@ from app.engine.interactive_evaluator import (
     PositionValidationError,
     build_validated_board,
 )
-from app.models import Game
-from app.schemas import GameDrilldownDescriptor, OverviewResponse
+from app.models import Game, utc_now
+from app.schemas import GameDrilldownDescriptor, OverviewHabitsResponse, OverviewResponse
 
 
 @dataclass
@@ -54,11 +59,14 @@ class ToolExecutionContext:
     locked_slice_key: tuple[str, str, str, str] | None = None
     locked_overview: OverviewResponse | None = None
     locked_repertoire: dict[str, object] | None = None
+    locked_habits: OverviewHabitsResponse | None = None
     locked_allowed_drilldowns: list[GameDrilldownDescriptor] | None = None
 
     @staticmethod
     def _extract_drilldowns(
-        overview: OverviewResponse, repertoire: dict[str, object]
+        overview: OverviewResponse,
+        repertoire: dict[str, object],
+        habits: OverviewHabitsResponse | None = None,
     ) -> list[GameDrilldownDescriptor]:
         descriptors: list[GameDrilldownDescriptor] = [
             overview.archive.record.recent_drilldown,
@@ -90,6 +98,20 @@ class ToolExecutionContext:
             for entry in repertoire.get(mode_key, []):  # type: ignore[union-attr]
                 if isinstance(entry, dict) and entry.get("drilldown"):
                     descriptors.append(GameDrilldownDescriptor.model_validate(entry["drilldown"]))
+        if habits is not None:
+            for en_item in habits.tactical_vs_positional.items:
+                descriptors.append(en_item.drilldown)
+            for sl_item in habits.strategic_leaks.items:
+                descriptors.append(sl_item.drilldown)
+            for eg_item in habits.endgame_playbook.items:
+                descriptors.append(eg_item.drilldown)
+                descriptors.append(eg_item.unconverted_drilldown)
+            if habits.tilt_and_fatigue.tilt is not None:
+                descriptors.append(habits.tilt_and_fatigue.tilt.drilldown)
+                descriptors.append(habits.tilt_and_fatigue.tilt.comparison_drilldown)
+            if habits.tilt_and_fatigue.session_fatigue is not None:
+                descriptors.append(habits.tilt_and_fatigue.session_fatigue.drilldown)
+                descriptors.append(habits.tilt_and_fatigue.session_fatigue.comparison_drilldown)
         return descriptors
 
     def lock_overview_snapshot(
@@ -101,23 +123,30 @@ class ToolExecutionContext:
         window: str,
         overview: OverviewResponse,
         repertoire: dict[str, object],
+        habits: OverviewHabitsResponse | None = None,
     ) -> list[GameDrilldownDescriptor]:
-        """Freeze the generation-time snapshot overview & drill-down whitelist for this turn."""
-        descriptors = self._extract_drilldowns(overview, repertoire)
+        """Freeze the generation-time snapshot overview, habits & drill-down whitelist."""
+        descriptors = self._extract_drilldowns(overview, repertoire, habits)
         self.locked_slice_key = (time_class, color, rated, window)
         self.locked_overview = overview
         self.locked_repertoire = repertoire
+        self.locked_habits = habits
         self.locked_allowed_drilldowns = list(descriptors)
         self.last_overview = overview
         self.allowed_drilldowns = list(descriptors)
         return list(descriptors)
 
-    def register_overview(self, overview: OverviewResponse, repertoire: dict[str, object]) -> None:
+    def register_overview(
+        self,
+        overview: OverviewResponse,
+        repertoire: dict[str, object],
+        habits: OverviewHabitsResponse | None = None,
+    ) -> None:
         """Record an Overview lookup unless a generation-time snapshot is locked."""
         if self.locked_allowed_drilldowns is not None:
             return
         self.last_overview = overview
-        self.allowed_drilldowns = self._extract_drilldowns(overview, repertoire)
+        self.allowed_drilldowns = self._extract_drilldowns(overview, repertoire, habits)
 
 
 TOOL_DEFINITIONS: list[LLMToolDefinition] = [
@@ -182,7 +211,8 @@ TOOL_DEFINITIONS: list[LLMToolDefinition] = [
         name="get_game_context",
         description=(
             "Fetch deterministic persisted details for one of the player's games: metadata, "
-            "analysis summary, phase accuracies, monotonic endgame type, critical moments, "
+            "analysis summary, phase accuracies, monotonic endgame type and golden playbook "
+            "rules, tactical vs. positional error patterns and strategic leaks, critical moments, "
             "clock/long-think diagnostics (justified vs. wasted thinks), and surrounding moves."
         ),
         parameters={
@@ -206,8 +236,10 @@ TOOL_DEFINITIONS: list[LLMToolDefinition] = [
         name="query_player_patterns",
         description=(
             "Query deterministic Player Overview aggregates (Recent vs. Prior Baseline), "
-            "sample sizes (n), confidence guards, KeySignals, phase/conversion/clock "
-            "metrics, and disjoint 4-mode Opening Repertoire diagnostics."
+            "sample sizes (n), confidence guards, KeySignals, phase/conversion/clock metrics, "
+            "disjoint 4-mode Opening Repertoire diagnostics, AND Spec 006 Habits diagnostics "
+            "(tactical vs. positional error split, recurrence-guarded recurring strategic leaks, "
+            "Endgame Playbook breakdown by type, and sample-guarded Tilt & Session Fatigue)."
         ),
         parameters={
             "type": "object",
@@ -481,7 +513,11 @@ def tool_get_game_context(
     with ctx.session_factory() as db:
         game = db.scalar(
             select(Game)
-            .options(selectinload(Game.plies), selectinload(Game.analysis_summary))
+            .options(
+                selectinload(Game.plies),
+                selectinload(Game.analysis_summary),
+                selectinload(Game.error_patterns),
+            )
             .where(
                 Game.id == game_id,
                 Game.user_id == ctx.user_id,
@@ -492,6 +528,7 @@ def tool_get_game_context(
             return {"ok": False, "error": "Game not found for the active linked account."}
         plies = list(game.plies)
         summary = game.analysis_summary
+        error_patterns = list(game.error_patterns)
     is_analyzed = game.analysis_status == "analyzed" and summary is not None
 
     endgame_info = (
@@ -609,6 +646,80 @@ def tool_get_game_context(
             for m in items[:5]
         ]
 
+    # Spec 006 deterministic error patterns & endgame playbook cues for this game
+    game_error_patterns_payload: dict[str, Any] | None = None
+    endgame_playbook_payload: dict[str, Any] | None = None
+    if is_analyzed and summary is not None:
+        plies_by_num = {p.ply_number: p for p in plies}
+        tact_cnt = summary.tactical_oversight_count
+        pos_cnt = summary.positional_leak_count
+        calc_cnt = summary.calculation_error_count
+        if tact_cnt is None or pos_cnt is None or calc_cnt is None:
+            tact_cnt = sum(
+                1
+                for ep in error_patterns
+                if ep.pattern_kind == "error_nature"
+                and ep.pattern_key == "one_move_tactical_oversight"
+            )
+            pos_cnt = sum(
+                1
+                for ep in error_patterns
+                if ep.pattern_kind == "error_nature" and ep.pattern_key == "quiet_positional_leak"
+            )
+            calc_cnt = sum(
+                1
+                for ep in error_patterns
+                if ep.pattern_kind == "error_nature"
+                and ep.pattern_key == "deeper_calculation_error"
+            )
+
+        strategic_leak_hits: list[dict[str, Any]] = []
+        for ep in error_patterns:
+            if ep.pattern_kind != "strategic_motif":
+                continue
+            p_obj = plies_by_num.get(ep.ply_number)
+            pre_fen = (
+                plies[ep.ply_number - 2].fen
+                if ep.ply_number >= 2 and ep.ply_number - 2 < len(plies)
+                else (game.initial_fen or chess.STARTING_FEN)
+            )
+            m_label = (
+                format_human_move_label(
+                    ply_number=ep.ply_number,
+                    san=p_obj.san,
+                    side_to_move=p_obj.side_to_move,
+                    initial_fen=game.initial_fen,
+                    pre_move_fen=pre_fen,
+                )
+                if p_obj is not None
+                else f"Move {(ep.ply_number + 1) // 2}"
+            )
+            meta = STRATEGIC_MOTIF_CATALOG.get(ep.pattern_key)
+            strategic_leak_hits.append(
+                {
+                    "ply": ep.ply_number,
+                    "move_label": m_label,
+                    "motif_key": ep.pattern_key,
+                    "title": meta.title if meta else ep.pattern_key,
+                    "win_prob_loss": round(ep.win_prob_loss, 1),
+                    "coaching_cue": meta.coaching_cue if meta else "",
+                }
+            )
+        game_error_patterns_payload = {
+            "tactical_oversights": int(tact_cnt or 0),
+            "quiet_positional_leaks": int(pos_cnt or 0),
+            "deeper_calculation_errors": int(calc_cnt or 0),
+            "strategic_leaks": strategic_leak_hits[:8],
+        }
+        if endgame_info is not None and endgame_info.reached:
+            pb = get_endgame_playbook(endgame_info.entry_type)
+            if pb is not None:
+                endgame_playbook_payload = {
+                    "endgame_type": pb.endgame_type,
+                    "golden_rules": list(pb.golden_rules),
+                    "typical_pitfalls": list(pb.typical_pitfalls),
+                }
+
     return {
         "ok": True,
         "game_id": game.id,
@@ -671,6 +782,8 @@ def tool_get_game_context(
             if endgame_info is not None
             else None
         ),
+        "endgame_playbook": endgame_playbook_payload,
+        "error_patterns": game_error_patterns_payload,
         "clock_diagnostics": {
             "applicable": clock_info.applicable,
             "reason": clock_info.reason,
@@ -708,10 +821,13 @@ def tool_query_player_patterns(
         ctx.locked_slice_key == (time_class, color, rated, window)
         and ctx.locked_overview is not None
         and ctx.locked_repertoire is not None
+        and ctx.locked_habits is not None
     ):
         overview = ctx.locked_overview
         repertoire = ctx.locked_repertoire
+        habits = ctx.locked_habits
     else:
+        snap_now = utc_now()
         with ctx.session_factory() as db:
             overview = get_player_overview(
                 db,
@@ -721,9 +837,19 @@ def tool_query_player_patterns(
                 rated=rated,  # type: ignore[arg-type]
                 window=window,  # type: ignore[arg-type]
                 rating_time_class=None,
+                computed_at=snap_now,
+            )
+            habits = get_player_habits(
+                db,
+                user_id=ctx.user_id,
+                time_class=time_class,  # type: ignore[arg-type]
+                color=color,  # type: ignore[arg-type]
+                rated=rated,  # type: ignore[arg-type]
+                window=window,  # type: ignore[arg-type]
+                computed_at=snap_now,
             )
         repertoire = build_four_mode_repertoire(overview)
-        ctx.register_overview(overview, repertoire)
+        ctx.register_overview(overview, repertoire, habits)
 
     return {
         "ok": True,
@@ -803,6 +929,105 @@ def tool_query_player_patterns(
             },
         },
         "repertoire_modes": repertoire,
+        "habits": {
+            "tactical_vs_positional": [
+                {
+                    "key": item.key,
+                    "label": item.label,
+                    "share_pct": item.share_pct,
+                    "per_game": item.per_game.overall,
+                    "distinct_games": item.distinct_games,
+                    "recent_delta_per_game": (
+                        item.per_game.delta if item.per_game.status == "ok" else None
+                    ),
+                    "confidence": item.per_game.confidence,
+                }
+                for item in habits.tactical_vs_positional.items
+            ],
+            "recurring_strategic_leaks": [
+                {
+                    "motif_key": leak.motif_key,
+                    "title": leak.title,
+                    "distinct_games": leak.distinct_games,
+                    "occurrences": leak.occurrences,
+                    "avg_win_prob_loss": leak.avg_win_prob_loss,
+                    "confidence": leak.confidence,
+                    "coaching_cue": leak.coaching_cue,
+                }
+                for leak in habits.strategic_leaks.items
+            ],
+            "below_threshold_strategic_motifs_suppressed": (
+                habits.strategic_leaks.below_threshold_count
+            ),
+            "endgame_by_type": [
+                {
+                    "endgame_type": eg.endgame_type,
+                    "games_reached": eg.games_reached,
+                    "score_pct": eg.score_pct,
+                    "endgame_accuracy": eg.accuracy.overall,
+                    "accuracy_delta": (
+                        eg.accuracy.delta if eg.accuracy.status == "ok" else None
+                    ),
+                    "accuracy_confidence": eg.accuracy.confidence,
+                    "winning_games": eg.winning_games,
+                    "winning_unconverted": eg.winning_unconverted,
+                    "winning_conversion_pct": eg.winning_conversion_pct,
+                    "winning_conversion_status": eg.winning_conversion_status,
+                    "worse_games": eg.worse_games,
+                    "defensive_save_pct": eg.defensive_save_pct,
+                    "defensive_save_status": eg.defensive_save_status,
+                    "golden_rules": eg.golden_rules,
+                }
+                for eg in habits.endgame_playbook.items
+                if eg.games_reached > 0
+            ],
+            "tilt_and_fatigue": {
+                "status": habits.tilt_and_fatigue.status,
+                "not_applicable_reason": habits.tilt_and_fatigue.not_applicable_reason,
+                "tilt": (
+                    {
+                        "target_games": habits.tilt_and_fatigue.tilt.target.games,
+                        "baseline_games": habits.tilt_and_fatigue.tilt.baseline.games,
+                        "target_score_pct": habits.tilt_and_fatigue.tilt.target.score_pct,
+                        "baseline_score_pct": habits.tilt_and_fatigue.tilt.baseline.score_pct,
+                        "score_delta_pct": habits.tilt_and_fatigue.tilt.score_delta_pct,
+                        "score_status": habits.tilt_and_fatigue.tilt.score_status,
+                        "score_confidence": habits.tilt_and_fatigue.tilt.score_confidence,
+                        "rating_net_change": habits.tilt_and_fatigue.tilt.target.rating_net_change,
+                        "accuracy_delta_pct": habits.tilt_and_fatigue.tilt.accuracy_delta_pct,
+                        "accuracy_status": habits.tilt_and_fatigue.tilt.accuracy_status,
+                    }
+                    if habits.tilt_and_fatigue.tilt is not None
+                    else None
+                ),
+                "session_fatigue": (
+                    {
+                        "target_games": habits.tilt_and_fatigue.session_fatigue.target.games,
+                        "baseline_games": habits.tilt_and_fatigue.session_fatigue.baseline.games,
+                        "target_score_pct": (
+                            habits.tilt_and_fatigue.session_fatigue.target.score_pct
+                        ),
+                        "baseline_score_pct": (
+                            habits.tilt_and_fatigue.session_fatigue.baseline.score_pct
+                        ),
+                        "score_delta_pct": habits.tilt_and_fatigue.session_fatigue.score_delta_pct,
+                        "score_status": habits.tilt_and_fatigue.session_fatigue.score_status,
+                        "score_confidence": (
+                            habits.tilt_and_fatigue.session_fatigue.score_confidence
+                        ),
+                        "rating_net_change": (
+                            habits.tilt_and_fatigue.session_fatigue.target.rating_net_change
+                        ),
+                        "accuracy_delta_pct": (
+                            habits.tilt_and_fatigue.session_fatigue.accuracy_delta_pct
+                        ),
+                        "accuracy_status": habits.tilt_and_fatigue.session_fatigue.accuracy_status,
+                    }
+                    if habits.tilt_and_fatigue.session_fatigue is not None
+                    else None
+                ),
+            },
+        },
     }
 
 

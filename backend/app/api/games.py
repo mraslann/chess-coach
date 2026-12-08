@@ -7,12 +7,16 @@ from datetime import UTC, date, datetime, time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.analytics.overview_service import (
     WINNING_CONVERSION_THRESHOLD,
     WORSE_DEFENSE_THRESHOLD,
+)
+from app.analytics.sessions import (
+    fetch_live_session_metadata,
+    matching_session_game_ids,
 )
 from app.analytics.terminations import (
     CATEGORY_TO_CODES,
@@ -20,17 +24,24 @@ from app.analytics.terminations import (
     KNOWN_DRAW_CODES,
 )
 from app.api import get_db_session, get_local_user
-from app.models import AnalysisJob, Game, GameAnalysisSummary, User
+from app.models import AnalysisJob, Game, GameAnalysisSummary, GameErrorPattern, User
 from app.schemas import (
     ConversionBucket,
     DefenseBucket,
+    EndgameConversionBucket,
+    ErrorNatureLiteral,
     GameAnalysisSummaryRead,
     GameDetail,
+    GameErrorPatternRead,
     GameListResponse,
     GamePhase,
     GamePlyRead,
     GameSummary,
+    ReachableEndgameTypeLiteral,
+    SessionBucket,
+    StrategicMotifLiteral,
     TerminationCategoryLiteral,
+    TiltBucket,
 )
 
 router = APIRouter(prefix="/api/games", tags=["games"])
@@ -122,6 +133,12 @@ def list_games(
     conversion_bucket: ConversionBucket | None = Query(default=None),
     defense_bucket: DefenseBucket | None = Query(default=None),
     time_trouble_only: bool | None = Query(default=None),
+    error_nature: ErrorNatureLiteral | None = Query(default=None),
+    strategic_motif: StrategicMotifLiteral | None = Query(default=None),
+    endgame_type: ReachableEndgameTypeLiteral | None = Query(default=None),
+    endgame_conversion_bucket: EndgameConversionBucket | None = Query(default=None),
+    tilt_bucket: TiltBucket | None = Query(default=None),
+    session_bucket: SessionBucket | None = Query(default=None),
     search: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
@@ -244,6 +261,10 @@ def list_games(
         or conversion_bucket is not None
         or defense_bucket is not None
         or time_trouble_only
+        or error_nature is not None
+        or strategic_motif is not None
+        or endgame_type is not None
+        or endgame_conversion_bucket is not None
     )
     if require_analyzed:
         needs_summary_join = True
@@ -281,6 +302,40 @@ def list_games(
         filters.append(GameAnalysisSummary.time_trouble_moves_count.is_not(None))
         filters.append(GameAnalysisSummary.time_trouble_moves_count > 0)
 
+    if error_nature is not None:
+        filters.append(
+            exists(
+                select(1).where(
+                    GameErrorPattern.game_id == Game.id,
+                    GameErrorPattern.pattern_kind == "error_nature",
+                    GameErrorPattern.pattern_key == error_nature,
+                )
+            )
+        )
+
+    if strategic_motif is not None:
+        filters.append(
+            exists(
+                select(1).where(
+                    GameErrorPattern.game_id == Game.id,
+                    GameErrorPattern.pattern_kind == "strategic_motif",
+                    GameErrorPattern.pattern_key == strategic_motif,
+                )
+            )
+        )
+
+    if endgame_type is not None:
+        filters.append(GameAnalysisSummary.endgame_entry_type == endgame_type)
+
+    if endgame_conversion_bucket == "winning_unconverted":
+        filters.append(GameAnalysisSummary.endgame_peak_wp.is_not(None))
+        filters.append(GameAnalysisSummary.endgame_peak_wp >= WINNING_CONVERSION_THRESHOLD)
+        filters.append(Game.player_result.in_(("draw", "loss")))
+
+    has_session_filter = tilt_bucket is not None or session_bucket is not None
+    if has_session_filter:
+        filters.append(Game.time_class != "daily")
+
     cleaned_search = (search or "").strip()
     if cleaned_search:
         escaped_search = _escape_ilike(cleaned_search)
@@ -300,22 +355,63 @@ def list_games(
             )
         )
 
-    count_stmt = select(func.count(Game.id)).select_from(Game)
-    list_stmt = select(Game).options(selectinload(Game.analysis_summary))
-    if needs_summary_join:
-        count_stmt = count_stmt.join(GameAnalysisSummary, GameAnalysisSummary.game_id == Game.id)
-        list_stmt = list_stmt.join(GameAnalysisSummary, GameAnalysisSummary.game_id == Game.id)
+    if has_session_filter:
+        # P0-4: ordered Game.id slice -> O(N) Python set intersection -> <=100 page_ids hydration
+        session_meta = fetch_live_session_metadata(
+            db,
+            user_id=user.id,
+            snapshot_max_played_at=snapshot_max_played_at,
+            snapshot_max_game_id=snapshot_max_game_id,
+        )
+        allowed_session_ids = matching_session_game_ids(
+            session_meta,
+            tilt_bucket=tilt_bucket,
+            session_bucket=session_bucket,
+        )
+        id_stmt = select(Game.id).select_from(Game)
+        if needs_summary_join:
+            id_stmt = id_stmt.join(GameAnalysisSummary, GameAnalysisSummary.game_id == Game.id)
+        candidate_ids = [
+            int(gid)
+            for gid in db.scalars(
+                id_stmt.where(*filters).order_by(Game.played_at.desc(), Game.id.desc())
+            ).all()
+        ]
+        matched_ids = [gid for gid in candidate_ids if gid in allowed_session_ids]
+        total = len(matched_ids)
+        total_pages = math.ceil(total / page_size) if total > 0 else 0
+        offset = (page - 1) * page_size
+        page_ids = matched_ids[offset : offset + page_size]
 
-    total = int(db.scalar(count_stmt.where(*filters)) or 0)
-    total_pages = math.ceil(total / page_size) if total > 0 else 0
-    offset = (page - 1) * page_size
+        if page_ids:
+            hydrated = db.scalars(
+                select(Game)
+                .options(selectinload(Game.analysis_summary))
+                .where(Game.id.in_(page_ids))
+            ).all()
+            by_id = {g.id: g for g in hydrated}
+            games = [by_id[gid] for gid in page_ids if gid in by_id]
+        else:
+            games = []
+    else:
+        count_stmt = select(func.count(Game.id)).select_from(Game)
+        list_stmt = select(Game).options(selectinload(Game.analysis_summary))
+        if needs_summary_join:
+            count_stmt = count_stmt.join(
+                GameAnalysisSummary, GameAnalysisSummary.game_id == Game.id
+            )
+            list_stmt = list_stmt.join(GameAnalysisSummary, GameAnalysisSummary.game_id == Game.id)
 
-    games = db.scalars(
-        list_stmt.where(*filters)
-        .order_by(Game.played_at.desc(), Game.id.desc())
-        .offset(offset)
-        .limit(page_size)
-    ).all()
+        total = int(db.scalar(count_stmt.where(*filters)) or 0)
+        total_pages = math.ceil(total / page_size) if total > 0 else 0
+        offset = (page - 1) * page_size
+
+        games = db.scalars(
+            list_stmt.where(*filters)
+            .order_by(Game.played_at.desc(), Game.id.desc())
+            .offset(offset)
+            .limit(page_size)
+        ).all()
 
     return GameListResponse(
         items=[_to_game_summary(g) for g in games],
@@ -334,7 +430,11 @@ def get_game_detail(
 ) -> GameDetail:
     game = db.scalar(
         select(Game)
-        .options(selectinload(Game.plies), selectinload(Game.analysis_summary))
+        .options(
+            selectinload(Game.plies),
+            selectinload(Game.analysis_summary),
+            selectinload(Game.error_patterns),
+        )
         .where(Game.id == game_id, Game.user_id == user.id)
     )
     if game is None:
@@ -379,6 +479,7 @@ def get_game_detail(
         pgn=game.pgn,
         plies=[GamePlyRead.model_validate(ply) for ply in ordered_plies],
         analysis_summary=analysis_summary_read,
+        error_patterns=[GameErrorPatternRead.model_validate(p) for p in game.error_patterns],
         analysis_error=analysis_error,
         analysis_target_depth=analysis_target_depth,
     )
