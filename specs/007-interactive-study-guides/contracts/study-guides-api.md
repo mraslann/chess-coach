@@ -51,7 +51,10 @@ Unrated fallback example:
 Returns the full Study Hub catalog personalized to the player's active coaching band and analyzed archive (zero `game_plies` scans; `< 300ms` budget at `5,000+` games).
 
 **Query Parameters**:
-- `category` (optional): `all | openings | tactics_checkmates | middlegame | endgame` (default `all`).
+- `category` (optional): `all | openings | tactics_checkmates | middlegame | endgame` (default `all`). Note: frontend URL `phase=tactics` maps strictly to API `category=tactics_checkmates`.
+
+**Multi-Motif Drill-Down Parity Rule**:
+- For guides linked to multiple motifs/error-natures (e.g., `trade-discipline`, `back-rank-mate`, `checks-captures-threats`, `pins-skewers-removing-defender`), the backend selects the **single linked scalar filter** with the highest distinct analyzed game count (`rated = null`, `analyzed_only = true`; tie-break `tactical_motif -> strategic_motif -> endgame_type -> error_nature`, then declaration order), sets `matching_games_count == drilldown.expected_count`, and labels `drilldown.label` honestly with that exact pattern (e.g., `"4 games: Traded down while behind"`). Thus `GET /api/games` with that descriptor always returns `total === matching_games_count`.
 
 **Response `200 OK`**:
 ```json
@@ -118,7 +121,7 @@ Returns the full Study Hub catalog personalized to the player's active coaching 
 
 ### 1.3 `GET /api/study/guides/{slug}`
 
-Returns the complete interactive guide payload for any of the 18 curated non-opening guides (`tactics_checkmates`, `middlegame`, `endgame`), enriched with the player's active rating-band focus and optional `"Review my N games"` archive drill-down.
+Returns the complete interactive guide payload for any of the 18 curated non-opening guides (`tactics_checkmates`, `middlegame`, `endgame`), enriched with the player's active rating-band focus and optional `"Review N games: <exact pattern>"` archive drill-down (following the exact single-filter highest-count parity rule from §1.2 so `matching_games_count === drilldown.expected_count` and `rated = null`, `analyzed_only = true`).
 
 **Path Parameters**:
 - `slug`: string (`^[a-z0-9-]{3,64}$`). Returns `404` if not in the 18-guide catalog.
@@ -266,6 +269,7 @@ Returns the complete interactive multi-response Opening Study Guide for ANY open
 - **`AnalysisStatusResponse`** adds:
   - `coaching_level`: `"auto" | "beginner" | "improver" | "club" | "advanced"`
   - `active_coaching_band`: `"beginner" | "improver" | "club" | "advanced"`
+  - *Performance note*: Inside `get_analysis_status()`, when `prefs.coaching_level != "auto"`, short-circuit rating detection directly (`active_coaching_band = prefs.coaching_level`) to avoid redundant rating queries during `1.8s` background analysis polling.
 
 ### 2.2 `GET /api/overview/habits`
 
@@ -313,6 +317,10 @@ Extends `OverviewHabitsResponse` (100% additive — zero breaking changes):
 
 Added to existing `backend/app/api/coach.py` (reusing `CoachService`, 5 read-only tools, rating-band prompt calibration, concurrent-unlink guards, and zero-key error handling).
 
+**Shared Schema Updates**:
+- `CoachingThreadRead.scope` MUST be widened to `Literal["game", "overview", "study"]` (both backend `schemas.py` and frontend `types.ts`).
+- `VerifiedVariationAttachment` adds optional `anchor_fen: str | None = None` (both backend `schemas.py` and frontend `types.ts`).
+
 ### 3.1 `GET /api/coach/study/threads`
 
 Lists persisted `scope = 'study'` coaching threads for a specific study guide.
@@ -323,11 +331,24 @@ Lists persisted `scope = 'study'` coaching threads for a specific study guide.
 
 **Response `200 OK`**: `CoachingThreadListResponse` (`{ "threads": CoachingThreadRead[] }`).
 
+**Error Responses**:
+- `404`: No linked account found.
+- `422`: Invalid `guide_type` or malformed `guide_slug`.
+
 ### 3.2 `POST /api/coach/study/ask`
 
 Answers a player's question about any exact board position inside a Study Guide (curated step OR custom free-move exploration line), grounded in `evaluate_position`, `analyze_candidate_line`, and `lookup_opening_or_tablebase`, calibrated to the player's active rating band.
 
-**Request Body (`AskStudyCoachRequest`)**:
+**Request Body (`AskStudyCoachRequest`) & Validation Bounds**:
+- `guide_type`: `Literal["opening", "tactics_checkmates", "middlegame", "endgame"]` (required)
+- `guide_slug`: `str` matching `^[a-z0-9-]{1,96}$` (required)
+- `guide_title`: `str` (`min_length=1`, `max_length=160`, required)
+- `scenario_label`: `str | None = None` (`max_length=160`)
+- `root_fen`: `str | None = None` (`max_length=128`, defaults to standard start FEN)
+- `moves_uci`: `list[str]` (`max_length=200`, default `[]`)
+- `question`: `str` (`min_length=1`, `max_length=2000`, required)
+- `thread_id`: `int | None = None`
+
 ```json
 {
   "guide_type": "opening",
@@ -341,12 +362,23 @@ Answers a player's question about any exact board position inside a Study Guide 
 }
 ```
 
-**Validation & Safety Rules**:
-- `root_fen` (optional, defaults to standard start FEN) + `moves_uci` (0..200 UCI moves) MUST validate via `build_validated_board()` before invoking the LLM; invalid FEN or illegal move returns `400 Bad Request`.
+**LLM Output Contract & Persistence Safety Rules**:
+- Study Q&A prompt (`build_study_qa_prompt(active_band)`) instructs the LLM to return ONLY strict JSON:
+  ```json
+  {
+    "answer": "Concise plain-language coaching explanation.",
+    "variations": [
+      {"san_moves": ["Qc2", "Nf6", "Nd2"]}
+    ]
+  }
+  ```
+- Assistant `answer` prose MUST pass through `_sanitize_coach_prose()` before persistence.
+- `root_fen` + `moves_uci` MUST validate via `build_validated_board()` before invoking the LLM; invalid FEN or illegal move returns `400 Bad Request`.
 - `guide_title`, `scenario_label`, and `question` are strictly passed as untrusted user data (never concatenated into system rules).
+- `CoachingMessage.anchor_label` MUST be truncated to `<= 64` characters (`VARCHAR(64)`) and `CoachingThread.title` MUST be truncated to `<= 160` characters (`VARCHAR(160)`) before persistence.
 - `thread_id` (if provided) MUST belong to `(user_id, linked_account_id, scope='study', slice_key='study:{guide_type}:{guide_slug}')` or return `404`.
 - No DB session is held across LLM network calls; account existence is re-checked before persisting (`409` on concurrent unlink).
-- Returned `variations` in assistant `attachments` are verified strictly against the exact displayed board (`verify_san_line_from_board`), with `anchor_ply = 0`, `anchor_variation_uci = moves_uci`, and canonical legal `san_moves` so clicking `"Play on board"` in `FloatingCoachDrawer` plays the exact verified continuation right on `<InteractiveStudyBoard />`.
+- Returned `variations` in assistant `attachments` are verified strictly against the exact displayed board (`verify_san_line_from_board`), with `anchor_ply = 0`, `anchor_variation_uci = moves_uci`, `anchor_fen = displayed_fen`, and canonical legal `san_moves`. On the frontend, `playVariationOnStudyBoard(anchorFen, variation)` extends the active scenario when `currentRootFen + variation.anchor_variation_uci` reaches `anchorFen`, or snaps `<InteractiveStudyBoard />` cleanly to `anchorFen` and steps through `variation.san_moves` with a 1-click `"Back to guide"` reset returning to the active scenario.
 
 **Response `200 OK`**: `AskCoachResponse` (identical shape to `ask_game_coach` / `ask_overview_coach`).
 
@@ -362,7 +394,14 @@ Answers a player's question about any exact board position inside a Study Guide 
 
 - `WorkspaceTab = "overview" | "games" | "study"`
 - `StudyPhaseTab = "all" | "openings" | "tactics" | "middlegame" | "endgame"`
+- **URL ↔ API Category Mapping**:
+  - `phase=all` ↔ `category=all`
+  - `phase=openings` ↔ `category=openings`
+  - `phase=tactics` ↔ `category=tactics_checkmates`
+  - `phase=middlegame` ↔ `category=middlegame`
+  - `phase=endgame` ↔ `category=endgame`
 - URL format for Study tab:
   - Hub: `/?tab=study` or `/?tab=study&phase=endgame`
   - Specific guide: `/?tab=study&phase=openings&guide=london-system` or `/?tab=study&phase=endgame&guide=endgame-rook`
-- Invalid `phase` defaults cleanly to `"all"`; unknown `guide` falls back gracefully inside `StudyView` (for `phase=openings`, falls back to synthesized non-curated guide; for non-opening phases, shows a calm inline not-found state with 1-click return to the Study hub).
+  - Omitted `phase` resolution (`/?tab=study&guide=<slug>`): `StudyView` first checks if `<slug>` matches one of the 18 curated phase guides in the loaded hub payload (resolving its exact category/phase tab and fetching `GET /api/study/guides/{slug}`); otherwise resolves it as an opening family (`phase=openings`, fetching `GET /api/study/openings/{slug}`).
+- Invalid `phase` defaults cleanly to `"all"`; unknown non-opening `guide` with an explicit non-opening `phase` shows a calm inline not-found state with 1-click return to the Study hub.

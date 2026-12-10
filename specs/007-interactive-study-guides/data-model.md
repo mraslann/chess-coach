@@ -45,6 +45,7 @@ Updated constraints:
 - **Entity.field**: `GameErrorPattern.pattern_kind`, `GameErrorPattern.pattern_key`
 - **Classifier Version Bump**: `PATTERNS_VERSION = 3` in `backend/app/analysis/patterns.py`.
 - **Zero-Stockfish Backfill in `upgrade()`**:
+  - `backfill_patterns.py` MUST skip emitting `pat.pattern_kind == "tactical_motif"` whenever `target_version < 3` (matching its existing `has_classification_col` guard) so multi-step Alembic upgrades (`0004 -> 0007` and `0005 -> 0007`) on databases with pre-seeded analyzed games never violate `ck_game_error_patterns_pattern_kind` while earlier migrations execute `target_version = 1 | 2`.
   - After updating constraints on `game_error_patterns`, invoke Core-table-isolated `backfill_game_patterns_and_endgames(conn, target_version=3)`.
   - Processes every analyzed game with `patterns_version IS NULL OR patterns_version < 3` using the existing 2-step selective `top_pvs` fetch (0 Stockfish searches, idempotent replace-on-batch).
 
@@ -63,8 +64,9 @@ Updated constraints:
   OR (scope IN ('overview', 'study') AND slice_key IS NOT NULL AND game_id IS NULL)
   ```
 
-- **Entity.field**: `CoachingThread.scope`, `CoachingThread.slice_key`
+- **Entity.field**: `CoachingThread.scope`, `CoachingThread.slice_key`, `CoachingThread.title`, `CoachingMessage.anchor_label`
 - **Canonical Study `slice_key` format**: `"study:<guide_type>:<slug>"` (where `guide_type IN ('opening', 'tactics_checkmates', 'middlegame', 'endgame')` and `slug` matches `^[a-z0-9-]{1,96}$`; max length `6 + 18 + 1 + 96 = 121 <= 128`).
+- **String Length Bounds (Postgres 16 Strictness)**: `ask_study_coach()` MUST truncate `CoachingMessage.anchor_label` to `<= 64` characters (`VARCHAR(64)`) and `CoachingThread.title` to `<= 160` characters (`VARCHAR(160)`) before persisting.
 
 ### 1.4 Reversible `downgrade()` Safety Order (PostgreSQL 16 & SQLite)
 
@@ -97,7 +99,9 @@ Use `op.batch_alter_table(...)` so every constraint swap works cleanly on both P
 | `CoachingLevelProfile.band_label` | `str` | Human label: `"Beginner (<900)"`, `"Improver (900–1399)"`, `"Club (1400–1799)"`, `"Advanced (1800+)"` |
 | `CoachingLevelProfile.band_summary` | `str` | Concise 1-sentence coaching focus summary for the active band |
 
-**Band Threshold Function**:
+**Rating Sampling & Band Threshold Function**:
+- Filter strictly in SQL for `rated = True` and non-null positive player rating (`CASE WHEN player_color = 'white' THEN white_rating ELSE black_rating END > 0`) BEFORE applying `LIMIT 30` (for live pools `rapid`/`blitz`/`bullet`) or `LIMIT 10` (for `daily_fallback`).
+- Compute `detected_rating = int(round(statistics.median(ratings)))` over up to the 10 most recent rated games in the primary pool (tie-break `rapid -> blitz -> bullet`).
 - `rating < 900` → `"beginner"`
 - `900 <= rating <= 1399` → `"improver"`
 - `1400 <= rating <= 1799` → `"club"`
@@ -154,6 +158,9 @@ Preserves all existing Spec 005 fields (`eco`, `name`, `family_key`, `initiator`
 | `PhaseStudyGuide.linked_endgame_type` | `ReachableEndgameType \| None` | Exact 1:1 link for the 5 practical endgame guides (`Rook`, `Pawn`, `Minor-piece`, `Rook+Minor`, `Queen`); `None` for Basic Checkmates |
 | `PhaseStudyGuide.scenarios` | `tuple[StudyScenario, ...]` | `2..4` playable interactive board scenarios |
 
+**Deterministic Single-Filter Drill-Down Rule (Multi-Motif 100% Count Parity)**:
+- When a `PhaseStudyGuide` maps to multiple linked patterns (e.g., `trade-discipline` → `traded_down_when_behind` & `avoided_simplification_when_ahead`; `back-rank-mate` → `back_rank_weakness` & `missed_or_allowed_mate`; `checks-captures-threats` → `one_move_tactical_oversight` & `hung_piece`; `pins-skewers-removing-defender` → `deeper_calculation_error` & `one_move_tactical_oversight`), `study_service.py` evaluates each linked scalar filter (`tactical_motif`, `strategic_motif`, `error_nature`, `endgame_type`) independently over all analyzed games (`rated = None`, `analyzed_only = True`), selects the **single filter with the highest distinct analyzed game count** (breaking ties deterministically in catalog priority order: `tactical_motif` -> `strategic_motif` -> `endgame_type` -> `error_nature`, then tuple declaration order), sets `matching_games_count == drilldown.expected_count`, and labels the drill-down honestly with that exact pattern (e.g., `"4 games: Traded down while behind"`). If all linked filters have 0 games, `matching_games_count = 0` and `drilldown = None`.
+
 #### `StudyScenario`
 
 | Field | Type | Constraints |
@@ -197,14 +204,18 @@ Preserves all existing Spec 005 fields (`eco`, `name`, `family_key`, `initiator`
 
 ## 5. Extended Existing DTO Fields
 
-- `GameSummary` (`backend/app/schemas.py` + `backend/app/api/games.py`):
+- `GameSummary` (`backend/app/schemas.py` + `backend/app/api/games.py` + `frontend/src/api/types.ts`):
   - Add `opening_family_key: str = "unclassified"` (directly mapped from `Game.opening_family_key`) so `BoardStage.tsx` can open the exact Opening Study Guide directly from the game header.
-- `GameErrorPatternRead` (`backend/app/schemas.py`):
+- `GameErrorPatternRead` (`backend/app/schemas.py` + `frontend/src/api/types.ts`):
   - Widen `pattern_kind: Literal["error_nature", "strategic_motif", "tactical_motif"]`.
-- `GameDrilldownDescriptor` (`backend/app/schemas.py` + `partitioning.py` + `games.py` + `verifier.py`):
+- `CoachingThreadRead` (`backend/app/schemas.py` + `frontend/src/api/types.ts`):
+  - Widen `CoachingThreadRead.scope: Literal["game", "overview", "study"]` (matching `CoachingThread.scope` so Study threads serialize cleanly without Pydantic `500` or `tsc` errors).
+- `VerifiedVariationAttachment` (`backend/app/schemas.py` + `frontend/src/api/types.ts`):
+  - Add optional `VerifiedVariationAttachment.anchor_fen: str | None = None` so cross-scenario Study Coach `"Play on board"` clicks can snap cleanly to the variation's exact anchor board if the user switched scenarios since asking.
+- `GameDrilldownDescriptor` (`backend/app/schemas.py` + `partitioning.py` + `games.py` + `verifier.py` + `frontend/src/api/types.ts`):
   - Add optional `tactical_motif: TacticalMotifLiteral | None = None` (`"missed_or_allowed_mate" | "back_rank_weakness" | "hung_piece" | "fork_or_double_attack"`).
-- `AnalysisSettingsUpdateRequest` & `AnalysisStatusResponse` (`backend/app/schemas.py` + `analysis/queue.py` + `api/analysis.py`):
+- `AnalysisSettingsUpdateRequest` & `AnalysisStatusResponse` (`backend/app/schemas.py` + `analysis/queue.py` + `api/analysis.py` + `frontend/src/api/types.ts`):
   - Add `coaching_level: CoachingLevelSetting | None = None` on `AnalysisSettingsUpdateRequest`.
   - Add `coaching_level: CoachingLevelSetting = "auto"` and `active_coaching_band: CoachingBand = "improver"` on `AnalysisStatusResponse`.
-- `OverviewHabitsResponse` (`backend/app/schemas.py` + `habits_service.py`):
+- `OverviewHabitsResponse` (`backend/app/schemas.py` + `habits_service.py` + `frontend/src/api/types.ts`):
   - Add `tactical_breakdown: TacticalBreakdownRead` and add `study_guide_slug: str` on each `StrategicLeakItemRead` and `EndgamePlaybookItemRead`.

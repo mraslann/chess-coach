@@ -18,6 +18,12 @@ alembic upgrade head
 # Verify PostgreSQL 16 reversibility (cleanly removes study threads & tactical_motif rows before restoring constraints)
 alembic downgrade 0006_strategic_leak_severity
 alembic upgrade head
+
+# Verify multi-step upgrade from 0004 -> 0007 on a DB with pre-seeded analyzed games
+# (confirms backfill_patterns.py skips tactical_motif when target_version < 3)
+alembic downgrade 0004_ai_coach_persistence
+# seed analyzed game at 0004 (or run automated Postgres migration test)
+alembic upgrade head
 ```
 
 ---
@@ -76,9 +82,10 @@ curl -s "http://localhost:8000/api/study/guides" | jq '{band: .profile.active_ba
 curl -s "http://localhost:8000/api/study/openings/london-system?color=white" | jq '{name, is_curated, responses: (.responses | length)}'
 curl -s "http://localhost:8000/api/study/openings/birds-opening?color=white" | jq '{name, is_curated, fallback_note}'
 
-# 5. Verify 100% count parity between Habits tactical_breakdown and GET /api/games?tactical_motif=...
+# 5. Verify 100% count parity between Habits tactical_breakdown / multi-motif Study guides and GET /api/games
 curl -s "http://localhost:8000/api/overview/habits" | jq '.tactical_breakdown.items[] | {motif_key, distinct_games, study_guide_slug}'
 curl -s "http://localhost:8000/api/games?rated=true&tactical_motif=hung_piece&analyzed_only=true&page_size=1" | jq '.total'
+curl -s "http://localhost:8000/api/study/guides/trade-discipline" | jq '{matching_games_count, drilldown}'
 ```
 
 ---
@@ -89,6 +96,6 @@ curl -s "http://localhost:8000/api/games?rated=true&tactical_motif=hung_piece&an
 2. Verify in Playwright across **desktop (`1280×800`)**, **tablet (`768×1024`)**, and **mobile (`375×812`)**:
    - 3-tab Top Studio Bar (`Overview | Games | Study`) renders cleanly with zero horizontal overflow at `375px`.
    - Account popover Coaching level selector and Study header level selector stay synchronized.
-   - Contextual `Guide` modal opens smoothly from `Overview → Openings`, `Overview → Habits` (Tactical Breakdown, Strategic Leaks, and Endgame Playbook), `Overview → Coach`, and `Games → Opening guide`.
-   - Free-move drag/click exploration on `<InteractiveStudyBoard />` triggers live Stockfish plain-pawn evaluation, shows clickable best reply + optional brass arrow, resets cleanly via `"Back to guide"`, and opens `FloatingCoachDrawer` pre-loaded via `"Ask coach about this position"`.
-   - Direct URL `?tab=study&phase=endgame&guide=endgame-rook` and browser Back/Forward navigation restore exact state cleanly.
+   - Contextual `Guide` modal (`z-40`) opens smoothly from `Overview → Openings`, `Overview → Habits` (Tactical Breakdown, Strategic Leaks, and Endgame Playbook), `Overview → Coach`, and `Games → Opening guide`; opening `FloatingCoachDrawer` (`z-50`) on top and pressing `Escape` closes only the drawer first.
+   - Free-move drag/click exploration on `<InteractiveStudyBoard />` triggers live Stockfish plain-pawn evaluation, shows clickable best reply + optional brass arrow, resets cleanly via `"Back to guide"`, and opens `FloatingCoachDrawer` pre-loaded via `"Ask coach about this position"` (including cross-scenario `"Play on board"` snapping cleanly to `anchor_fen`).
+   - Direct URLs `?tab=study&phase=endgame&guide=endgame-rook` AND `?tab=study&guide=endgame-rook` (omitted `phase`) plus browser Back/Forward navigation restore exact state cleanly.
