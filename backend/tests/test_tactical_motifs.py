@@ -398,3 +398,247 @@ def test_backfill_target_version_lt_3_skips_tactical_motif_and_habits_parity(
 
     # Touch unused timedelta to keep ruff happy if needed
     assert timedelta(seconds=1).total_seconds() == 1.0
+
+
+def test_fork_low_see_exclusion_and_missed_mate_and_zero_mate_sentinel() -> None:
+    """P1-3(a,b): SEE < 2 fork excluded; missed_opportunity mate tagged; eval_mate=0 excluded."""
+    # (a) False-positive check-fork where Ng4 IS defended by Qd1 (SEE = 3 - 9 = -6 < 2)
+    defended_fen = "rnbqkbnr/pppp1ppp/8/4p3/4PPN1/8/PPPP2PP/RNBQKB1R w KQkq - 0 5"
+    plies_fp = _single_ply(
+        defended_fen,
+        "a2a3",
+        best_move_uci="g4f2",
+        opp_pv_san=["Qh4+", "g3", "Qxg4"],
+        win_prob_loss=30.0,
+    )
+    res_fp = classify_game_patterns_and_endgame(
+        initial_fen=defended_fen,
+        player_color="white",
+        initial_eval_cp=0,
+        initial_eval_mate=None,
+        initial_eval_win_prob_white=50.0,
+        plies=plies_fp,
+    )
+    assert "fork_or_double_attack" not in _motifs(res_fp)
+
+    # (b1) Missed forced mate-in-1 on missed_opportunity -> missed_or_allowed_mate
+    mate_fen = "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 30"
+    plies_missed = _single_ply(
+        mate_fen,
+        "g1f1",
+        best_move_uci="e1e8",
+        opp_pv_san=["Kf8"],
+        eval_cp_after=0,
+        eval_mate_after=None,
+        wp_white_after=50.0,
+        win_prob_loss=50.0,
+        classification="missed_opportunity",
+    )
+    res_missed = classify_game_patterns_and_endgame(
+        initial_fen=mate_fen,
+        player_color="white",
+        initial_eval_cp=None,
+        initial_eval_mate=1,  # White had forced mate in 1 before moving!
+        initial_eval_win_prob_white=100.0,
+        plies=plies_missed,
+    )
+    assert _natures(res_missed) == ["one_move_tactical_oversight"]
+    assert "missed_or_allowed_mate" in _motifs(res_missed)
+
+    # (b2) eval_mate == 0 sentinel MUST NOT falsely tag missed_or_allowed_mate
+    res_zero = classify_game_patterns_and_endgame(
+        initial_fen=mate_fen,
+        player_color="white",
+        initial_eval_cp=0,
+        initial_eval_mate=0,
+        initial_eval_win_prob_white=50.0,
+        plies=_single_ply(
+            mate_fen,
+            "g1f1",
+            best_move_uci="h2h3",
+            opp_pv_san=["Kf8"],
+            eval_cp_after=0,
+            eval_mate_after=0,
+            wp_white_after=50.0,
+            win_prob_loss=15.0,
+            classification="mistake",
+        ),
+    )
+    assert "missed_or_allowed_mate" not in _motifs(res_zero)
+
+
+def test_back_rank_black_perspective_and_non_mate_deflection() -> None:
+    """P1-1 & P1-3(c): Black-POV back-rank mate AND non-mate deflection (Re1+ Qf1 Rxf1+)."""
+    # 1. Black's perspective: Black king boxed on g8 behind f7/g7/h7; Black leaves e8 undefended
+    black_br_fen = "4r1k1/5ppp/8/8/8/8/5PPP/4R1K1 b - - 0 25"
+    plies_black = _single_ply(
+        black_br_fen,
+        "e8d8",  # abandons back rank -> White plays Re8+ Rxe8? No, Rd8 lets Re8# directly!
+        best_move_uci="g8f8",
+        opp_pv_san=["Re8#"],
+        eval_mate_after=1,  # White mates Black in 1 (+1 in White POV)
+        wp_white_after=100.0,
+        win_prob_loss=50.0,
+        classification="blunder",
+    )
+    res_black = classify_game_patterns_and_endgame(
+        initial_fen=black_br_fen,
+        player_color="black",
+        initial_eval_cp=0,
+        initial_eval_mate=None,
+        initial_eval_win_prob_white=50.0,
+        plies=plies_black,
+    )
+    assert _natures(res_black) == ["one_move_tactical_oversight"]
+    assert "back_rank_weakness" in _motifs(res_black)
+    assert "missed_or_allowed_mate" in _motifs(res_black)
+
+    # 2. P1-1: Non-mate back-rank deflection (1. Qc4 Re1+ 2. Qf1 Rxf1+ 3. Kxf1 wins Queen for Rook)
+    deflect_fen = "4r1k1/5ppp/8/8/8/3Q4/5PPP/6K1 w - - 0 25"
+    plies_deflect = _single_ply(
+        deflect_fen,
+        "d3c4",
+        best_move_uci="g1f1",
+        opp_pv_san=["Re1+", "Qf1", "Rxf1+", "Kxf1"],
+        eval_cp_after=-450,
+        eval_mate_after=None,  # NOT checkmate — pure material-winning back-rank deflection!
+        wp_white_after=8.0,
+        win_prob_loss=42.0,
+        classification="blunder",
+    )
+    res_deflect = classify_game_patterns_and_endgame(
+        initial_fen=deflect_fen,
+        player_color="white",
+        initial_eval_cp=0,
+        initial_eval_mate=None,
+        initial_eval_win_prob_white=50.0,
+        plies=plies_deflect,
+    )
+    assert _natures(res_deflect) == ["one_move_tactical_oversight"]
+    assert _motifs(res_deflect) == ["back_rank_weakness"]
+
+
+def test_final_ply_k_equals_n_live_vs_backfill_tactical_motif_parity(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """P1-3(d): live classifier and backfill emit identical tactical_motif rows on k == N."""
+    br_final_fen = "4r1k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 25"
+    b = chess.Board(br_final_fen)
+    b.push(chess.Move.from_uci("d1d7"))  # leaves back rank open -> Re1# mate in 1 on B_N
+    after_fen = b.fen()
+
+    live_res = classify_game_patterns_and_endgame(
+        initial_fen=br_final_fen,
+        player_color="white",
+        initial_eval_cp=0,
+        initial_eval_mate=None,
+        initial_eval_win_prob_white=50.0,
+        plies=[
+            PatternPlyInput(
+                ply_number=1,
+                side_to_move="white",
+                uci="d1d7",
+                fen=after_fen,
+                phase="endgame",
+                eval_cp=None,
+                eval_mate=-1,
+                eval_win_prob_white=0.0,
+                win_prob_loss=50.0,
+                classification="blunder",
+                best_move_uci="g1f1",
+                top_pvs=None,
+            )
+        ],
+    )
+    live_tuples = sorted(
+        (p.ply_number, p.pattern_kind, p.pattern_key) for p in live_res.patterns
+    )
+    assert (1, "tactical_motif", "missed_or_allowed_mate") in live_tuples
+    assert (1, "tactical_motif", "back_rank_weakness") in live_tuples
+
+    with session_factory() as db:
+        user = User(slug=DEFAULT_LOCAL_USER_SLUG, display_name=DEFAULT_LOCAL_USER_NAME)
+        db.add(user)
+        db.flush()
+        acc = LinkedAccount(
+            user_id=user.id,
+            platform="chesscom",
+            normalized_username="parityuser",
+            display_username="ParityUser",
+        )
+        db.add(acc)
+        db.flush()
+        g = Game(
+            user_id=user.id,
+            linked_account_id=acc.id,
+            platform="chesscom",
+            external_game_id="k-eq-n-1",
+            external_url="https://www.chess.com/game/live/k-eq-n-1",
+            played_at=datetime(2026, 11, 12, 12, 0, tzinfo=UTC),
+            started_at=datetime(2026, 11, 12, 11, 50, tzinfo=UTC),
+            time_class="rapid",
+            time_control="600",
+            rated=True,
+            rules="chess",
+            initial_fen=br_final_fen,
+            player_color="white",
+            white_username="ParityUser",
+            white_rating=1400,
+            black_username="Opp",
+            black_rating=1400,
+            player_result="loss",
+            termination="checkmated",
+            ply_count=1,
+            pgn="",
+            analysis_status="analyzed",
+        )
+        db.add(g)
+        db.flush()
+        db.add(
+            GameAnalysisSummary(
+                game_id=g.id,
+                engine_name="Stockfish 17.1",
+                analysis_depth=14,
+                multipv_count=3,
+                analyzed_at=datetime(2026, 11, 12, 12, 5, tzinfo=UTC),
+                initial_eval_cp=0,
+                initial_eval_mate=None,
+                initial_eval_win_prob_white=50.0,
+                player_accuracy=45.0,
+                opponent_accuracy=95.0,
+                patterns_version=1,
+            )
+        )
+        db.add(
+            GamePly(
+                game_id=g.id,
+                ply_number=1,
+                side_to_move="white",
+                san="Rd7",
+                uci="d1d7",
+                fen=after_fen,
+                phase="endgame",
+                eval_cp=None,
+                eval_mate=-1,
+                eval_win_prob_white=0.0,
+                win_prob_loss=50.0,
+                cpl=1000,
+                classification="blunder",
+                best_move_uci="g1f1",
+                best_move_san="Kf1",
+                top_pvs=None,
+                is_critical=True,
+                is_time_trouble=False,
+            )
+        )
+        db.commit()
+
+        backfill_game_patterns_and_endgames(db.connection(), target_version=3)
+        db.commit()
+        persisted = db.scalars(
+            select(GameErrorPattern).where(GameErrorPattern.game_id == g.id)
+        ).all()
+        backfill_tuples = sorted(
+            (p.ply_number, p.pattern_kind, p.pattern_key) for p in persisted
+        )
+        assert backfill_tuples == live_tuples

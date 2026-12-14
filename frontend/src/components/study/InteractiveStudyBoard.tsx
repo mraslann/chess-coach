@@ -373,9 +373,16 @@ export function InteractiveStudyBoard({
     return buildStepsFromSan(activeLine.rootFen, activeLine.sanMoves);
   }, [activeLine]);
 
-  // Reset board cleanly whenever the guide changes
+  const linesRef = useRef(model.lines);
+  linesRef.current = model.lines;
+  const lineIdsSignature = useMemo(
+    () => model.lines.map((l) => l.id).join("|"),
+    [model.lines]
+  );
+
+  // Reset board cleanly ONLY when the guide or its line set actually changes (never on object ref refresh, P1-2)
   useEffect(() => {
-    const firstLine = model.lines[0];
+    const firstLine = linesRef.current[0];
     setActiveLineIdx(0);
     setCuratedStepIndex(firstLine && firstLine.sanMoves.length > 0 ? 1 : 0);
     setOrientation(firstLine?.orientation ?? "white");
@@ -384,7 +391,7 @@ export function InteractiveStudyBoard({
     setLiveEval(null);
     setLiveEvalError(null);
     setSyncVersion((v) => v + 1);
-  }, [model.guideType, model.guideSlug, model.lines]);
+  }, [model.guideType, model.guideSlug, lineIdsSignature]);
 
   const handleSelectLine = useCallback(
     (idx: number) => {
@@ -708,13 +715,15 @@ export function InteractiveStudyBoard({
     };
   }, [liveContext, onLiveStudyContextChange]);
 
-  // P1-5: Keyboard shortcuts suppressed ONLY when editable input focused, PromotionPicker open, or FloatingCoachDrawer open
+  // P1-5 & P2-5: Keyboard shortcuts suppressed when editable input focused, PromotionPicker open, FloatingCoachDrawer open, or Radix popover/alertdialog open
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (
         coachDrawerOpen ||
         pendingPromotion !== null ||
-        isEditableElement(e.target)
+        isEditableElement(e.target) ||
+        document.querySelector("[data-radix-popper-content-wrapper]") !== null ||
+        document.querySelector('[role="alertdialog"]') !== null
       ) {
         return;
       }

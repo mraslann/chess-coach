@@ -277,6 +277,7 @@ export function App() {
       setStudyPhase(restored.studyPhase ?? "all");
       setStudyGuide(restored.studyGuide ?? null);
       setStudyModalTarget(null);
+      setStudyCoachOpenRequest(null);
       if (restored.tab === "games" && restored.drilldown) {
         setFilters(EMPTY_GAME_FILTERS);
         setPage(1);
@@ -839,12 +840,12 @@ export function App() {
       setAnalysisPopoverError(null);
       setStageAnalyzeError(null);
       setActiveTab("overview");
-    setStudyPhase("all");
-    setStudyGuide(null);
-    setStudyModalTarget(null);
-    setTabStudyContext(null);
-    setModalStudyContext(null);
-    setStudyCoachOpenRequest(null);
+      setStudyPhase("all");
+      setStudyGuide(null);
+      setStudyModalTarget(null);
+      setTabStudyContext(null);
+      setModalStudyContext(null);
+      setStudyCoachOpenRequest(null);
       setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
       setOverviewData(null);
       setFilters(EMPTY_GAME_FILTERS);
@@ -1047,6 +1048,7 @@ export function App() {
     (descriptor: GameDrilldownDescriptor) => {
       hasLoadedGamesRef.current = false;
       setStudyModalTarget(null);
+      setStudyCoachOpenRequest(null);
       setGamesData(null);
       setSelectedDetail(null);
       setSelectedGameId(null);
@@ -1076,6 +1078,7 @@ export function App() {
     (nextPhase: StudyPhaseTab) => {
       setStudyPhase(nextPhase);
       setStudyGuide(null);
+      setStudyCoachOpenRequest(null);
       commitNavHistory(
         {
           ...navStateRef.current,
@@ -1094,6 +1097,7 @@ export function App() {
       setStudyPhase(phase);
       setStudyGuide(slug);
       setActiveTab("study");
+      setStudyCoachOpenRequest(null);
       commitNavHistory(
         {
           ...navStateRef.current,
@@ -1109,6 +1113,7 @@ export function App() {
 
   const handleCloseStudyGuideInTab = useCallback(() => {
     setStudyGuide(null);
+    setStudyCoachOpenRequest(null);
     commitNavHistory(
       {
         ...navStateRef.current,
@@ -1159,6 +1164,8 @@ export function App() {
     (nextTab: WorkspaceTab) => {
       if (nextTab === navStateRef.current.tab) return;
       setActiveTab(nextTab);
+      setStudyModalTarget(null);
+      setStudyCoachOpenRequest(null);
       commitNavHistory(
         {
           ...navStateRef.current,
@@ -1266,12 +1273,12 @@ export function App() {
   const handleBrandClick = useCallback(() => {
     if (account) {
       setActiveTab("overview");
-    setStudyPhase("all");
-    setStudyGuide(null);
-    setStudyModalTarget(null);
-    setTabStudyContext(null);
-    setModalStudyContext(null);
-    setStudyCoachOpenRequest(null);
+      setStudyPhase("all");
+      setStudyGuide(null);
+      setStudyModalTarget(null);
+      setTabStudyContext(null);
+      setModalStudyContext(null);
+      setStudyCoachOpenRequest(null);
       setOverviewSection("summary");
       commitNavHistory(
         {
@@ -1557,8 +1564,13 @@ export function App() {
       {account && (
         <StudyGuideModal
           target={studyModalTarget}
+          coachingLevel={analysisStatus?.coaching_level ?? "auto"}
+          refreshNonce={studyRefreshNonce}
           coachDrawerOpen={coachDrawerOpen}
-          onClose={() => setStudyModalTarget(null)}
+          onClose={() => {
+            setStudyModalTarget(null);
+            setStudyCoachOpenRequest(null);
+          }}
           onOpenInStudyTab={handleOpenModalInStudyTab}
           onDrilldown={handleOverviewDrilldown}
           onAskCoachPosition={handleAskCoachStudyPosition}

@@ -7,6 +7,7 @@ import {
   isAbortError,
 } from "../../api/client";
 import type {
+  CoachingLevelSetting,
   GameDrilldownDescriptor,
   PlayerColor,
 } from "../../api/types";
@@ -24,6 +25,8 @@ export type StudyModalTarget =
 
 interface StudyGuideModalProps {
   target: StudyModalTarget | null;
+  coachingLevel?: CoachingLevelSetting;
+  refreshNonce?: number;
   coachDrawerOpen: boolean;
   onClose: () => void;
   onOpenInStudyTab?: (target: StudyModalTarget, category?: string) => void;
@@ -34,6 +37,8 @@ interface StudyGuideModalProps {
 
 export function StudyGuideModal({
   target,
+  coachingLevel,
+  refreshNonce = 0,
   coachDrawerOpen,
   onClose,
   onOpenInStudyTab,
@@ -48,14 +53,11 @@ export function StudyGuideModal({
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
-    if (!target) {
-      setModel(null);
-      setLoading(false);
-      setError(null);
-      return;
-    }
+  const isOpen = target !== null;
 
+  // P2-3: Separate focus management keyed strictly on modal open state (not retry/refresh)
+  useEffect(() => {
+    if (!isOpen) return;
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -63,6 +65,24 @@ export function StudyGuideModal({
     const rafId = window.requestAnimationFrame(() => {
       closeButtonRef.current?.focus();
     });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [isOpen]);
+
+  // Fetch / refresh guide payload (also refreshes active_level_focus when coachingLevel changes)
+  useEffect(() => {
+    if (!target) {
+      setModel(null);
+      setLoading(false);
+      setError(null);
+      return;
+    }
 
     const controller = new AbortController();
     setLoading(true);
@@ -92,15 +112,9 @@ export function StudyGuideModal({
       });
 
     return () => {
-      window.cancelAnimationFrame(rafId);
       controller.abort();
-      const prev = previousFocusRef.current;
-      previousFocusRef.current = null;
-      if (prev && prev.isConnected) {
-        prev.focus();
-      }
     };
-  }, [target, retryNonce]);
+  }, [target, coachingLevel, refreshNonce, retryNonce]);
 
   // P1-5: Layered Escape — yield cleanly to FloatingCoachDrawer (z-50) when both are open
   useEffect(() => {

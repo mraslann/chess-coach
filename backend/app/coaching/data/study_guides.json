@@ -826,7 +826,8 @@
       "linked_tactical_motifs": [],
       "linked_strategic_motifs": [
         "traded_down_when_behind",
-        "avoided_simplification_when_ahead"
+        "avoided_simplification_when_ahead",
+        "bad_endgame_transition"
       ],
       "linked_error_natures": [],
       "linked_endgame_type": null,

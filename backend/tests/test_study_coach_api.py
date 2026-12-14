@@ -72,8 +72,14 @@ class _StudyMockProvider:
     provider_label = "openai_compatible"
     model_name = "mock-study-coach"
 
-    def __init__(self, response_payload: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        response_payload: dict[str, Any],
+        *,
+        on_call: Any | None = None,
+    ) -> None:
         self.response_payload = response_payload
+        self.on_call = on_call
         self.last_system_prompt: str = ""
         self.last_user_prompt: str = ""
 
@@ -89,6 +95,8 @@ class _StudyMockProvider:
         self.last_user_prompt = next(
             (m.content or "" for m in messages if m.role == "user"), ""
         )
+        if self.on_call is not None:
+            self.on_call()
         return LLMTurnResponse(
             text=json.dumps(self.response_payload),
             tool_calls=[],
@@ -311,3 +319,109 @@ def test_query_player_patterns_tool_exposes_coaching_profile(
     assert out["coaching_profile"]["active_band"] == "improver"
     assert out["coaching_profile"]["detected_rating"] == 1150
     assert "tactical_breakdown" in out["habits"]
+
+
+def test_study_coach_unknown_cross_guide_thread_404_and_concurrent_unlink_409(
+    valid_settings: Settings,
+    session_factory: sessionmaker[Session],
+    healthy_engine_probe: EngineHealthResult,
+) -> None:
+    """P1-3: unknown/cross-guide thread_id -> 404; unlink during LLM call -> 409 & 0 orphans."""
+    with session_factory() as db:
+        _seed_user_and_account(db, rating=1450)
+
+    def _unlink_mid_call() -> None:
+        with session_factory() as wdb:
+            accs = wdb.scalars(select(LinkedAccount)).all()
+            for a in accs:
+                wdb.delete(a)
+            wdb.commit()
+
+    # 1. Cross-guide and nonexistent thread_id -> 404
+    ok_provider = _StudyMockProvider({"answer": "Control the center.", "variations": []})
+    app = create_app(
+        settings=valid_settings,
+        session_factory=session_factory,
+        engine_health_fn=lambda: healthy_engine_probe,
+        interactive_evaluator=InteractivePositionEvaluator(
+            settings=valid_settings, analyzer=_StubAnalyzer()  # type: ignore[arg-type]
+        ),
+        coach_provider_factory=lambda _s: ok_provider,  # type: ignore[return-value]
+    )
+    with TestClient(app) as client:
+        # Unknown thread_id -> 404
+        r_unknown = client.post(
+            "/api/coach/study/ask",
+            json={
+                "thread_id": 99999,
+                "question": "Follow up?",
+                "guide_type": "opening",
+                "guide_slug": "italian-game",
+                "guide_title": "Italian Game",
+                "root_fen": chess.STARTING_FEN,
+                "moves_uci": ["e2e4", "e7e5"],
+            },
+        )
+        assert r_unknown.status_code == 404
+
+        # Create a real thread on italian-game
+        r_ok = client.post(
+            "/api/coach/study/ask",
+            json={
+                "question": "Explain Italian plan?",
+                "guide_type": "opening",
+                "guide_slug": "italian-game",
+                "guide_title": "Italian Game",
+                "root_fen": chess.STARTING_FEN,
+                "moves_uci": ["e2e4", "e7e5"],
+            },
+        )
+        assert r_ok.status_code == 200
+        italian_thread_id = r_ok.json()["thread"]["id"]
+
+        # Reusing italian-game thread_id on a different guide (sicilian-defense) -> 404
+        r_cross = client.post(
+            "/api/coach/study/ask",
+            json={
+                "thread_id": italian_thread_id,
+                "question": "Cross-guide attempt?",
+                "guide_type": "opening",
+                "guide_slug": "sicilian-defense",
+                "guide_title": "Sicilian Defense",
+                "root_fen": chess.STARTING_FEN,
+                "moves_uci": ["e2e4", "c7c5"],
+            },
+        )
+        assert r_cross.status_code == 404
+
+    # 2. Concurrent unlink during LLM call -> 409 Conflict and 0 saved rows
+    unlink_provider = _StudyMockProvider(
+        {"answer": "Should never persist.", "variations": []},
+        on_call=_unlink_mid_call,
+    )
+    app_unlink = create_app(
+        settings=valid_settings,
+        session_factory=session_factory,
+        engine_health_fn=lambda: healthy_engine_probe,
+        interactive_evaluator=InteractivePositionEvaluator(
+            settings=valid_settings, analyzer=_StubAnalyzer()  # type: ignore[arg-type]
+        ),
+        coach_provider_factory=lambda _s: unlink_provider,  # type: ignore[return-value]
+    )
+    with TestClient(app_unlink) as client:
+        r_conflict = client.post(
+            "/api/coach/study/ask",
+            json={
+                "question": "What if Black plays h6?",
+                "guide_type": "opening",
+                "guide_slug": "italian-game",
+                "guide_title": "Italian Game",
+                "root_fen": chess.STARTING_FEN,
+                "moves_uci": ["e2e4", "e7e5"],
+            },
+        )
+        assert r_conflict.status_code == 409
+
+    with session_factory() as db:
+        assert db.scalars(select(CoachingThread)).all() == []
+        assert db.scalars(select(CoachingMessage)).all() == []

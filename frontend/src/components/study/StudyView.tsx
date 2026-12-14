@@ -184,36 +184,52 @@ export function StudyView({
     return set;
   }, [hub]);
 
+  // Primitive mode resolution prevents background hub refreshes from aborting/resetting the board (P1-2 & P2-4)
+  const resolvedMode: "none" | "pending" | "opening" | "phase" = !activeGuideSlug
+    ? "none"
+    : activePhase === "openings"
+      ? "opening"
+      : activePhase !== "all"
+        ? "phase"
+        : !hub
+          ? "pending"
+          : curatedPhaseSlugs.has(activeGuideSlug)
+            ? "phase"
+            : "opening";
+
   // Resolve & load active guide (handles explicit phase AND omitted-phase ?tab=study&guide=<slug> cleanly, P2-2)
   useEffect(() => {
-    if (!activeGuideSlug) {
+    if (resolvedMode === "none" || !activeGuideSlug) {
       setActiveModel(null);
       setDetailLoading(false);
       setDetailError(null);
       return;
     }
-    // Wait until hub is loaded if phase is "all" so we know whether slug is one of the 18 curated phase guides
-    if (activePhase === "all" && !hub && hubLoading) {
+    // P2-4: never fall through to getOpeningStudyGuide when activePhase === "all" and hub hasn't loaded
+    if (resolvedMode === "pending") {
+      if (hubError) {
+        setDetailError(hubError);
+        setDetailLoading(false);
+      } else {
+        setDetailLoading(true);
+      }
       return;
     }
-
-    const isOpeningRequest =
-      activePhase === "openings" ||
-      (activePhase === "all" && !curatedPhaseSlugs.has(activeGuideSlug));
 
     const controller = new AbortController();
     setDetailLoading(true);
     setDetailError(null);
 
-    const req = isOpeningRequest
-      ? getOpeningStudyGuide(
-          activeGuideSlug,
-          selectedOpeningColor,
-          controller.signal
-        ).then(buildOpeningBoardModel)
-      : getStudyGuideDetail(activeGuideSlug, controller.signal).then(
-          buildPhaseBoardModel
-        );
+    const req =
+      resolvedMode === "opening"
+        ? getOpeningStudyGuide(
+            activeGuideSlug,
+            selectedOpeningColor,
+            controller.signal
+          ).then(buildOpeningBoardModel)
+        : getStudyGuideDetail(activeGuideSlug, controller.signal).then(
+            buildPhaseBoardModel
+          );
 
     req
       .then((loaded) => {
@@ -233,10 +249,8 @@ export function StudyView({
     return () => controller.abort();
   }, [
     activeGuideSlug,
-    activePhase,
-    hub,
-    hubLoading,
-    curatedPhaseSlugs,
+    resolvedMode,
+    hubError,
     selectedOpeningColor,
     coachingLevel,
     detailRetryNonce,
@@ -395,7 +409,10 @@ export function StudyView({
               <div className="flex items-center justify-center gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => setDetailRetryNonce((n) => n + 1)}
+                  onClick={() => {
+                    if (!hub) setHubRetryNonce((n) => n + 1);
+                    setDetailRetryNonce((n) => n + 1);
+                  }}
                   className="px-3 py-1.5 rounded-[4px] bg-[#24211D] hover:bg-[#2E2A25] border border-[#322E28] text-xs font-medium text-[#EFECE6] cursor-pointer"
                 >
                   Retry

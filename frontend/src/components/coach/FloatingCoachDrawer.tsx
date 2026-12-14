@@ -237,7 +237,7 @@ export function FloatingCoachDrawer({
     useState<VerifiedBookLineAttachment | null>(null);
 
   const configured = Boolean(coachStatus?.configured);
-  const activeStudy = liveStudy ?? studyOpenRequest?.context ?? null;
+  const activeStudy = liveStudy ?? null;
   const isStudyMode = activeStudy !== null;
   const isGameMode = !isStudyMode && activeTab === "games" && liveGame !== null;
   const sliceKey = canonicalSliceKey(overviewFilters);

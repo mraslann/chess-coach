@@ -573,14 +573,13 @@ def _evaluate_step1_tactical_oversight(
             opp_see_gain = best_cap_see
 
     v_player_move_gain = _move_material_gain(board_prev, played_move)
-    net_opp_gain = opp_see_gain - v_player_captured
     net_opp_gain_vs_move = opp_see_gain - v_player_move_gain
 
     eligible_for_oversight = (
         win_prob_loss >= 8.0 or classification in SEVERE_ERROR_CLASSIFICATIONS
     )
     if not eligible_for_oversight:
-        return False, net_opp_gain, opp_reply_1, opp_double_attack, []
+        return False, net_opp_gain_vs_move, opp_reply_1, opp_double_attack, []
 
     # (1a) Allowed forced mate in 1–2 (exact player-POV signs, excluding 0, guarded on k==N, P1-2)
     already_opp_mate_before = _opp_mate_in_1_or_2(eval_mate_before, player_color)
@@ -620,8 +619,18 @@ def _evaluate_step1_tactical_oversight(
                     missed_hung = True
         missed_double_attack = _pv_has_double_attack(board_prev, best_pv_san)
 
+    back_rank = _is_back_rank_weakness(
+        board_after=board_after,
+        opp_reply_1=opp_reply_1,
+        opp_pv_san=opp_pv_san,
+        player_color=player_color,
+        allowed_mate=allowed_mate,
+        net_opp_gain=net_opp_gain_vs_move,
+    )
+
     is_tactical = (
         allowed_mate
+        or back_rank
         or allowed_hung
         or allowed_double_attack
         or missed_mate
@@ -629,26 +638,19 @@ def _evaluate_step1_tactical_oversight(
         or missed_double_attack
     )
     if not is_tactical:
-        return False, net_opp_gain, opp_reply_1, opp_double_attack, []
+        return False, net_opp_gain_vs_move, opp_reply_1, opp_double_attack, []
 
     tactical_motifs: list[TacticalMotifKey] = []
     if allowed_mate or missed_mate:
         tactical_motifs.append("missed_or_allowed_mate")
-    if _is_back_rank_weakness(
-        board_after=board_after,
-        opp_reply_1=opp_reply_1,
-        opp_pv_san=opp_pv_san,
-        player_color=player_color,
-        allowed_mate=allowed_mate,
-        net_opp_gain=net_opp_gain_vs_move,
-    ):
+    if back_rank:
         tactical_motifs.append("back_rank_weakness")
     if allowed_hung or missed_hung:
         tactical_motifs.append("hung_piece")
     if allowed_double_attack or missed_double_attack:
         tactical_motifs.append("fork_or_double_attack")
 
-    return True, net_opp_gain, opp_reply_1, opp_double_attack, tactical_motifs
+    return True, net_opp_gain_vs_move, opp_reply_1, opp_double_attack, tactical_motifs
 
 
 def _evaluate_step2_strategic_motifs(
