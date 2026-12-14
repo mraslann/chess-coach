@@ -23,6 +23,7 @@ from app.analytics.openings import (
 )
 from app.coaching.opening_book import OpeningCatalogEntry, get_opening_book_catalog
 from app.coaching.rating_profile import BAND_LABELS, CoachingBand, resolve_coaching_level_profile
+from app.coaching.step_visualizer import build_step_visuals
 from app.coaching.study_catalog import (
     PhaseStudyGuide,
     StudyGuideCategory,
@@ -515,6 +516,14 @@ def get_phase_study_guide(
                 uci_moves=list(sc.uci_moves),
                 explanation=sc.explanation,
                 key_idea=sc.key_idea,
+                step_visuals=build_step_visuals(
+                    root_fen=sc.fen,
+                    san_moves=list(sc.san_moves),
+                    is_opening=False,
+                    scenario_kind=sc.kind,
+                    summary_hint=sc.explanation,
+                    key_takeaway=sc.key_idea,
+                ),
             )
             for sc in guide.scenarios
         ],
@@ -664,6 +673,11 @@ def _extract_bounded_fallback_lines(
                     "moves on the board to compare ideas with local Stockfish."
                 ),
                 key_break="Test central pawn breaks and early piece coordination.",
+                step_visuals=build_step_visuals(
+                    root_fen=chess.STARTING_FEN,
+                    san_moves=verified_san,
+                    is_opening=True,
+                ),
             )
         )
         if len(lines) >= 2:
@@ -722,6 +736,13 @@ def get_opening_study_guide(
                     uci_moves=list(r.uci_moves),
                     plan=r.plan,
                     key_break=r.key_break,
+                    step_visuals=build_step_visuals(
+                        root_fen=chess.STARTING_FEN,
+                        san_moves=list(r.san_moves),
+                        is_opening=True,
+                        summary_hint=r.plan,
+                        key_takeaway=r.key_break,
+                    ),
                 )
                 for r in entry.responses
             ],

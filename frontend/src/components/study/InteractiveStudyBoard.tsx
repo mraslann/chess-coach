@@ -5,6 +5,8 @@ import {
   ChevronsLeft,
   ChevronsRight,
   MessageSquare,
+  Pause,
+  Play,
   RotateCcw,
 } from "lucide-react";
 import {
@@ -21,8 +23,10 @@ import type {
   PlayerColor,
   StudyGuideType,
   StudyScenarioKind,
+  StudyStepVisual,
   VerifiedVariationAttachment,
 } from "../../api/types";
+import { loadSoundEnabled, playChessMoveSound } from "../../utils/chessAudio";
 import { STANDARD_START_FEN } from "../../utils/format";
 import {
   applyMove,
@@ -32,7 +36,10 @@ import {
   type PromotionPiece,
   uciToSquares,
 } from "../../workbench/chessRules";
-import { ChessBoard } from "../board/ChessBoard";
+import {
+  ChessBoard,
+  type ChessBoardVisualShape,
+} from "../board/ChessBoard";
 import { PromotionPicker } from "../board/PromotionPicker";
 
 export interface LiveStudyCoachContext {
@@ -60,6 +67,7 @@ export interface StudyLineOption {
   hint?: string | null;
   explanation: string;
   keyIdea: string;
+  stepVisuals?: StudyStepVisual[];
 }
 
 export interface StudyBoardModel {
@@ -94,6 +102,7 @@ export function buildOpeningBoardModel(
     hint: resp.opponent_move_hint,
     explanation: resp.plan,
     keyIdea: resp.key_break,
+    stepVisuals: resp.step_visuals,
   }));
 
   if (lines.length === 0) {
@@ -155,6 +164,7 @@ export function buildPhaseBoardModel(
     sanMoves: sc.san_moves,
     explanation: sc.explanation,
     keyIdea: sc.key_idea,
+    stepVisuals: sc.step_visuals,
   }));
 
   const drilldowns: Array<{ label: string; descriptor: GameDrilldownDescriptor }> = [];
@@ -356,6 +366,8 @@ export function InteractiveStudyBoard({
     useState<PendingPromotion | null>(null);
   const [syncVersion, setSyncVersion] = useState(0);
   const [showBestArrow, setShowBestArrow] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playPace, setPlayPace] = useState<"normal" | "slow">("normal");
   const [liveEvalEnabled, setLiveEvalEnabled] = useState(true);
   const [liveEval, setLiveEval] = useState<EvaluatePositionResponse | null>(
     null
@@ -388,6 +400,7 @@ export function InteractiveStudyBoard({
     setOrientation(firstLine?.orientation ?? "white");
     setCustomState(null);
     setPendingPromotion(null);
+    setIsPlaying(false);
     setLiveEval(null);
     setLiveEvalError(null);
     setSyncVersion((v) => v + 1);
@@ -402,6 +415,7 @@ export function InteractiveStudyBoard({
       setOrientation(next.orientation);
       setCustomState(null);
       setPendingPromotion(null);
+      setIsPlaying(false);
       setLiveEval(null);
       setLiveEvalError(null);
       setSyncVersion((v) => v + 1);
@@ -494,6 +508,7 @@ export function InteractiveStudyBoard({
 
   const commitBoardMove = useCallback(
     (from: string, to: string, promotion?: PromotionPiece) => {
+      setIsPlaying(false);
       const moved = applyMove(activeRootFen, activeMovesUci, from, to, promotion);
       if (!moved) {
         setSyncVersion((v) => v + 1);
@@ -568,6 +583,7 @@ export function InteractiveStudyBoard({
 
   const stepToIndex = useCallback(
     (nextIdx: number) => {
+      setIsPlaying(false);
       const clamped = Math.max(0, Math.min(activeSteps.length - 1, nextIdx));
       if (customState) {
         setCustomState((prev) => (prev ? { ...prev, stepIndex: clamped } : null));
@@ -623,6 +639,7 @@ export function InteractiveStudyBoard({
               isCrossScenarioSnap: false,
             });
             setPendingPromotion(null);
+            setIsPlaying(appliedTail.length > 1);
             setSyncVersion((v) => v + 1);
             return;
           }
@@ -638,6 +655,7 @@ export function InteractiveStudyBoard({
             isCrossScenarioSnap: true,
           });
           setPendingPromotion(null);
+          setIsPlaying(snappedSteps.length > 2);
           setSyncVersion((v) => v + 1);
           return;
         }
@@ -756,16 +774,104 @@ export function InteractiveStudyBoard({
   ]);
 
   const topPv = liveEval?.top_pvs?.[0] ?? null;
+
+  // Animated Play / Pause timer stepping cleanly through moves with optional move sound
+  useEffect(() => {
+    if (!isPlaying) return;
+    const maxIdx = activeSteps.length - 1;
+    if (maxIdx <= 0 || activeStepIndex >= maxIdx) {
+      setIsPlaying(false);
+      return;
+    }
+    const delayMs = playPace === "slow" ? 2100 : 1350;
+    const timer = window.setTimeout(() => {
+      const nextIdx = activeStepIndex + 1;
+      const nextStep = activeSteps[nextIdx];
+      if (customState) {
+        setCustomState((prev) =>
+          prev
+            ? { ...prev, stepIndex: Math.min(prev.steps.length - 1, nextIdx) }
+            : prev
+        );
+      } else {
+        setCuratedStepIndex(Math.min(maxIdx, nextIdx));
+      }
+      if (nextStep?.san && loadSoundEnabled()) {
+        const isCapture = nextStep.san.includes("x");
+        const isCheck =
+          nextStep.san.includes("+") || nextStep.san.includes("#");
+        const isCastle = nextStep.san.startsWith("O-O");
+        playChessMoveSound(
+          isCheck ? "check" : isCapture ? "capture" : isCastle ? "castle" : "move"
+        );
+      }
+      if (nextIdx >= maxIdx) {
+        setIsPlaying(false);
+      }
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [isPlaying, playPace, activeStepIndex, activeSteps, customState]);
+
+  const handleTogglePlay = useCallback(() => {
+    const maxIdx = activeSteps.length - 1;
+    if (maxIdx <= 0) return;
+    if (isPlaying) {
+      setIsPlaying(false);
+      return;
+    }
+    // If already at the final step, replay smoothly from the starting position!
+    if (activeStepIndex >= maxIdx) {
+      if (customState) {
+        setCustomState((prev) => (prev ? { ...prev, stepIndex: 0 } : prev));
+      } else {
+        setCuratedStepIndex(0);
+      }
+    }
+    setIsPlaying(true);
+  }, [activeSteps.length, activeStepIndex, customState, isPlaying]);
+
+  const activeStepVisual = useMemo<StudyStepVisual | null>(() => {
+    if (customState || !activeLine?.stepVisuals || activeLine.stepVisuals.length === 0) {
+      return null;
+    }
+    return (
+      activeLine.stepVisuals.find((s) => s.step_index === activeStepIndex) ??
+      activeLine.stepVisuals[
+        Math.min(activeStepIndex, activeLine.stepVisuals.length - 1)
+      ] ??
+      null
+    );
+  }, [customState, activeLine?.stepVisuals, activeStepIndex]);
+
+  const visualShapes = useMemo<ChessBoardVisualShape[]>(() => {
+    if (!showBestArrow || customState || !activeStepVisual) return [];
+    return activeStepVisual.shapes.map((sh) => ({
+      from: sh.from_square,
+      to: sh.to_square ?? undefined,
+      tone: sh.tone,
+    }));
+  }, [showBestArrow, customState, activeStepVisual]);
+
   const bestArrow = useMemo<[string, string] | null>(() => {
     if (!showBestArrow) return null;
     if (customState) {
       if (!topPv?.move_uci) return null;
       return uciToSquares(topPv.move_uci);
     }
+    // When curated step visuals already draw arrows/highlights, let those speak clearly;
+    // only fall back to the next-move brass arrow when step visuals have no shapes.
+    if (visualShapes.length > 0) return null;
     const nextCurated = curatedSteps[curatedStepIndex + 1];
     if (!nextCurated?.uci) return null;
     return uciToSquares(nextCurated.uci);
-  }, [showBestArrow, customState, topPv?.move_uci, curatedSteps, curatedStepIndex]);
+  }, [
+    showBestArrow,
+    customState,
+    topPv?.move_uci,
+    visualShapes.length,
+    curatedSteps,
+    curatedStepIndex,
+  ]);
 
   const evalDisplay = formatPlainPawnEval(
     liveEval,
@@ -837,6 +943,7 @@ export function InteractiveStudyBoard({
               dests={legality.dests}
               inCheck={legality.inCheck}
               bestMoveArrow={bestArrow}
+              visualShapes={visualShapes}
               gameKey={`study-${model.guideSlug}-${activeLine?.id ?? "base"}-${customState?.isCrossScenarioSnap ? "snap" : "main"}`}
               syncVersion={syncVersion}
               onMove={handleBoardMove}
@@ -918,10 +1025,90 @@ export function InteractiveStudyBoard({
               </div>
             </div>
           ) : (
-            <p className="max-w-[460px] mx-auto lg:mx-0 text-[12px] text-[#8E887E]">
-              Step through the line below, or drag any legal piece to test{" "}
-              <span className="text-[#D5D0C7]">what if your opponent plays something else</span>.
-            </p>
+            <div
+              data-study-step-narration="true"
+              className="max-w-[460px] mx-auto lg:mx-0 px-3.5 py-2.5 rounded-[5px] bg-[#181714] border border-[#2B2722] space-y-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {activeSteps.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleTogglePlay}
+                      data-study-play-toggle="true"
+                      className="h-7 px-2.5 rounded-[4px] bg-[#C89B54]/16 hover:bg-[#C89B54]/24 border border-[#C89B54]/55 text-[12px] font-semibold text-[#EFECE6] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      {isPlaying ? (
+                        <>
+                          <Pause className="w-3.5 h-3.5 text-[#C89B54]" aria-hidden="true" />
+                          <span>Pause</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3.5 h-3.5 text-[#C89B54]" aria-hidden="true" />
+                          <span>
+                            {activeStepIndex >= activeSteps.length - 1
+                              ? "Replay"
+                              : "Animate"}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {activeSteps.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPlayPace((prev) =>
+                          prev === "normal" ? "slow" : "normal"
+                        )
+                      }
+                      title="Animation speed"
+                      className="h-7 px-2 rounded-[4px] bg-[#141311] border border-[#272420] text-[11.5px] text-[#9A948A] hover:text-[#EFECE6] transition-colors cursor-pointer"
+                    >
+                      {playPace === "slow" ? "Slow" : "Normal"}
+                    </button>
+                  )}
+                </div>
+
+                <span className="text-[11.5px] text-[#8E887E] tabular">
+                  {activeSteps.length > 1
+                    ? `Step ${activeStepIndex} of ${activeSteps.length - 1}`
+                    : "Interactive board"}
+                </span>
+              </div>
+
+              <p
+                data-study-step-caption="true"
+                className="text-[12.5px] text-[#E3DFD6] leading-relaxed"
+              >
+                {activeStepVisual?.caption ??
+                  "Press Animate to watch this plan unfold step by step, or drag any legal piece to test an alternative."}
+              </p>
+
+              {showBestArrow && visualShapes.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px] text-[#8E887E]">
+                  {visualShapes.some((s) => s.tone === "plan") && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-[#C89B54]" aria-hidden="true" />
+                      <span>Plan / key break</span>
+                    </span>
+                  )}
+                  {visualShapes.some((s) => s.tone === "good") && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-[#68A27E]" aria-hidden="true" />
+                      <span>Active / safe</span>
+                    </span>
+                  )}
+                  {visualShapes.some((s) => s.tone === "threat") && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-[#CA6C6C]" aria-hidden="true" />
+                      <span>Threat / target</span>
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Clickable Move Chips */}
@@ -971,7 +1158,7 @@ export function InteractiveStudyBoard({
                     : "border-[#272420] bg-[#181714] text-[#9A948A] hover:text-[#EFECE6]"
                 }`}
               >
-                Arrow
+                Visuals
               </button>
             </div>
 

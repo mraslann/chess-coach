@@ -1187,6 +1187,18 @@ export interface LevelFocusMap {
   advanced: string;
 }
 
+export interface BoardVisualShape {
+  from_square: string;
+  to_square: string | null;
+  tone: "plan" | "good" | "threat";
+}
+
+export interface StudyStepVisual {
+  step_index: number;
+  caption: string;
+  shapes: BoardVisualShape[];
+}
+
 export interface StudyScenario {
   id: string;
   label: string;
@@ -1197,6 +1209,7 @@ export interface StudyScenario {
   uci_moves: string[];
   explanation: string;
   key_idea: string;
+  step_visuals?: StudyStepVisual[];
 }
 
 export interface StudyGuideSummary {
@@ -1249,6 +1262,7 @@ export interface OpeningResponseLine {
   uci_moves: string[];
   plan: string;
   key_break: string;
+  step_visuals?: StudyStepVisual[];
 }
 
 export interface OpeningCounterLine {

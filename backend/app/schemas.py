@@ -1210,6 +1210,18 @@ class LevelFocusMap(BaseModel):
     advanced: str
 
 
+class BoardVisualShapeRead(BaseModel):
+    from_square: str
+    to_square: str | None = None
+    tone: Literal["plan", "good", "threat"] = "plan"
+
+
+class StudyStepVisualRead(BaseModel):
+    step_index: int
+    caption: str
+    shapes: list[BoardVisualShapeRead] = Field(default_factory=list)
+
+
 class StudyScenarioRead(BaseModel):
     id: str
     label: str
@@ -1220,6 +1232,7 @@ class StudyScenarioRead(BaseModel):
     uci_moves: list[str]
     explanation: str
     key_idea: str
+    step_visuals: list[StudyStepVisualRead] = Field(default_factory=list)
 
 
 class StudyGuideSummaryRead(BaseModel):
@@ -1272,6 +1285,7 @@ class OpeningResponseLineRead(BaseModel):
     uci_moves: list[str]
     plan: str
     key_break: str
+    step_visuals: list[StudyStepVisualRead] = Field(default_factory=list)
 
 
 class OpeningCounterLineRead(BaseModel):
