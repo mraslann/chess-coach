@@ -86,6 +86,11 @@ function PhaseGuideCard({
   item: StudyGuideSummary;
   onSelect: () => void;
 }) {
+  const recentCnt = item.recent_matching_games ?? 0;
+  const recentWin = item.recent_window_games ?? 0;
+  const showCleanedUpBadge =
+    recentCnt === 0 && item.matching_games_count > 0 && recentWin >= 15;
+
   return (
     <button
       type="button"
@@ -97,12 +102,20 @@ function PhaseGuideCard({
           <h3 className="text-[14px] font-semibold text-[#EFECE6] leading-snug">
             {item.title}
           </h3>
-          {item.matching_games_count > 0 && (
+          {recentCnt > 0 && recentWin > 0 ? (
+            <span className="shrink-0 text-[11.5px] font-medium text-[#C89B54] tabular">
+              {formatNumber(recentCnt)} / {formatNumber(recentWin)} recent
+            </span>
+          ) : showCleanedUpBadge ? (
+            <span className="shrink-0 text-[11.5px] font-medium text-[#68A27E] tabular">
+              0 recent
+            </span>
+          ) : item.matching_games_count > 0 ? (
             <span className="shrink-0 text-[11.5px] font-medium text-[#C89B54] tabular">
               {formatNumber(item.matching_games_count)}{" "}
               {item.matching_games_count === 1 ? "game" : "games"}
             </span>
-          )}
+          ) : null}
         </div>
         <p className="text-[12.5px] text-[#8E887E] leading-relaxed">
           {item.subtitle}
@@ -498,9 +511,11 @@ export function StudyView({
                 </h2>
                 <span className="text-[12px] text-[#78726A] tabular">
                   Prioritized for {hub.profile.band_label}
-                  {hub.analyzed_games > 0
-                    ? ` · ${formatNumber(hub.analyzed_games)} analyzed games`
-                    : ""}
+                  {hub.recent_window_games && hub.recent_window_games > 0
+                    ? ` · Last ${formatNumber(hub.recent_window_games)} analyzed games`
+                    : hub.analyzed_games > 0
+                      ? ` · ${formatNumber(hub.analyzed_games)} analyzed games`
+                      : ""}
                 </span>
               </div>
 
@@ -686,9 +701,14 @@ export function StudyView({
               {/* Your Played Openings */}
               {filteredPlayedOpenings.length > 0 && (
                 <div className="space-y-3">
-                  <h3 className="text-[13.5px] font-semibold text-[#D5D0C7]">
-                    Your played openings
-                  </h3>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-[13.5px] font-semibold text-[#D5D0C7]">
+                      Your played openings
+                    </h3>
+                    <span className="text-[12px] text-[#78726A]">
+                      Ordered by played recently
+                    </span>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {filteredPlayedOpenings.slice(0, 12).map((row) => (
                       <button
@@ -713,6 +733,9 @@ export function StudyView({
                           </div>
                           <p className="text-[12px] text-[#8E887E] mt-1 tabular">
                             As {row.color === "white" ? "White" : "Black"} ·{" "}
+                            {row.recent_games && row.recent_games > 0
+                              ? `${formatNumber(row.recent_games)} recent · `
+                              : ""}
                             {formatNumber(row.total_games)}{" "}
                             {row.total_games === 1 ? "game" : "games"} ·{" "}
                             {formatPct(row.score_pct, 0)}

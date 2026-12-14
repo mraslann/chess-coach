@@ -11,7 +11,6 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.analytics.endgame_playbook import (
-    ENDGAME_PLAYBOOK,
     ERROR_NATURE_CATALOG,
     STRATEGIC_MOTIF_CATALOG,
     TACTICAL_MOTIF_CATALOG,
@@ -67,13 +66,21 @@ _FALLBACK_OPENING_LEVEL_FOCUS: dict[CoachingBand, str] = {
 }
 
 
+STUDY_RECENT_WINDOW = 50
+
+
 @dataclass(frozen=True)
 class _ArchivePatternCounts:
     analyzed_games: int
+    recent_window_games: int
     tactical_motifs: dict[str, int]
     strategic_motifs: dict[str, int]
     error_natures: dict[str, int]
     endgame_types: dict[str, int]
+    recent_tactical_motifs: dict[str, int]
+    recent_strategic_motifs: dict[str, int]
+    recent_error_natures: dict[str, int]
+    recent_endgame_types: dict[str, int]
 
 
 def _friendly_opening_name(family_key: str) -> str:
@@ -106,7 +113,7 @@ def _fetch_archive_pattern_counts(db: Session, user_id: int) -> _ArchivePatternC
         or 0
     )
     if analyzed_games == 0:
-        return _ArchivePatternCounts(0, {}, {}, {}, {})
+        return _ArchivePatternCounts(0, 0, {}, {}, {}, {}, {}, {}, {}, {})
 
     pattern_rows = db.execute(
         select(
@@ -156,33 +163,115 @@ def _fetch_archive_pattern_counts(db: Session, user_id: int) -> _ArchivePatternC
     ).all()
     endgames = {str(eg): int(cnt or 0) for eg, cnt in endgame_rows if eg}
 
+    # Recent window (<= 50 newest analyzed games) so Study adapts as habits change over time
+    recent_ids = [
+        int(gid)
+        for gid in db.scalars(
+            select(Game.id)
+            .select_from(Game)
+            .join(GameAnalysisSummary, GameAnalysisSummary.game_id == Game.id)
+            .where(
+                Game.user_id == user_id,
+                Game.analysis_status == "analyzed",
+                Game.ply_count >= 1,
+            )
+            .order_by(Game.played_at.desc(), Game.id.desc())
+            .limit(STUDY_RECENT_WINDOW)
+        ).all()
+    ]
+
+    r_tactical: dict[str, int] = {}
+    r_strategic: dict[str, int] = {}
+    r_error_natures: dict[str, int] = {}
+    r_endgames: dict[str, int] = {}
+    if recent_ids:
+        r_pattern_rows = db.execute(
+            select(
+                GameErrorPattern.pattern_kind,
+                GameErrorPattern.pattern_key,
+                func.count(func.distinct(GameErrorPattern.game_id)).label("distinct_games"),
+            )
+            .where(
+                GameErrorPattern.user_id == user_id,
+                GameErrorPattern.game_id.in_(recent_ids),
+            )
+            .group_by(GameErrorPattern.pattern_kind, GameErrorPattern.pattern_key)
+        ).all()
+        for kind, key, cnt in r_pattern_rows:
+            n = int(cnt or 0)
+            if kind == "tactical_motif":
+                r_tactical[str(key)] = n
+            elif kind == "strategic_motif":
+                r_strategic[str(key)] = n
+            elif kind == "error_nature":
+                r_error_natures[str(key)] = n
+
+        r_eg_rows = db.execute(
+            select(
+                GameAnalysisSummary.endgame_entry_type,
+                func.count(GameAnalysisSummary.game_id).label("distinct_games"),
+            )
+            .where(
+                GameAnalysisSummary.game_id.in_(recent_ids),
+                GameAnalysisSummary.endgame_entry_type.is_not(None),
+                GameAnalysisSummary.endgame_entry_type != "Non-endgame",
+            )
+            .group_by(GameAnalysisSummary.endgame_entry_type)
+        ).all()
+        r_endgames = {str(eg): int(cnt or 0) for eg, cnt in r_eg_rows if eg}
+
     return _ArchivePatternCounts(
         analyzed_games=analyzed_games,
+        recent_window_games=len(recent_ids),
         tactical_motifs=tactical,
         strategic_motifs=strategic,
         error_natures=error_natures,
         endgame_types=endgames,
+        recent_tactical_motifs=r_tactical,
+        recent_strategic_motifs=r_strategic,
+        recent_error_natures=r_error_natures,
+        recent_endgame_types=r_endgames,
     )
+
+
+def _format_recent_reason(
+    recent_cnt: int,
+    lifetime_cnt: int,
+    recent_window: int,
+    *,
+    is_endgame: bool = False,
+) -> str:
+    if recent_cnt > 0 and recent_window > 0:
+        if is_endgame:
+            return f"Reached in {recent_cnt} of last {recent_window}"
+        return f"{recent_cnt} of your last {recent_window} games"
+    if lifetime_cnt > 0 and recent_window >= 15:
+        return f"0 in last {recent_window} · {lifetime_cnt:,} all-time"
+    if is_endgame:
+        return f"Reached in {_plural(lifetime_cnt, 'game')}"
+    return f"Appeared in {_plural(lifetime_cnt, 'game')}"
 
 
 def _resolve_single_filter_drilldown(
     guide: PhaseStudyGuide,
     counts: _ArchivePatternCounts,
-) -> tuple[int, GameDrilldownDescriptor | None, str | None]:
-    """Deterministic single-filter highest-count drill-down (P0-5: 100% parity with /api/games).
+) -> tuple[int, int, GameDrilldownDescriptor | None, str | None]:
+    """Deterministic single-filter drill-down prioritized by recent activity (100% parity).
 
-    Evaluates each linked scalar filter independently over all analyzed games (`rated = None`,
-    `analyzed_only = True`), picks the single highest-count filter (tie-break priority:
-    `tactical_motif -> strategic_motif -> endgame_type -> error_nature`, then declaration order),
-    and sets `matching_games_count == drilldown.expected_count`.
+    Evaluates each linked scalar filter over all analyzed games (`rated = None`,
+    `analyzed_only = True`), picks the single filter with the highest recent count first
+    (then highest lifetime count, then `tactical_motif -> strategic_motif -> endgame_type ->
+    error_nature`), and guarantees `matching_games_count == drilldown.expected_count`.
     """
-    # Candidates: (count, neg_priority_rank, neg_decl_idx, label, descriptor, reason_label)
-    candidates: list[tuple[int, int, int, GameDrilldownDescriptor, str]] = []
+    # Candidates: (recent_cnt, lifetime_cnt, priority_rank, decl_idx, descriptor, reason_label)
+    candidates: list[tuple[int, int, int, int, GameDrilldownDescriptor, str]] = []
+    rw = counts.recent_window_games
 
     for idx, t_key in enumerate(guide.linked_tactical_motifs):
         cnt = counts.tactical_motifs.get(t_key, 0)
         if cnt <= 0:
             continue
+        rcnt = counts.recent_tactical_motifs.get(t_key, 0)
         meta = TACTICAL_MOTIF_CATALOG.get(t_key)
         title = meta.title if meta else t_key
         dd = GameDrilldownDescriptor(
@@ -192,12 +281,13 @@ def _resolve_single_filter_drilldown(
             analyzed_only=True,
             tactical_motif=t_key,
         )
-        candidates.append((cnt, 0, idx, dd, f"Appeared in {_plural(cnt, 'game')}"))
+        candidates.append((rcnt, cnt, 0, idx, dd, _format_recent_reason(rcnt, cnt, rw)))
 
     for idx, s_key in enumerate(guide.linked_strategic_motifs):
         cnt = counts.strategic_motifs.get(s_key, 0)
         if cnt <= 0:
             continue
+        rcnt = counts.recent_strategic_motifs.get(s_key, 0)
         meta = STRATEGIC_MOTIF_CATALOG.get(s_key)
         title = meta.title if meta else s_key
         dd = GameDrilldownDescriptor(
@@ -207,14 +297,13 @@ def _resolve_single_filter_drilldown(
             analyzed_only=True,
             strategic_motif=s_key,
         )
-        candidates.append((cnt, 1, idx, dd, f"Appeared in {_plural(cnt, 'game')}"))
+        candidates.append((rcnt, cnt, 1, idx, dd, _format_recent_reason(rcnt, cnt, rw)))
 
     if guide.linked_endgame_type is not None:
         eg = guide.linked_endgame_type
         cnt = counts.endgame_types.get(eg, 0)
         if cnt > 0:
-            pb = ENDGAME_PLAYBOOK.get(eg)
-            label = pb.label if pb else f"{eg} endgames"
+            rcnt = counts.recent_endgame_types.get(eg, 0)
             dd = GameDrilldownDescriptor(
                 label=f"{_plural(cnt, f'{eg} endgame')}",
                 expected_count=cnt,
@@ -222,12 +311,15 @@ def _resolve_single_filter_drilldown(
                 analyzed_only=True,
                 endgame_type=eg,
             )
-            candidates.append((cnt, 2, 0, dd, f"Reached in {_plural(cnt, 'game')} ({label})"))
+            candidates.append(
+                (rcnt, cnt, 2, 0, dd, _format_recent_reason(rcnt, cnt, rw, is_endgame=True))
+            )
 
     for idx, en_key in enumerate(guide.linked_error_natures):
         cnt = counts.error_natures.get(en_key, 0)
         if cnt <= 0:
             continue
+        rcnt = counts.recent_error_natures.get(en_key, 0)
         meta = ERROR_NATURE_CATALOG.get(en_key)
         title = meta.label if meta else en_key
         dd = GameDrilldownDescriptor(
@@ -237,14 +329,14 @@ def _resolve_single_filter_drilldown(
             analyzed_only=True,
             error_nature=en_key,
         )
-        candidates.append((cnt, 3, idx, dd, f"Appeared in {_plural(cnt, 'game')}"))
+        candidates.append((rcnt, cnt, 3, idx, dd, _format_recent_reason(rcnt, cnt, rw)))
 
     if not candidates:
-        return 0, None, None
+        return 0, 0, None, None
 
-    candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
-    best_cnt, _, _, best_dd, best_reason = candidates[0]
-    return best_cnt, best_dd, best_reason
+    candidates.sort(key=lambda item: (-item[0], -item[1], item[2], item[3]))
+    best_rcnt, best_cnt, _, _, best_dd, best_reason = candidates[0]
+    return best_cnt, best_rcnt, best_dd, best_reason
 
 
 def _fetch_opening_archive_stats(
@@ -266,6 +358,18 @@ def _fetch_opening_archive_stats(
         .group_by(Game.opening_family_key, Game.player_color)
     ).all()
 
+    recent_opening_counts: dict[tuple[str, Literal["white", "black"]], int] = defaultdict(int)
+    recent_opening_rows = db.execute(
+        select(Game.opening_family_key, Game.player_color)
+        .where(Game.user_id == user_id)
+        .order_by(Game.played_at.desc(), Game.id.desc())
+        .limit(STUDY_RECENT_WINDOW)
+    ).all()
+    for fk_r, col_r in recent_opening_rows:
+        key_r = str(fk_r or UNCLASSIFIED_KEY)
+        c_r: Literal["white", "black"] = "black" if col_r == "black" else "white"
+        recent_opening_counts[(key_r, c_r)] += 1
+
     stats: dict[tuple[str, Literal["white", "black"]], dict[str, object]] = {}
     for fk, color_raw, total, wins, draws, losses, eco in rows:
         key = str(fk or UNCLASSIFIED_KEY)
@@ -277,6 +381,7 @@ def _fetch_opening_archive_stats(
         score = round(((w + 0.5 * d) / t) * 100.0, 1) if t > 0 else 0.0
         stats[(key, col)] = {
             "total_games": t,
+            "recent_games": recent_opening_counts.get((key, col), 0),
             "wins": w,
             "draws": d,
             "losses": lo,
@@ -292,7 +397,9 @@ def _build_guide_summary(
     active_band: CoachingBand,
     counts: _ArchivePatternCounts,
 ) -> StudyGuideSummaryRead:
-    match_cnt, drilldown, archive_reason = _resolve_single_filter_drilldown(guide, counts)
+    match_cnt, recent_cnt, drilldown, archive_reason = _resolve_single_filter_drilldown(
+        guide, counts
+    )
     is_band_match = active_band in guide.recommended_bands
     band_short = BAND_LABELS[active_band].split(" ")[0]
     reason = archive_reason or (f"Core foundation for {band_short}" if is_band_match else None)
@@ -305,6 +412,8 @@ def _build_guide_summary(
         is_band_match=is_band_match,
         scenario_count=len(guide.scenarios),
         matching_games_count=match_cnt,
+        recent_matching_games=recent_cnt,
+        recent_window_games=counts.recent_window_games,
         recommendation_reason=reason,
         drilldown=drilldown,
     )
@@ -333,10 +442,13 @@ def get_study_hub(
             )
             for g in guides
         ]
-        # Prioritize active-band priority + real archive leaks (keeping band ordering calm)
+        # Prioritize active recent leaks in the user's last 50 analyzed games,
+        # while respecting band suitability and falling back cleanly to band priority.
         built.sort(
             key=lambda pair: (
-                0 if pair[1].matching_games_count > 0 and pair[1].is_band_match else 1,
+                0 if pair[1].recent_matching_games > 0 else 1,
+                0 if pair[1].is_band_match else 1,
+                -pair[1].recent_matching_games,
                 pair[0].band_priority[active_band],
                 -pair[1].matching_games_count,
                 pair[0].slug,
@@ -354,14 +466,16 @@ def get_study_hub(
     )
     endgame_items = _ranked_category("endgame") if category in ("all", "endgame") else []
 
-    # Build top 4 "Recommended for you" combining real archive leaks + active band top picks
+    # Build top 4 "Recommended for you" driven by recent 50-game habits + band relevance
     all_guides_built: list[tuple[PhaseStudyGuide, StudyGuideSummaryRead]] = [
         (g, _build_guide_summary(g, active_band=active_band, counts=counts))
         for g in phase_catalog.guides
     ]
     all_guides_built.sort(
         key=lambda pair: (
-            0 if pair[1].matching_games_count > 0 else 1,
+            0 if pair[1].recent_matching_games > 0 else 1,
+            0 if pair[1].is_band_match else 1,
+            -pair[1].recent_matching_games,
             pair[0].band_priority[active_band],
             -pair[1].matching_games_count,
             pair[0].slug,
@@ -388,6 +502,8 @@ def get_study_hub(
                     summary.recommendation_reason or f"Recommended for {band_short}"
                 ),
                 matching_games_count=summary.matching_games_count,
+                recent_matching_games=summary.recent_matching_games,
+                recent_window_games=summary.recent_window_games,
                 drilldown=summary.drilldown,
             )
         )
@@ -407,6 +523,8 @@ def get_study_hub(
                     summary.recommendation_reason or f"Recommended for {band_short}"
                 ),
                 matching_games_count=summary.matching_games_count,
+                recent_matching_games=summary.recent_matching_games,
+                recent_window_games=summary.recent_window_games,
                 drilldown=summary.drilldown,
             )
         )
@@ -421,6 +539,7 @@ def get_study_hub(
             total = int(st["total_games"])  # type: ignore[arg-type]
             if total <= 0:
                 continue
+            recent_g = int(st["recent_games"])  # type: ignore[arg-type]
             entry = opening_catalog.get_by_family_key(fk)
             display_name = entry.name if entry is not None else _friendly_opening_name(fk)
             side_label = "White" if col == "white" else "Black"
@@ -432,6 +551,7 @@ def get_study_hub(
                     color=col,
                     is_curated=entry is not None,
                     total_games=total,
+                    recent_games=recent_g,
                     score_pct=float(st["score_pct"]),  # type: ignore[arg-type]
                     response_count=len(entry.responses) if entry is not None else 0,
                     drilldown=GameDrilldownDescriptor(
@@ -443,7 +563,9 @@ def get_study_hub(
                     ),
                 )
             )
-        played_openings.sort(key=lambda r: (-r.total_games, r.family_key, r.color))
+        played_openings.sort(
+            key=lambda r: (-r.recent_games, -r.total_games, r.family_key, r.color)
+        )
 
         for entry in opening_catalog.entries:
             w_games = int(opening_stats.get((entry.family_key, "white"), {}).get("total_games", 0))  # type: ignore[arg-type]
@@ -466,6 +588,7 @@ def get_study_hub(
     return StudyHubResponse(
         profile=profile.to_schema(),
         analyzed_games=counts.analyzed_games,
+        recent_window_games=counts.recent_window_games,
         recommended=recommended,
         tactics_checkmates=tactics_items,
         middlegame=middlegame_items,
@@ -488,7 +611,7 @@ def get_phase_study_guide(
     profile = resolve_coaching_level_profile(db, user_id)
     active_band = profile.active_band
     counts = _fetch_archive_pattern_counts(db, user_id)
-    match_cnt, drilldown, _ = _resolve_single_filter_drilldown(guide, counts)
+    match_cnt, _recent_cnt, drilldown, _ = _resolve_single_filter_drilldown(guide, counts)
 
     return PhaseStudyGuideRead(
         slug=guide.slug,

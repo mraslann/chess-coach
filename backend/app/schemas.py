@@ -1244,6 +1244,8 @@ class StudyGuideSummaryRead(BaseModel):
     is_band_match: bool
     scenario_count: int
     matching_games_count: int = 0
+    recent_matching_games: int = 0
+    recent_window_games: int = 0
     recommendation_reason: str | None = None
     drilldown: GameDrilldownDescriptor | None = None
 
@@ -1256,6 +1258,8 @@ class StudyRecommendationItemRead(BaseModel):
     category: StudyGuideTypeLiteral
     recommendation_reason: str
     matching_games_count: int = 0
+    recent_matching_games: int = 0
+    recent_window_games: int = 0
     drilldown: GameDrilldownDescriptor | None = None
 
 
@@ -1342,6 +1346,7 @@ class PlayedOpeningStudyItemRead(BaseModel):
     color: Literal["white", "black"]
     is_curated: bool
     total_games: int
+    recent_games: int = 0
     score_pct: float
     response_count: int
     drilldown: GameDrilldownDescriptor
@@ -1363,6 +1368,7 @@ class CuratedOpeningLibraryItemRead(BaseModel):
 class StudyHubResponse(BaseModel):
     profile: CoachingLevelProfileRead
     analyzed_games: int = 0
+    recent_window_games: int = 0
     recommended: list[StudyRecommendationItemRead] = Field(default_factory=list)
     tactics_checkmates: list[StudyGuideSummaryRead] = Field(default_factory=list)
     middlegame: list[StudyGuideSummaryRead] = Field(default_factory=list)

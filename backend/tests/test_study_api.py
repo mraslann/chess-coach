@@ -309,3 +309,168 @@ def test_study_hub_latency_at_5000_games(
         dt2 = time.perf_counter() - t1
         assert res2.status_code == 200
         assert dt2 < 1.0, f"/api/study/openings/rare-gambit took {dt2:.3f}s"
+
+
+def test_study_hub_adapts_over_time_at_constant_rating(
+    valid_settings: Settings,
+    session_factory: sessionmaker[Session],
+    healthy_engine_probe: EngineHealthResult,
+) -> None:
+    """Study recommendations and played openings adapt to recent 50 games even at constant Elo."""
+    base = datetime(2025, 6, 1, 10, 0, tzinfo=UTC)
+    with session_factory() as db:
+        user, acc = _seed_user_account(db)
+
+        # 60 older games: all London System, 40 with weakened_castled_king
+        for i in range(60):
+            g = Game(
+                user_id=user.id,
+                linked_account_id=acc.id,
+                platform="chesscom",
+                external_game_id=f"old-{i}",
+                external_url=f"https://www.chess.com/game/live/old-{i}",
+                played_at=base + timedelta(hours=i),
+                time_class="rapid",
+                time_control="600",
+                rated=True,
+                rules="chess",
+                player_color="white",
+                white_username="StudyPlayer",
+                white_rating=1550,
+                black_username="Opp",
+                black_rating=1550,
+                player_result="win" if i % 2 == 0 else "loss",
+                termination="resigned",
+                eco_code="D02",
+                opening_name="London System",
+                opening_family_key="london-system",
+                ply_count=30,
+                pgn="",
+                analysis_status="analyzed",
+            )
+            db.add(g)
+            db.flush()
+            db.add(
+                GameAnalysisSummary(
+                    game_id=g.id,
+                    engine_name="Stockfish 17.1",
+                    analysis_depth=14,
+                    multipv_count=3,
+                    player_accuracy=76.0,
+                    patterns_version=3,
+                )
+            )
+            if i < 40:
+                db.add(
+                    GameErrorPattern(
+                        user_id=user.id,
+                        linked_account_id=acc.id,
+                        game_id=g.id,
+                        ply_number=19,
+                        pattern_kind="strategic_motif",
+                        pattern_key="weakened_castled_king",
+                        phase="middlegame",
+                        win_prob_loss=16.0,
+                        classification="mistake",
+                    )
+                )
+
+        # 50 recent games at the EXACT SAME 1550 rating:
+        # - 0 weakened_castled_king (cured!)
+        # - 9 gave_up_bishop_pair_open (active new leak!)
+        # - 12 Queen's Gambit + 38 Italian Game (0 London in recent 50!)
+        recent_base = base + timedelta(days=60)
+        for i in range(50):
+            is_qg = i < 12
+            g = Game(
+                user_id=user.id,
+                linked_account_id=acc.id,
+                platform="chesscom",
+                external_game_id=f"recent-{i}",
+                external_url=f"https://www.chess.com/game/live/recent-{i}",
+                played_at=recent_base + timedelta(hours=i),
+                time_class="rapid",
+                time_control="600",
+                rated=True,
+                rules="chess",
+                player_color="white",
+                white_username="StudyPlayer",
+                white_rating=1550,
+                black_username="Opp",
+                black_rating=1550,
+                player_result="win" if i % 2 == 0 else "loss",
+                termination="resigned",
+                eco_code="D30" if is_qg else "C50",
+                opening_name="Queen's Gambit Declined" if is_qg else "Italian Game",
+                opening_family_key="queens-gambit" if is_qg else "italian-game",
+                ply_count=30,
+                pgn="",
+                analysis_status="analyzed",
+            )
+            db.add(g)
+            db.flush()
+            db.add(
+                GameAnalysisSummary(
+                    game_id=g.id,
+                    engine_name="Stockfish 17.1",
+                    analysis_depth=14,
+                    multipv_count=3,
+                    player_accuracy=78.0,
+                    patterns_version=3,
+                )
+            )
+            if i < 9:
+                db.add(
+                    GameErrorPattern(
+                        user_id=user.id,
+                        linked_account_id=acc.id,
+                        game_id=g.id,
+                        ply_number=21,
+                        pattern_kind="strategic_motif",
+                        pattern_key="gave_up_bishop_pair_open",
+                        phase="middlegame",
+                        win_prob_loss=15.0,
+                        classification="mistake",
+                    )
+                )
+        db.commit()
+
+    app = create_app(
+        settings=valid_settings,
+        session_factory=session_factory,
+        engine_health_fn=lambda: healthy_engine_probe,
+    )
+    with TestClient(app) as client:
+        res = client.get("/api/study/guides")
+        assert res.status_code == 200
+        body = res.json()
+
+        assert body["profile"]["active_band"] == "club"
+        assert body["recent_window_games"] == 50
+
+        # Active recent leak (bishop-pair-open-positions: 9 recent) outranks cured lifetime leak
+        # (castled-king-shield-flank-attacks: 0 recent, 40 all-time)!
+        mg_slugs = [g["slug"] for g in body["middlegame"]]
+        assert mg_slugs.index("bishop-pair-open-positions") < mg_slugs.index(
+            "castled-king-shield-flank-attacks"
+        )
+
+        by_slug = {g["slug"]: g for g in body["middlegame"]}
+        assert by_slug["bishop-pair-open-positions"]["recent_matching_games"] == 9
+        assert (
+            by_slug["bishop-pair-open-positions"]["recommendation_reason"]
+            == "9 of your last 50 games"
+        )
+        assert by_slug["castled-king-shield-flank-attacks"]["recent_matching_games"] == 0
+        assert by_slug["castled-king-shield-flank-attacks"]["matching_games_count"] == 40
+        assert (
+            by_slug["castled-king-shield-flank-attacks"]["recommendation_reason"]
+            == "0 in last 50 · 40 all-time"
+        )
+
+        # Played openings sorted by recent activity first (Italian 38, QGD 12 ahead of London 0!)
+        op_keys = [o["family_key"] for o in body["played_openings"]]
+        assert op_keys[:3] == ["italian-game", "queens-gambit-declined", "london-system"]
+        assert body["played_openings"][1]["recent_games"] == 12
+        assert body["played_openings"][2]["recent_games"] == 0
+        assert body["played_openings"][2]["total_games"] == 60

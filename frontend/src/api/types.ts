@@ -1221,6 +1221,8 @@ export interface StudyGuideSummary {
   is_band_match: boolean;
   scenario_count: number;
   matching_games_count: number;
+  recent_matching_games?: number;
+  recent_window_games?: number;
   recommendation_reason: string | null;
   drilldown: GameDrilldownDescriptor | null;
 }
@@ -1233,6 +1235,8 @@ export interface StudyRecommendationItem {
   category: StudyGuideType;
   recommendation_reason: string;
   matching_games_count: number;
+  recent_matching_games?: number;
+  recent_window_games?: number;
   drilldown: GameDrilldownDescriptor | null;
 }
 
@@ -1319,6 +1323,7 @@ export interface PlayedOpeningStudyItem {
   color: PlayerColor;
   is_curated: boolean;
   total_games: number;
+  recent_games?: number;
   score_pct: number;
   response_count: number;
   drilldown: GameDrilldownDescriptor;
@@ -1340,6 +1345,7 @@ export interface CuratedOpeningLibraryItem {
 export interface StudyHubResponse {
   profile: CoachingLevelProfile;
   analyzed_games: number;
+  recent_window_games?: number;
   recommended: StudyRecommendationItem[];
   tactics_checkmates: StudyGuideSummary[];
   middlegame: StudyGuideSummary[];
