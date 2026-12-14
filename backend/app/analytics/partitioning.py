@@ -184,6 +184,13 @@ def build_drilldown_descriptor(
         "delayed_development_or_castling",
     ]
     | None = None,
+    tactical_motif: Literal[
+        "missed_or_allowed_mate",
+        "back_rank_weakness",
+        "hung_piece",
+        "fork_or_double_attack",
+    ]
+    | None = None,
     endgame_type: Literal["Rook", "Pawn", "Minor-piece", "Rook+Minor", "Queen"] | None = None,
     endgame_conversion_bucket: Literal["winning_unconverted"] | None = None,
     tilt_bucket: Literal["after_2_plus_losses", "non_tilt"] | None = None,
@@ -236,6 +243,7 @@ def build_drilldown_descriptor(
         "time_trouble_only": time_trouble_only,
         "error_nature": error_nature,
         "strategic_motif": strategic_motif,
+        "tactical_motif": tactical_motif,
         "endgame_type": endgame_type,
         "endgame_conversion_bucket": endgame_conversion_bucket,
         "tilt_bucket": tilt_bucket,

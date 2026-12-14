@@ -58,6 +58,8 @@ def test_analysis_status_settings_single_enqueue_batch_and_enriched_games_api(
             "standard_depth": valid_settings.stockfish_standard_depth,
             "deep_depth": valid_settings.stockfish_deep_depth,
             "active_game_id": None,
+            "coaching_level": "auto",
+            "active_coaching_band": "club",
         }
 
         # 2. PATCH settings (partial updates preserve omitted fields)

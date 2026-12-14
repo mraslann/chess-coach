@@ -214,6 +214,63 @@ def verify_variation_attachment(
     )
 
 
+def verify_study_variation_attachment(
+    *,
+    raw_item: dict[str, Any],
+    anchor_board: chess.Board,
+    anchor_variation_uci: list[str] | None,
+    counter: VerificationCounter,
+) -> VerifiedVariationAttachment | None:
+    """Verify a Study Coach continuation SAN line strictly against `anchor_board` (Spec 007)."""
+    raw_moves = raw_item.get("san_moves") or raw_item.get("moves") or []
+    if isinstance(raw_moves, str):
+        raw_moves = [
+            tok for tok in raw_moves.split() if tok and not tok.endswith(".") and "..." not in tok
+        ]
+    if not isinstance(raw_moves, list) or not raw_moves:
+        counter.lines_stripped += 1
+        counter.stripped_reasons.append("Empty san_moves in study variation attachment.")
+        return None
+
+    is_legal, canonical_san, err = verify_san_line_from_board(
+        anchor_board, [str(m) for m in raw_moves]
+    )
+    if not is_legal:
+        counter.lines_stripped += 1
+        counter.stripped_reasons.append(f"Illegal study variation: {err}")
+        return None
+
+    start_fullmove = anchor_board.fullmove_number
+    turn_is_white = anchor_board.turn == chess.WHITE
+    tokens: list[str] = []
+    cur_move = start_fullmove
+    cur_white = turn_is_white
+    for i, san in enumerate(canonical_san[:6]):
+        if cur_white:
+            tokens.append(f"{cur_move}. {san}")
+        elif i == 0:
+            tokens.append(f"{cur_move}… {san}")
+        else:
+            tokens.append(san)
+            cur_move += 1
+        if cur_white:
+            cur_white = False
+        else:
+            cur_white = True
+            if i == 0:
+                cur_move += 1
+    formatted_preview = " ".join(tokens)
+
+    counter.lines_verified += 1
+    return VerifiedVariationAttachment(
+        label=formatted_preview,
+        anchor_ply=0,
+        anchor_variation_uci=list(anchor_variation_uci or []),
+        san_moves=canonical_san,
+        anchor_fen=anchor_board.fen(),
+    )
+
+
 def verify_book_line_attachment(
     *,
     raw_item: dict[str, Any],
@@ -301,6 +358,7 @@ def match_verified_drilldown(
                 desc.label.lower() == needle
                 or (desc.opening_family and desc.opening_family.lower() == needle)
                 or (desc.strategic_motif and desc.strategic_motif.lower() == needle)
+                or (desc.tactical_motif and desc.tactical_motif.lower() == needle)
                 or (desc.error_nature and desc.error_nature.lower() == needle)
                 or (
                     desc.endgame_type
@@ -325,6 +383,7 @@ def match_verified_drilldown(
         defn = str(raw_drilldown.get("defense_bucket") or "").strip().lower()
         tt_only = bool(raw_drilldown.get("time_trouble_only", False))
         strategic_motif = str(raw_drilldown.get("strategic_motif") or "").strip().lower()
+        tactical_motif = str(raw_drilldown.get("tactical_motif") or "").strip().lower()
         error_nature = str(raw_drilldown.get("error_nature") or "").strip().lower()
         endgame_type = str(raw_drilldown.get("endgame_type") or "").strip().lower()
         endgame_conv = str(raw_drilldown.get("endgame_conversion_bucket") or "").strip().lower()
@@ -339,6 +398,13 @@ def match_verified_drilldown(
                 strategic_motif
                 and desc.strategic_motif
                 and desc.strategic_motif.lower() == strategic_motif
+            ):
+                counter.drilldowns_verified += 1
+                return desc
+            if (
+                tactical_motif
+                and desc.tactical_motif
+                and desc.tactical_motif.lower() == tactical_motif
             ):
                 counter.drilldowns_verified += 1
                 return desc

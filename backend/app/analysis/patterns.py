@@ -19,7 +19,7 @@ from app.analysis.scoring import (
 )
 from app.coaching.endgame import EndgameType, classify_game_endgame
 
-PATTERNS_VERSION = 2
+PATTERNS_VERSION = 3
 STRATEGIC_MOTIF_MIN_WIN_PROB_LOSS = 10.0
 
 ErrorNatureKey = Literal[
@@ -35,7 +35,13 @@ StrategicMotifKey = Literal[
     "bad_endgame_transition",
     "delayed_development_or_castling",
 ]
-PatternKind = Literal["error_nature", "strategic_motif"]
+TacticalMotifKey = Literal[
+    "missed_or_allowed_mate",
+    "back_rank_weakness",
+    "hung_piece",
+    "fork_or_double_attack",
+]
+PatternKind = Literal["error_nature", "strategic_motif", "tactical_motif"]
 
 ERROR_CLASSIFICATIONS = frozenset({"inaccuracy", "mistake", "blunder", "missed_opportunity"})
 SEVERE_ERROR_CLASSIFICATIONS = frozenset({"mistake", "blunder", "missed_opportunity"})
@@ -347,23 +353,139 @@ def _opp_non_pawn_material(board: chess.Board, opp_color: chess.Color) -> int:
     return total
 
 
-def _pv_has_check_fork(board: chess.Board, pv_san: list[str]) -> bool:
-    """True iff `pv_san[0]` gives check and `pv_san[2]` captures a >=3-point piece (P1-1 safe)."""
+def _pv_has_double_attack(board: chess.Board, pv_san: list[str]) -> bool:
+    """True iff `pv_san[0..2]` executes a tightened 1-move check-fork or non-capture double attack.
+
+    Guards (P0-3):
+    - `m0` either gives check or is a non-capture move, and from `m0.to_square` immediately
+      attacks >= 2 distinct enemy high-value pieces (non-pawn pieces worth >= 3 or King).
+    - `m2` originates from `m0.to_square`, captures one of those >= 2 attacked high-value
+      targets, does NOT capture on `m1.to_square`, is NOT checkmate (eliminating back-rank
+      interposition mates like `1...Re1+ 2. Bf1 Rxf1#`), and wins material (`SEE >= 2`).
+    """
     if len(pv_san) < 3:
         return False
     work = board.copy(stack=False)
+    attacker_color = work.turn
+    victim_color = not attacker_color
+
     m0 = _safe_parse_san(work, pv_san[0])
-    if m0 is None or not work.gives_check(m0):
+    if m0 is None:
+        return False
+    gives_check_m0 = work.gives_check(m0)
+    if not gives_check_m0 and work.is_capture(m0):
         return False
     work.push(m0)
+
+    high_value_targets: set[int] = set()
+    for sq in work.attacks(m0.to_square):
+        piece = work.piece_at(sq)
+        if piece is not None and piece.color == victim_color and (
+            piece.piece_type == chess.KING or piece.piece_type in NON_PAWN_PIECE_TYPES
+        ):
+            high_value_targets.add(sq)
+    if len(high_value_targets) < 2:
+        return False
+
     m1 = _safe_parse_san(work, pv_san[1])
     if m1 is None:
         return False
     work.push(m1)
+
     m2 = _safe_parse_san(work, pv_san[2])
-    if m2 is None:
+    if m2 is None or not work.is_capture(m2):
         return False
-    return _captured_value_on_move(work, m2) >= 3
+    if m2.from_square != m0.to_square:
+        return False
+    if m2.to_square not in high_value_targets:
+        return False
+    if m2.to_square == m1.to_square:
+        return False
+
+    after_m2 = work.copy(stack=False)
+    after_m2.push(m2)
+    if after_m2.is_checkmate():
+        return False
+
+    return _see_gain_for_capture(work, m2, pv_san[3:]) >= 2
+
+
+def _pv_has_check_fork(board: chess.Board, pv_san: list[str]) -> bool:
+    """True iff `pv_san[0]` gives check and executes a verified check-fork (P0-3)."""
+    if len(pv_san) < 3:
+        return False
+    m0 = _safe_parse_san(board, pv_san[0])
+    if m0 is None or not board.gives_check(m0):
+        return False
+    return _pv_has_double_attack(board, pv_san)
+
+
+def _is_back_rank_weakness(
+    *,
+    board_after: chess.Board,
+    opp_reply_1: chess.Move | None,
+    opp_pv_san: list[str],
+    player_color: str,
+    allowed_mate: bool,
+    net_opp_gain: int,
+) -> bool:
+    """True iff `opp_reply_1` is a Rook/Queen check on the player's home rank against a boxed king.
+
+    Evaluates king escape-rank containment strictly on `board_after_reply` (after pushing
+    `opp_reply_1`, P1-2) and requires forced mate in 1-2 or winning back-rank material.
+    """
+    if opp_reply_1 is None:
+        return False
+    color = chess.WHITE if player_color == "white" else chess.BLACK
+    opp_color = not color
+    home_rank = 0 if color == chess.WHITE else 7
+    escape_rank = 1 if color == chess.WHITE else 6
+
+    king_sq = board_after.king(color)
+    if king_sq is None or chess.square_rank(king_sq) != home_rank:
+        return False
+
+    reply_pt = board_after.piece_type_at(opp_reply_1.from_square)
+    if reply_pt not in (chess.ROOK, chess.QUEEN):
+        return False
+    if chess.square_rank(opp_reply_1.to_square) != home_rank:
+        return False
+    if not board_after.gives_check(opp_reply_1):
+        return False
+
+    board_after_reply = board_after.copy(stack=False)
+    board_after_reply.push(opp_reply_1)
+
+    k_file = chess.square_file(king_sq)
+    for f_idx in range(max(0, k_file - 1), min(7, k_file + 1) + 1):
+        esc_sq = chess.square(f_idx, escape_rank)
+        esc_piece = board_after_reply.piece_at(esc_sq)
+        occupied_by_friendly = esc_piece is not None and esc_piece.color == color
+        attacked_by_opp = board_after_reply.is_attacked_by(opp_color, esc_sq)
+        if not occupied_by_friendly and not attacked_by_opp:
+            return False
+
+    if allowed_mate or net_opp_gain >= 2:
+        return True
+
+    # Verify back-rank deflection/capture winning >= 2 or checkmating on home rank
+    if len(opp_pv_san) >= 3:
+        m1 = _safe_parse_san(board_after_reply, opp_pv_san[1])
+        if m1 is not None and chess.square_rank(m1.to_square) == home_rank:
+            board_after_reply.push(m1)
+            m2 = _safe_parse_san(board_after_reply, opp_pv_san[2])
+            if m2 is not None and chess.square_rank(m2.to_square) == home_rank:
+                after_m2 = board_after_reply.copy(stack=False)
+                after_m2.push(m2)
+                if after_m2.is_checkmate():
+                    return True
+                if (
+                    board_after_reply.is_capture(m2)
+                    and _see_gain_for_capture(board_after_reply, m2, opp_pv_san[3:]) >= 2
+                ):
+                    return True
+
+    return False
 
 
 def _reply_involves_wing(
@@ -394,16 +516,16 @@ def _evaluate_step1_tactical_oversight(
     eval_mate_before: int | None,
     eval_mate_after: int | None,
     v_player_captured: int,
-) -> tuple[bool, int, chess.Move | None, bool]:
-    """Step 1 (non-circular): compute tactical oversight, net material gain, reply, and check-fork.
+) -> tuple[bool, int, chess.Move | None, bool, list[TacticalMotifKey]]:
+    """Step 1 (non-circular): compute tactical oversight, net gain, reply, double-attack & motifs.
 
-    Always returns `net_opp_gain` and `opp_check_fork` so Step 3 (`quiet_positional_leak`)
+    Always returns `net_opp_gain` and `opp_double_attack` so Step 3 (`quiet_positional_leak`)
     reuses the exact same net material calculations without recomputing.
     """
     opp_reply_1: chess.Move | None = None
     opp_see_gain = 0
     opp_undefended_pawn_loss = False
-    opp_check_fork = False
+    opp_double_attack = False
     final_ply_mate_in_1 = False
 
     if not is_final_ply:
@@ -419,7 +541,7 @@ def _evaluate_step1_tactical_oversight(
                     after_cap.push(opp_reply_1)
                     if not _has_legal_recapture(after_cap, opp_reply_1.to_square):
                         opp_undefended_pawn_loss = True
-            opp_check_fork = _pv_has_check_fork(board_after, opp_pv_san)
+            opp_double_attack = _pv_has_double_attack(board_after, opp_pv_san)
     else:
         # P1-1: deterministic final-ply fallback directly on B_N (100% live-vs-backfill parity)
         best_cap_see = 0
@@ -450,49 +572,85 @@ def _evaluate_step1_tactical_oversight(
             opp_reply_1 = best_cap_move
             opp_see_gain = best_cap_see
 
-    net_opp_gain = opp_see_gain - v_player_captured
+    v_player_move_gain = _move_material_gain(board_prev, played_move)
+    net_opp_gain_vs_move = opp_see_gain - v_player_move_gain
 
     eligible_for_oversight = (
         win_prob_loss >= 8.0 or classification in SEVERE_ERROR_CLASSIFICATIONS
     )
     if not eligible_for_oversight:
-        return False, net_opp_gain, opp_reply_1, opp_check_fork
+        return False, net_opp_gain_vs_move, opp_reply_1, opp_double_attack, []
 
-    # (1a) Allowed forced mate in 1–2 (exact player-POV signs, excluding 0)
-    if _opp_mate_in_1_or_2(eval_mate_after, player_color) and not _opp_mate_in_1_or_2(
-        eval_mate_before, player_color
-    ):
-        return True, net_opp_gain, opp_reply_1, opp_check_fork
+    # (1a) Allowed forced mate in 1–2 (exact player-POV signs, excluding 0, guarded on k==N, P1-2)
+    already_opp_mate_before = _opp_mate_in_1_or_2(eval_mate_before, player_color)
+    allowed_mate = (
+        _opp_mate_in_1_or_2(eval_mate_after, player_color) and not already_opp_mate_before
+    ) or (final_ply_mate_in_1 and not already_opp_mate_before)
 
-    if final_ply_mate_in_1:
-        return True, net_opp_gain, opp_reply_1, opp_check_fork
+    # (1b) Net material-losing immediate capture (P0-1 + P1-2 promotion gain guard)
+    allowed_hung = (net_opp_gain_vs_move >= 2) or (
+        opp_undefended_pawn_loss
+        and v_player_captured == 0
+        and played_move.promotion is None
+        and win_prob_loss >= 10.0
+    )
 
-    # (1b) Net material-losing immediate capture (P0-1)
-    if net_opp_gain >= 2:
-        return True, net_opp_gain, opp_reply_1, opp_check_fork
-    if opp_undefended_pawn_loss and v_player_captured == 0 and win_prob_loss >= 10.0:
-        return True, net_opp_gain, opp_reply_1, opp_check_fork
-
-    # (1c) Immediate 1-move check-fork
-    if opp_check_fork:
-        return True, net_opp_gain, opp_reply_1, opp_check_fork
+    # (1c) Immediate 1-move check-fork or non-capture double attack (P0-3)
+    allowed_double_attack = opp_double_attack
 
     # (1d) Missed immediate 1-move tactical win on `missed_opportunity`
+    missed_mate = False
+    missed_hung = False
+    missed_double_attack = False
     if classification == "missed_opportunity":
-        if _mover_mate_in_1_or_2(eval_mate_before, player_color):
-            return True, net_opp_gain, opp_reply_1, opp_check_fork
+        missed_mate = _mover_mate_in_1_or_2(
+            eval_mate_before, player_color
+        ) and not _mover_mate_in_1_or_2(eval_mate_after, player_color)
         if best_move is not None and board_prev.is_capture(best_move):
             cap_val = _captured_value_on_move(board_prev, best_move)
             mover_val = _piece_value(board_prev.piece_type_at(best_move.from_square))
             if cap_val >= 3:
                 after_best = board_prev.copy(stack=False)
                 after_best.push(best_move)
-                if not _has_legal_recapture(after_best, best_move.to_square) or cap_val > mover_val:
-                    return True, net_opp_gain, opp_reply_1, opp_check_fork
-        if _pv_has_check_fork(board_prev, best_pv_san):
-            return True, net_opp_gain, opp_reply_1, opp_check_fork
+                if (
+                    not _has_legal_recapture(after_best, best_move.to_square)
+                    or cap_val > mover_val
+                ) and _see_gain_for_capture(board_prev, best_move, best_pv_san[1:]) >= 2:
+                    missed_hung = True
+        missed_double_attack = _pv_has_double_attack(board_prev, best_pv_san)
 
-    return False, net_opp_gain, opp_reply_1, opp_check_fork
+    back_rank = _is_back_rank_weakness(
+        board_after=board_after,
+        opp_reply_1=opp_reply_1,
+        opp_pv_san=opp_pv_san,
+        player_color=player_color,
+        allowed_mate=allowed_mate,
+        net_opp_gain=net_opp_gain_vs_move,
+    )
+
+    is_tactical = (
+        allowed_mate
+        or back_rank
+        or allowed_hung
+        or allowed_double_attack
+        or missed_mate
+        or missed_hung
+        or missed_double_attack
+    )
+    if not is_tactical:
+        return False, net_opp_gain_vs_move, opp_reply_1, opp_double_attack, []
+
+    tactical_motifs: list[TacticalMotifKey] = []
+    if allowed_mate or missed_mate:
+        tactical_motifs.append("missed_or_allowed_mate")
+    if back_rank:
+        tactical_motifs.append("back_rank_weakness")
+    if allowed_hung or missed_hung:
+        tactical_motifs.append("hung_piece")
+    if allowed_double_attack or missed_double_attack:
+        tactical_motifs.append("fork_or_double_attack")
+
+    return True, net_opp_gain_vs_move, opp_reply_1, opp_double_attack, tactical_motifs
 
 
 def _evaluate_step2_strategic_motifs(
@@ -800,8 +958,14 @@ def classify_game_patterns_and_endgame(
         )
         actual_next_uci = None if is_final_ply else plies[idx + 1].uci
 
-        # Step 1: Immediate 1-move tactical oversight check
-        is_tactical, net_opp_gain, opp_reply_1, opp_check_fork = _evaluate_step1_tactical_oversight(
+        # Step 1: Immediate 1-move tactical oversight + guarded tactical_motif breakdown (Spec 007)
+        (
+            is_tactical,
+            net_opp_gain,
+            opp_reply_1,
+            opp_double_attack,
+            tactical_motifs,
+        ) = _evaluate_step1_tactical_oversight(
             board_prev=board_prev,
             board_after=board_after,
             played_move=played_move,
@@ -845,7 +1009,7 @@ def classify_game_patterns_and_endgame(
             and ply.classification != "missed_opportunity"
             and ply.eval_mate is None
             and net_opp_gain < 1
-            and not opp_check_fork
+            and not opp_double_attack
         ):
             error_nature = "quiet_positional_leak"
             positional_count += 1
@@ -863,6 +1027,17 @@ def classify_game_patterns_and_endgame(
                 classification=ply.classification,
             )
         )
+        for t_motif_key in tactical_motifs:
+            patterns.append(
+                DetectedPatternRow(
+                    ply_number=ply.ply_number,
+                    pattern_kind="tactical_motif",
+                    pattern_key=t_motif_key,
+                    phase=ply.phase,
+                    win_prob_loss=round(ply.win_prob_loss, 4),
+                    classification=ply.classification,
+                )
+            )
         for motif_key in motifs:
             patterns.append(
                 DetectedPatternRow(

@@ -12,6 +12,7 @@ import type {
   GameDrilldownDescriptor,
   OverviewCoachBriefRead,
   OverviewFilterSlice,
+  PlayerColor,
   RepertoireRecommendationItem,
   VerifiedBookLineAttachment,
   WindowPartitionSummary,
@@ -27,6 +28,7 @@ interface OverviewCoachBriefProps {
   analysisBusy: boolean;
   onAnalyzeLatest50: () => Promise<void>;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
+  onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
 }
 
 function canonicalSliceKey(filters: OverviewFilterSlice): string {
@@ -61,6 +63,7 @@ export function OverviewCoachBrief({
   analysisBusy,
   onAnalyzeLatest50,
   onDrilldown,
+  onOpenOpeningGuide,
 }: OverviewCoachBriefProps) {
   const sliceKey = canonicalSliceKey(filters);
   const configured = Boolean(coachStatus?.configured);
@@ -238,11 +241,28 @@ export function OverviewCoachBrief({
                   {item.rationale}
                 </p>
                 <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                  {item.family_key && onOpenOpeningGuide && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenOpeningGuide(item.family_key!, item.color)
+                      }
+                      className="text-[12px] px-2.5 py-1 rounded-[4px] border border-[#C89B54]/50 bg-[#C89B54]/10 hover:bg-[#C89B54]/18 text-[#EFECE6] transition-colors cursor-pointer"
+                    >
+                      Study guide
+                    </button>
+                  )}
                   {item.book_lines.map((bl, bIdx) => (
                     <button
                       key={`bl-${idx}-${bIdx}`}
                       type="button"
-                      onClick={() => setPreviewBookLine(bl)}
+                      onClick={() => {
+                        if (item.family_key && onOpenOpeningGuide) {
+                          onOpenOpeningGuide(item.family_key, item.color);
+                        } else {
+                          setPreviewBookLine(bl);
+                        }
+                      }}
                       className="text-[12px] px-2.5 py-1 rounded-[4px] border border-[#2A2722] bg-[#171614] hover:border-[#C89B54] text-[#D5D0C7] hover:text-[#EFECE6] tabular transition-colors cursor-pointer"
                     >
                       Preview {bl.san_moves.slice(0, 6).join(" ")}

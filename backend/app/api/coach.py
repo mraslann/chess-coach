@@ -21,6 +21,7 @@ from app.schemas import (
     AskCoachResponse,
     AskGameCoachRequest,
     AskOverviewCoachRequest,
+    AskStudyCoachRequest,
     CoachingThreadListResponse,
     CoachingThreadRead,
     CoachStatusResponse,
@@ -33,6 +34,7 @@ from app.schemas import (
     OverviewCoachBriefRead,
     OverviewCoachBriefStateResponse,
     RatedScope,
+    StudyGuideTypeLiteral,
     TimeClassFilter,
     WindowType,
 )
@@ -245,6 +247,50 @@ async def ask_overview_coach(
             question=payload.question,
             thread_id=payload.thread_id,
             page_context=payload.page_context,
+        )
+    except Exception as exc:
+        _raise_http_for_coach_error(exc)
+        raise
+
+
+@router.get("/study/threads", response_model=CoachingThreadListResponse)
+def list_study_threads(
+    guide_type: StudyGuideTypeLiteral = Query(...),
+    guide_slug: str = Query(..., pattern=r"^[a-z0-9-]{1,96}$"),
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_local_user),
+    service: CoachService = Depends(get_coach_service),
+) -> CoachingThreadListResponse:
+    try:
+        threads = service.list_study_threads(
+            db,
+            user_id=user.id,
+            guide_type=guide_type,
+            guide_slug=guide_slug,
+        )
+        return CoachingThreadListResponse(threads=threads)
+    except Exception as exc:
+        _raise_http_for_coach_error(exc)
+        raise
+
+
+@router.post("/study/ask", response_model=AskCoachResponse)
+async def ask_study_coach(
+    payload: AskStudyCoachRequest,
+    user: User = Depends(get_local_user),
+    service: CoachService = Depends(get_coach_service),
+) -> AskCoachResponse:
+    try:
+        return await service.ask_study_coach(
+            user_id=user.id,
+            guide_type=payload.guide_type,
+            guide_slug=payload.guide_slug,
+            guide_title=payload.guide_title,
+            scenario_label=payload.scenario_label,
+            root_fen=payload.root_fen,
+            moves_uci=payload.moves_uci,
+            question=payload.question,
+            thread_id=payload.thread_id,
         )
     except Exception as exc:
         _raise_http_for_coach_error(exc)

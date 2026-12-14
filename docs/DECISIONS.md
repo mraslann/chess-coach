@@ -4,10 +4,10 @@ Append-only record of approved product, architectural, and process decisions. Sp
 
 ---
 
-### ADR-001: Personal-First Scope Calibrated to ~1500 Elo Chess.com
-- **Date:** 2026-12-02 | **Status:** Approved
-- **Decision:** Build v1 as a personal project calibrated first to a ~1500 Elo Chess.com player, while keeping the schema `user_id`-scoped and ingestion abstracted for Lichess and future external users.
-- **Rationale:** Avoids premature auth/billing/multi-tenancy complexity while delivering immediate, testable value on real games.
+### ADR-001: Personal-First Scope Calibrated to ~1500 Elo Chess.com (Amended 2026-12-10 for Rating-Adaptive Coaching)
+- **Date:** 2026-12-02 (Amended 2026-12-10, Spec 007) | **Status:** Approved
+- **Decision:** Build v1 as a personal project with `club` (~1400–1799 Elo) as the default ~1500 benchmark baseline, while keeping the schema `user_id`-scoped and ingestion abstracted for Lichess and future external users. **Spec 007 Addendum:** Extend coaching prompts and Study Guide prioritization deterministically across four rating bands (`beginner <900`, `improver 900–1399`, `club 1400–1799`, `advanced 1800+`) auto-calibrated from recent rated games with a persisted optional manual override (`analysis_settings.coaching_level`).
+- **Rationale:** Avoids premature auth/billing/multi-tenancy complexity while delivering immediate, testable coaching calibrated from 400 Elo beginners to 2000+ advanced players (preserving `club` as the ~1500 evaluation harness baseline).
 
 ### ADR-002: Dual-Pillar v1 — Game-by-Game AI Coaching Connected to Overall vs. Recent Trends
 - **Date:** 2026-12-02 | **Status:** Approved (Amended 2026-12-02)

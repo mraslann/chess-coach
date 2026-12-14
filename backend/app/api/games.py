@@ -40,6 +40,7 @@ from app.schemas import (
     ReachableEndgameTypeLiteral,
     SessionBucket,
     StrategicMotifLiteral,
+    TacticalMotifLiteral,
     TerminationCategoryLiteral,
     TiltBucket,
 )
@@ -94,6 +95,7 @@ def _to_game_summary(game: Game) -> GameSummary:
         termination=game.termination,
         eco_code=game.eco_code,
         opening_name=game.opening_name,
+        opening_family_key=game.opening_family_key or "unclassified",
         ply_count=game.ply_count,
         move_count=(game.ply_count + 1) // 2,
         analysis_status=game.analysis_status,
@@ -135,6 +137,7 @@ def list_games(
     time_trouble_only: bool | None = Query(default=None),
     error_nature: ErrorNatureLiteral | None = Query(default=None),
     strategic_motif: StrategicMotifLiteral | None = Query(default=None),
+    tactical_motif: TacticalMotifLiteral | None = Query(default=None),
     endgame_type: ReachableEndgameTypeLiteral | None = Query(default=None),
     endgame_conversion_bucket: EndgameConversionBucket | None = Query(default=None),
     tilt_bucket: TiltBucket | None = Query(default=None),
@@ -263,6 +266,7 @@ def list_games(
         or time_trouble_only
         or error_nature is not None
         or strategic_motif is not None
+        or tactical_motif is not None
         or endgame_type is not None
         or endgame_conversion_bucket is not None
     )
@@ -320,6 +324,17 @@ def list_games(
                     GameErrorPattern.game_id == Game.id,
                     GameErrorPattern.pattern_kind == "strategic_motif",
                     GameErrorPattern.pattern_key == strategic_motif,
+                )
+            )
+        )
+
+    if tactical_motif is not None:
+        filters.append(
+            exists(
+                select(1).where(
+                    GameErrorPattern.game_id == Game.id,
+                    GameErrorPattern.pattern_kind == "tactical_motif",
+                    GameErrorPattern.pattern_key == tactical_motif,
                 )
             )
         )

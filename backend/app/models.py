@@ -387,6 +387,10 @@ class AnalysisSettings(Base):
             "default_depth >= 8 AND default_depth <= 26",
             name="ck_analysis_settings_default_depth",
         ),
+        CheckConstraint(
+            "coaching_level IN ('auto', 'beginner', 'improver', 'club', 'advanced')",
+            name="ck_analysis_settings_coaching_level",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -395,6 +399,9 @@ class AnalysisSettings(Base):
     )
     background_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     default_depth: Mapped[int] = mapped_column(Integer, nullable=False, default=14)
+    coaching_level: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="auto", server_default="auto"
+    )
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
     )
@@ -684,7 +691,7 @@ class GameErrorPattern(Base):
         ),
         CheckConstraint("ply_number >= 1", name="ck_game_error_patterns_ply_number"),
         CheckConstraint(
-            "pattern_kind IN ('error_nature', 'strategic_motif')",
+            "pattern_kind IN ('error_nature', 'strategic_motif', 'tactical_motif')",
             name="ck_game_error_patterns_pattern_kind",
         ),
         CheckConstraint(
@@ -693,7 +700,10 @@ class GameErrorPattern(Base):
             "OR (pattern_kind = 'strategic_motif' AND pattern_key IN "
             "('gave_up_bishop_pair_open', 'weakened_castled_king', 'traded_down_when_behind', "
             "'avoided_simplification_when_ahead', 'bad_endgame_transition', "
-            "'delayed_development_or_castling'))",
+            "'delayed_development_or_castling')) "
+            "OR (pattern_kind = 'tactical_motif' AND pattern_key IN "
+            "('missed_or_allowed_mate', 'back_rank_weakness', 'hung_piece', "
+            "'fork_or_double_attack'))",
             name="ck_game_error_patterns_kind_key",
         ),
         CheckConstraint(
@@ -855,12 +865,12 @@ class CoachingThread(Base):
             desc("updated_at"),
         ),
         CheckConstraint(
-            "scope IN ('game', 'overview')",
+            "scope IN ('game', 'overview', 'study')",
             name="ck_coaching_threads_scope",
         ),
         CheckConstraint(
             "(scope = 'game' AND game_id IS NOT NULL AND slice_key IS NULL) "
-            "OR (scope = 'overview' AND slice_key IS NOT NULL AND game_id IS NULL)",
+            "OR (scope IN ('overview', 'study') AND slice_key IS NOT NULL AND game_id IS NULL)",
             name="ck_coaching_threads_scope_target",
         ),
     )

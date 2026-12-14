@@ -16,6 +16,7 @@ import { buildMovePairRows } from "../utils/format";
 
 export type DeepLinkReasonCode =
   | "strategic_motif"
+  | "tactical_motif"
   | "error_nature"
   | "endgame_type_slip"
   | "endgame_type_entry"
@@ -39,6 +40,13 @@ const STRATEGIC_MOTIF_HINTS: Record<string, string> = {
   avoided_simplification_when_ahead: "Missed winning simplification",
   bad_endgame_transition: "Bad endgame transition",
   delayed_development_or_castling: "Delayed development or castling",
+};
+
+const TACTICAL_MOTIF_HINTS: Record<string, string> = {
+  missed_or_allowed_mate: "Checkmate in 1–2 oversight",
+  back_rank_weakness: "Back-rank weakness",
+  hung_piece: "Undefended piece",
+  fork_or_double_attack: "Fork or double attack",
 };
 
 const ERROR_NATURE_HINTS: Record<string, string> = {
@@ -222,6 +230,32 @@ export function resolveDeepLinkTarget(
       return {
         targetPly: chosen.ply_number,
         reasonCode: "strategic_motif",
+        contextHint: formatMoveHint(chosen, moveNumbers, hintLabel),
+      };
+    }
+  }
+
+  // Rule 0b-tactical (Spec 007): Tactical motif drill-down -> highest win_prob_loss matching tactical_motif ply
+  if (drilldown.tactical_motif) {
+    const matchingPlyNums = new Set(
+      errorPatterns
+        .filter(
+          (p) =>
+            p.pattern_kind === "tactical_motif" &&
+            p.pattern_key === drilldown.tactical_motif
+        )
+        .map((p) => p.ply_number)
+    );
+    const matchingPlies = plies.filter(
+      (p) => p.side_to_move === playerColor && matchingPlyNums.has(p.ply_number)
+    );
+    const chosen = maxWinProbLossPly(matchingPlies);
+    if (chosen) {
+      const hintLabel =
+        TACTICAL_MOTIF_HINTS[drilldown.tactical_motif] ?? "Tactical oversight";
+      return {
+        targetPly: chosen.ply_number,
+        reasonCode: "tactical_motif",
         contextHint: formatMoveHint(chosen, moveNumbers, hintLabel),
       };
     }

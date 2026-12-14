@@ -11,10 +11,23 @@ from typing import Literal
 import chess
 
 from app.analytics.openings import normalize_opening_text
+from app.coaching.rating_profile import CoachingBand
 
 _DATA_PATH = Path(__file__).resolve().parent / "data" / "cc0_openings.json"
 
 OpeningInitiator = Literal["white", "black", "mutual"]
+_REQUIRED_BANDS: tuple[CoachingBand, ...] = ("beginner", "improver", "club", "advanced")
+
+
+@dataclass(frozen=True)
+class OpeningResponseLine:
+    id: str
+    label: str
+    opponent_move_hint: str
+    san_moves: tuple[str, ...]
+    uci_moves: tuple[str, ...]
+    plan: str
+    key_break: str
 
 
 @dataclass(frozen=True)
@@ -42,6 +55,11 @@ class OpeningCatalogEntry:
     ideas: tuple[str, ...]
     pitfall: str
     counter_lines: tuple[CounterLineEntry, ...]
+    goal: str = ""
+    pawn_structure: str = ""
+    piece_squares: str = ""
+    level_focus: dict[CoachingBand, str] | None = None
+    responses: tuple[OpeningResponseLine, ...] = ()
 
 
 def _board_epd_key(board: chess.Board) -> str:
@@ -294,6 +312,25 @@ def get_opening_book_catalog() -> OpeningBookCatalog:
                     idea=str(cl.get("idea") or "").strip(),
                 )
             )
+        compiled_responses: list[OpeningResponseLine] = []
+        for resp in item.get("responses", []):
+            r_san, r_uci, _ = _validate_and_compile_line(resp["san_moves"])
+            compiled_responses.append(
+                OpeningResponseLine(
+                    id=str(resp["id"]).strip(),
+                    label=str(resp["label"]).strip(),
+                    opponent_move_hint=str(resp.get("opponent_move_hint") or "").strip(),
+                    san_moves=r_san,
+                    uci_moves=r_uci,
+                    plan=str(resp.get("plan") or "").strip(),
+                    key_break=str(resp.get("key_break") or "").strip(),
+                )
+            )
+        raw_level_focus = item.get("level_focus") or {}
+        compiled_level_focus: dict[CoachingBand, str] = {
+            band: str(raw_level_focus.get(band) or item.get("description") or "").strip()
+            for band in _REQUIRED_BANDS
+        }
         raw_ideas = item.get("ideas") or []
         ideas_tuple = tuple(str(x).strip() for x in raw_ideas if str(x).strip())
         entries.append(
@@ -311,6 +348,11 @@ def get_opening_book_catalog() -> OpeningBookCatalog:
                 ideas=ideas_tuple,
                 pitfall=str(item.get("pitfall") or "").strip(),
                 counter_lines=tuple(compiled_counters),
+                goal=str(item.get("goal") or item.get("description") or "").strip(),
+                pawn_structure=str(item.get("pawn_structure") or "").strip(),
+                piece_squares=str(item.get("piece_squares") or "").strip(),
+                level_focus=compiled_level_focus,
+                responses=tuple(compiled_responses),
             )
         )
     return OpeningBookCatalog(entries)

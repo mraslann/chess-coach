@@ -1,0 +1,1628 @@
+{
+  "version": 1,
+  "guides": [
+    {
+      "slug": "checks-captures-threats",
+      "category": "tactics_checkmates",
+      "title": "Checks, Captures, Threats (Pre-Move Blunder Check)",
+      "subtitle": "Build a repeatable two-second forcing-move scan before every move you play.",
+      "recommended_bands": [
+        "beginner",
+        "improver"
+      ],
+      "band_priority": {
+        "beginner": 1,
+        "improver": 1,
+        "club": 16,
+        "advanced": 16
+      },
+      "goal": "Eliminate one-move blunders and spot loose enemy pieces immediately by scanning checks, captures, and direct threats for both sides before touching a piece.",
+      "checklist": [
+        "List every legal check and capture for your side first — forcing moves narrow your opponent's replies.",
+        "Before releasing your move, ask what checks, captures, and threats your opponent gains on the next turn.",
+        "Count attackers versus defenders on any contested square, and check whether moving your piece leaves another piece undefended.",
+        "Never grab a side pawn without verifying your king and pieces stay safe from forcing counter-checks."
+      ],
+      "pawn_structure": null,
+      "pitfall": "Playing on autopilot with tunnel vision on your own threat while ignoring a simple capture or forcing check your opponent can play immediately.",
+      "level_focus": {
+        "beginner": "Pause on every single move and ask two questions: is any enemy piece completely free, and is the square I am moving to safely defended?",
+        "improver": "Extend your blunder check one move deeper to catch undefended pieces after a trade and forcing queen checks against your king.",
+        "club": "Use the checks-captures-threats scan to anchor candidate-move selection in sharp middlegames so tactical blind spots never undo solid strategy.",
+        "advanced": "Apply disciplined forcing-move checks during time trouble and quiet-looking transitions where hidden tactical refutations appear."
+      },
+      "linked_tactical_motifs": [
+        "hung_piece"
+      ],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [
+        "one_move_tactical_oversight"
+      ],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "scan-undefended-piece",
+          "label": "Pre-move scan catches undefended piece",
+          "kind": "technique",
+          "fen": "r2q1rk1/pbp2ppp/1pnp4/2b1p3/2B1P1n1/2NP2N1/PPP2PPP/R1BQ1RK1 w - - 1 9",
+          "orientation": "white",
+          "san_moves": [
+            "Qxg4",
+            "Bc8",
+            "Qf3",
+            "Be6"
+          ],
+          "explanation": "Black just lunged with ...Ng4 aiming at f2, overlooking that White's queen already controls g4 along the open diagonal. Scanning captures first wins a full knight cleanly before retreating to a safe square.",
+          "key_idea": "Always check captures first — a careless attacking jump often leaves a piece completely undefended."
+        },
+        {
+          "id": "hanging-piece-blunder",
+          "label": "Common mistake: Hanging piece blunder",
+          "kind": "common_mistake",
+          "fen": "r1b2rk1/ppp2ppp/2np1q2/2b1p3/2B1P3/1PNP1N2/PBP2PPP/R2Q1RK1 w - - 4 9",
+          "orientation": "white",
+          "san_moves": [
+            "Ng5",
+            "Qxg5",
+            "Nd5",
+            "Qd8"
+          ],
+          "explanation": "White jumps to g5 eyeing f7 with tunnel vision, failing to verify whether g5 is defended or attacked. Black's queen simply captures the undefended knight for free.",
+          "key_idea": "Before jumping forward to attack, confirm the landing square is either defended or out of reach of every enemy piece."
+        },
+        {
+          "id": "missing-forcing-check",
+          "label": "Common mistake: Missing opponent's forcing check",
+          "kind": "common_mistake",
+          "fen": "r1bqk2r/pp1p1ppp/5n2/4p3/2B5/3P1N2/PPP2PPP/R1BQK2R w KQkq - 0 7",
+          "orientation": "white",
+          "san_moves": [
+            "Nxe5",
+            "Qa5+",
+            "Bd2",
+            "Qxe5+"
+          ],
+          "explanation": "White greedily snatches the e5 pawn while still uncastled, overlooking Black's forcing queen check on a5. The double attack hits White's king and the loose e5 knight at the same time.",
+          "key_idea": "Check your opponent's forcing checks before grabbing an undefended pawn, especially when your king is still in the center."
+        }
+      ]
+    },
+    {
+      "slug": "back-rank-mate",
+      "category": "tactics_checkmates",
+      "title": "Back-Rank Mate (Attack & Luft)",
+      "subtitle": "Exploit a king trapped behind its own pawns — and prevent the same disaster against yourself.",
+      "recommended_bands": [
+        "beginner",
+        "improver"
+      ],
+      "band_priority": {
+        "beginner": 3,
+        "improver": 4,
+        "club": 13,
+        "advanced": 14
+      },
+      "goal": "Recognize whenever a castled king lacks an escape square on the back rank, using deflections to deliver checkmate and timely luft moves to defend safely.",
+      "checklist": [
+        "Check whether the enemy king is boxed in by its own three shield pawns on the back rank.",
+        "Count how many heavy pieces defend the back rank and look for a deflection or overload tactic to remove the last guard.",
+        "When heavy pieces remain and files open, create a safe escape square (luft) with h3 or g3 before launching distant rook raids.",
+        "Prefer h3/h6 over f3/f6 for luft so you do not open the dangerous a2-g8 or a7-g1 diagonal toward your king."
+      ],
+      "pawn_structure": null,
+      "pitfall": "Abandoning the back rank with your last defending rook or queen to grab a side pawn while your king has no escape square.",
+      "level_focus": {
+        "beginner": "Look for open files leading to the enemy back rank every time both kings are castled, and give your own king an escape square once rooks dominate.",
+        "improver": "Practice spotting deflection sacrifices that lure away the opponent's sole back-rank defender before delivering the final rook check.",
+        "club": "Use subtle back-rank weaknesses to win material through overloaded defenders even when immediate checkmate is defended.",
+        "advanced": "Time luft accurately so you neither waste a critical tempo in sharp races nor allow tactical back-rank motifs in heavy-piece transitions."
+      },
+      "linked_tactical_motifs": [
+        "back_rank_weakness",
+        "missed_or_allowed_mate"
+      ],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "back-rank-deflection",
+          "label": "Back-rank strike & deflection",
+          "kind": "technique",
+          "fen": "3r1rk1/pp3ppp/q7/8/3Q4/7P/PP3PP1/3RR1K1 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Re8",
+            "Rfxe8",
+            "Qxd8",
+            "Rxd8",
+            "Rxd8#"
+          ],
+          "explanation": "White's king already has safe luft on h2, while Black's king is sealed behind f7-g7-h7. White uses Re8 and the queen sacrifice Qxd8 to strip away every back-rank defender and finish with Rxd8#.",
+          "key_idea": "When the enemy king has no escape square, look for forcing sacrifices that pull the last back-rank defender off guard duty."
+        },
+        {
+          "id": "creating-safe-luft",
+          "label": "Defense: Creating safe luft",
+          "kind": "defense",
+          "fen": "2rr2k1/pp3ppp/8/8/8/7P/PP3PP1/3RR1K1 b - - 0 1",
+          "orientation": "black",
+          "san_moves": [
+            "h6",
+            "Rxd8+",
+            "Rxd8",
+            "Re7",
+            "Rb8",
+            "Kf1",
+            "Kf8"
+          ],
+          "explanation": "Instead of panicking or drifting passively, Black calmly plays ...h6 to give the king an escape square on h7. Once back-rank checkmate is off the table, Black trades a pair of rooks and activates the king cleanly.",
+          "key_idea": "One quiet luft move turns a fatal back-rank weakness into a calm, playable rook endgame."
+        },
+        {
+          "id": "greedy-pawn-grab-back-rank",
+          "label": "Common mistake: Greedy pawn grab",
+          "kind": "common_mistake",
+          "fen": "2r3k1/pp3ppp/1q6/8/8/7P/PP2QPP1/3R2K1 b - - 0 1",
+          "orientation": "black",
+          "san_moves": [
+            "Rc2",
+            "Qe8#"
+          ],
+          "explanation": "Black invades with ...Rc2 to attack White's queen and b2 pawn, forgetting that the rook was the only piece guarding the 8th rank. White immediately delivers checkmate on e8.",
+          "key_idea": "Never move your last back-rank defender away for a pawn or threat until your king has a safe escape square."
+        }
+      ]
+    },
+    {
+      "slug": "queen-helper-ladder-mates",
+      "category": "tactics_checkmates",
+      "title": "Queen + Helper & Two-Rook Ladder Mates",
+      "subtitle": "Deliver clean, decisive checkmates by pairing your queen with a helper or marching two rooks in tandem.",
+      "recommended_bands": [
+        "beginner",
+        "improver"
+      ],
+      "band_priority": {
+        "beginner": 4,
+        "improver": 11,
+        "club": 17,
+        "advanced": 17
+      },
+      "goal": "Convert attacking setups and winning material into crisp checkmates using queen-and-minor-piece coordination or a disciplined two-rook ladder.",
+      "checklist": [
+        "Bring a helper piece (bishop, knight, pawn, or king) to protect the square right next to the enemy king before placing the queen there.",
+        "Spot dark-square or light-square holes around a weakened castled king where a queen and helper lock down every escape square.",
+        "With two rooks, keep them on adjacent ranks or files and alternate checks so the enemy king is pushed back one rank at a time.",
+        "If the enemy king walks toward one of your ladder rooks, slide that rook to the far end of the same rank so the barrier never breaks."
+      ],
+      "pawn_structure": null,
+      "pitfall": "Throwing random queen checks with no helper piece nearby, allowing the enemy king to escape into safety and turn the game around.",
+      "level_focus": {
+        "beginner": "Practice placing your queen directly in front of the enemy king while a bishop, knight, or pawn protects it — the classic kiss-of-death pattern.",
+        "improver": "Combine forcing first checks with helper alignment so your opponent has no time to bring defenders back to the king.",
+        "club": "Recognize queen-plus-knight and queen-plus-bishop mating nets several moves early before committing to a kingside pawn or piece sacrifice.",
+        "advanced": "Convert winning heavy-piece attacks cleanly without allowing perpetual check or unnecessary counterplay."
+      },
+      "linked_tactical_motifs": [
+        "missed_or_allowed_mate"
+      ],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "queen-bishop-kiss-of-death",
+          "label": "Queen + bishop kiss of death",
+          "kind": "technique",
+          "fen": "6k1/5rpp/4Q3/q7/2B5/8/5PPP/6K1 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Qxf7+",
+            "Kh8",
+            "Qg8#"
+          ],
+          "explanation": "White's bishop on c4 controls the entire a2-g8 diagonal, pinning Black's rook and supporting both f7 and g8. After Qxf7+ forces the king into the corner, Qg8# delivers checkmate right in the king's face.",
+          "key_idea": "A bishop controlling the diagonal to the enemy king's corner turns the queen into an unstoppable close-range mating weapon."
+        },
+        {
+          "id": "queen-knight-mating-net",
+          "label": "Queen + knight mating net",
+          "kind": "technique",
+          "fen": "5rk1/2q2p1p/6pQ/8/4N3/8/5PPP/6K1 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Nf6+",
+            "Kh8",
+            "Qxh7#"
+          ],
+          "explanation": "Black's earlier ...g6 push weakened the dark squares around the king. White's knight leaps to f6 with check, sealing the corner and protecting h7 so Qxh7# finishes the game on the next move.",
+          "key_idea": "A queen and knight are a lethal mating pair because the knight covers the squares the queen cannot reach and supports the final strike."
+        },
+        {
+          "id": "two-rook-ladder-finish",
+          "label": "Two-rook ladder finish",
+          "kind": "technique",
+          "fen": "8/8/3k4/p5R1/P6R/8/6K1/8 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Rh6+",
+            "Ke7",
+            "Rg7+",
+            "Kf8",
+            "Rb7",
+            "Kg8",
+            "Rc6",
+            "Kf8",
+            "Rc8#"
+          ],
+          "explanation": "White pushes Black's king back rank by rank with alternating checks. When ...Kf8 attacks the g7 rook, White calmly swings both rooks to the far queenside while keeping the 7th-rank wall sealed, then finishes with Rc8#.",
+          "key_idea": "When the enemy king approaches your ladder rook, swing it to the opposite side of the board along the same rank instead of losing the cut-off."
+        }
+      ]
+    },
+    {
+      "slug": "smothered-discovered-mates",
+      "category": "tactics_checkmates",
+      "title": "Smothered & Discovered Mates",
+      "subtitle": "Master forcing double checks and smothered checkmates where the enemy king's own pieces become its prison.",
+      "recommended_bands": [
+        "improver",
+        "club"
+      ],
+      "band_priority": {
+        "beginner": 9,
+        "improver": 12,
+        "club": 11,
+        "advanced": 13
+      },
+      "goal": "Spot hidden double checks, discovered attacks, and smothered mating patterns whenever an opponent's king is boxed in on the corner or along an open file.",
+      "checklist": [
+        "Look for a queen-and-knight battery aiming at the f7/g8 or f2/g1 corner squares — the signature setup for Philidor's smothered mate.",
+        "Remember that a double check forces the enemy king to move; the opponent cannot block or capture either checking piece.",
+        "Check whether a queen sacrifice can drag the enemy king onto an open file or diagonal lined up with your rook or bishop.",
+        "When defending against a smothered-mate threat, calculate whether giving up the exchange stops forced mate immediately."
+      ],
+      "pawn_structure": null,
+      "pitfall": "Ignoring a lurking queen-plus-knight corner alignment or assuming you can block a discovered double check.",
+      "level_focus": {
+        "beginner": "Learn the two foundational rules: knights jump over blocking pieces, and double check always forces the king to move.",
+        "improver": "Drill the classic Philidor smothered mate sequence (Nf7+ Kg8 Nh6+ Kh8 Qg8+ Rxg8 Nf7#) until you spot it instantly.",
+        "club": "Combine queen sacrifices with discovered double checks to punish an uncastled or exposed king before the defender consolidates.",
+        "advanced": "Recognize smothered and discovered mating motifs even in quiet positions so you can use the threat itself to win material."
+      },
+      "linked_tactical_motifs": [
+        "missed_or_allowed_mate"
+      ],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "philidor-smothered-mate",
+          "label": "Philidor smothered mate",
+          "kind": "technique",
+          "fen": "5r1k/ppp3pp/3q4/r5N1/8/1Q6/PPP2PPP/R5K1 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Nf7+",
+            "Kg8",
+            "Nh6+",
+            "Kh8",
+            "Qg8+",
+            "Rxg8",
+            "Nf7#"
+          ],
+          "explanation": "White's queen on b3 and knight on g5 coordinate along the a2-g8 diagonal. After the double check Nh6+ forces the king back to h8, the queen sacrifice Qg8+ forces Black's rook to seal the king's last square before Nf7# delivers smothered checkmate.",
+          "key_idea": "Double check forces the king into the corner, and a queen sacrifice seals the escape square so the knight delivers smothered mate."
+        },
+        {
+          "id": "discovered-double-check-mate",
+          "label": "Discovered double check mate",
+          "kind": "technique",
+          "fen": "r1b1k2r/ppp2ppp/1q6/6Q1/3B4/8/PPP2PPP/2KR4 w kq - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Qd8+",
+            "Kxd8",
+            "Bf6+",
+            "Ke8",
+            "Rd8#"
+          ],
+          "explanation": "White sacrifices the queen on d8 to drag Black's uncastled king onto the d-file opposite Rd1. Then Bf6+ unleashes a devastating double check — Black cannot capture the bishop or block, and Ke8 walks straight into Rd8#.",
+          "key_idea": "Double check is chess's most forcing weapon because the enemy king must move even if both checking pieces appear capturable."
+        },
+        {
+          "id": "missing-smothered-defense",
+          "label": "Common mistake: Missing queen sacrifice defense",
+          "kind": "common_mistake",
+          "fen": "5r1k/ppp2Npp/3q4/r7/8/1Q6/PPP2PPP/R5K1 b - - 1 1",
+          "orientation": "black",
+          "san_moves": [
+            "Kg8",
+            "Nh6+",
+            "Kh8",
+            "Qg8+",
+            "Rxg8",
+            "Nf7#"
+          ],
+          "explanation": "Facing Nf7+, Black refuses to give up the rook with ...Rxf7 and casually tucks the king to g8. That allows the forced double check and queen sacrifice leading to smothered mate.",
+          "key_idea": "When your king is boxed in on the corner against a queen and knight, giving up the exchange beats walking into a forced smothered mate."
+        }
+      ]
+    },
+    {
+      "slug": "forks-double-attacks",
+      "category": "tactics_checkmates",
+      "title": "Forks & Double Attacks",
+      "subtitle": "Attack two targets at once with knights, queens, or pawns — and stop walking onto forkable squares.",
+      "recommended_bands": [
+        "beginner",
+        "improver"
+      ],
+      "band_priority": {
+        "beginner": 5,
+        "improver": 2,
+        "club": 14,
+        "advanced": 15
+      },
+      "goal": "Win material consistently by spotting squares that attack two enemy pieces at once, while keeping your own king, queen, and rooks off vulnerable fork geometry.",
+      "checklist": [
+        "Remember the knight-color rule: a knight always forks pieces standing on squares of the same color.",
+        "Scan for undefended enemy pieces and check whether your queen can give check while attacking one of them simultaneously.",
+        "Watch for pawn forks whenever two enemy minor pieces sit on the same rank separated by a single file.",
+        "Keep your king and rook on opposite-color squares whenever an active enemy knight is within two jumps."
+      ],
+      "pawn_structure": null,
+      "pitfall": "Activating your rook or king onto the same square color as another valuable piece when an opponent's knight is poised to leap in.",
+      "level_focus": {
+        "beginner": "Practice spotting royal knight forks (king plus queen or rook) and simple queen checks that win a loose piece on the same move.",
+        "improver": "Look for decoy trades and checks that lure an enemy piece onto a forkable square one move before the fork lands.",
+        "club": "Use double-attack threats as positional levers to force awkward retreats or win key central pawns.",
+        "advanced": "Anticipate hidden knight and queen double attacks several moves ahead during complex piece exchanges and endgames."
+      },
+      "linked_tactical_motifs": [
+        "fork_or_double_attack"
+      ],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "knight-royal-fork",
+          "label": "Knight royal fork",
+          "kind": "technique",
+          "fen": "2q2rk1/pp3ppp/2bp4/3N4/8/8/PPP2PPP/3Q1RK1 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Ne7+",
+            "Kh8",
+            "Nxc8",
+            "Rxc8"
+          ],
+          "explanation": "Black's king on g8 and queen on c8 both stand on dark squares within a single knight leap of e7. White plays Ne7+ to attack both at once and wins the queen cleanly.",
+          "key_idea": "Whenever the enemy king and queen sit on the same square color near your knight, check every square that hits both."
+        },
+        {
+          "id": "queen-double-attack",
+          "label": "Queen check + loose piece double attack",
+          "kind": "technique",
+          "fen": "4r1k1/pp1p2pp/8/2b5/7q/4P3/PPP2PPP/2BQ1RK1 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Qd5+",
+            "Kh8",
+            "Qxc5",
+            "d6",
+            "Qd4"
+          ],
+          "explanation": "Black's bishop on c5 is undefended while the a2-g8 diagonal is wide open. White plays Qd5+, checking the king and attacking the loose bishop at the same time to win a full piece.",
+          "key_idea": "Loose pieces drop off — pair an open diagonal check with an attack on an undefended piece."
+        },
+        {
+          "id": "walking-into-fork",
+          "label": "Common mistake: Walking onto forkable squares",
+          "kind": "common_mistake",
+          "fen": "3r2k1/ppp2ppp/8/3N4/8/8/PPP2PPP/3R2K1 b - - 0 1",
+          "orientation": "black",
+          "san_moves": [
+            "Rc8",
+            "Ne7+",
+            "Kf8",
+            "Nxc8"
+          ],
+          "explanation": "Black slides the rook to c8 looking for an open file, stepping directly onto the dark-square fork geometry with Kg8. White immediately forks king and rook with Ne7+.",
+          "key_idea": "Against a centralized enemy knight, never place your rook on the same square color as your king within fork range."
+        }
+      ]
+    },
+    {
+      "slug": "pins-skewers-removing-defender",
+      "category": "tactics_checkmates",
+      "title": "Pins, Skewers & Removing the Defender",
+      "subtitle": "Paralyze enemy pieces along files and diagonals, attack through the front piece, and strip away key guards.",
+      "recommended_bands": [
+        "beginner",
+        "improver",
+        "club"
+      ],
+      "band_priority": {
+        "beginner": 6,
+        "improver": 3,
+        "club": 3,
+        "advanced": 12
+      },
+      "goal": "Convert line-piece geometry and defender overload into clean material gains by piling onto pinned pieces, skewering valuable targets, and eliminating sole defenders.",
+      "checklist": [
+        "When an enemy piece is pinned, add pressure with a lower-value piece or pawn rather than trading the pinning piece immediately.",
+        "Check every open file, rank, and diagonal where an enemy king or queen sits in front of a valuable piece — a skewer wins what stands behind it.",
+        "Identify any piece doing double duty or acting as the sole defender of another piece, then check if capturing or deflecting it wins material.",
+        "When defending against a pin, break it promptly by moving the back piece off the line or counter-attacking safely."
+      ],
+      "pawn_structure": null,
+      "pitfall": "Trading off your pinning piece too early instead of adding a second attacker, or calculating a capture without noticing the sole defender can be removed first.",
+      "level_focus": {
+        "beginner": "Learn the golden rule of pins: put pressure on the pinned piece with a pawn or another attacker instead of rushing to trade.",
+        "improver": "Combine removing the defender with simple two-move captures whenever an enemy piece relies on just one guard.",
+        "club": "Spot tactical interactions where a pin invalidates a recapture or a skewer decides a simplified rook or bishop endgame.",
+        "advanced": "Calculate multi-step overload sequences where pins, intermediate checks, and defender removals work together."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [
+        "deeper_calculation_error",
+        "one_move_tactical_oversight"
+      ],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "pile-up-on-pin",
+          "label": "Piling up on a pinned piece",
+          "kind": "technique",
+          "fen": "2r1k2r/pppq1ppp/2np4/1B2p3/3PP3/8/PPPQ1PPP/3R2K1 w k - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "d5",
+            "a6",
+            "dxc6",
+            "bxc6",
+            "Ba4"
+          ],
+          "explanation": "Black's knight on c6 is pinned to the queen on d7 and the king on e8. Instead of trading bishop for knight, White piles onto the pinned piece with the humble pawn push d5 and wins the knight cleanly.",
+          "key_idea": "Attack a pinned piece with a pawn or extra piece rather than releasing the pin with an equal trade."
+        },
+        {
+          "id": "diagonal-skewer",
+          "label": "Diagonal skewer",
+          "kind": "technique",
+          "fen": "1r6/p4ppp/3k1n2/8/8/4B3/P4PPP/2R3K1 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Bf4+",
+            "Ke7",
+            "Bxb8"
+          ],
+          "explanation": "Black's king on d6 and rook on b8 sit on the same dark-squared diagonal. White's Bf4+ forces the king to step aside, leaving the rook behind it completely defenseless.",
+          "key_idea": "A skewer is a reverse pin — check the more valuable piece in front to win the target aligned behind it."
+        },
+        {
+          "id": "removing-sole-defender",
+          "label": "Removing the sole defender",
+          "kind": "technique",
+          "fen": "r2q1rk1/pppp1ppp/2n5/1B2b3/8/2PP1N2/PP3PPP/R2Q1RK1 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Bxc6",
+            "dxc6",
+            "Nxe5"
+          ],
+          "explanation": "Black's bishop on e5 looks safe because the knight on c6 defends it, but that knight is its only guard. White captures the defender first with Bxc6, leaving the e5 bishop free for Nxe5.",
+          "key_idea": "If an enemy piece has only one defender, check whether you can eliminate that defender first."
+        }
+      ]
+    },
+    {
+      "slug": "position-evaluation-5-factors",
+      "category": "middlegame",
+      "title": "How to Evaluate Any Position (5-Factor Checklist)",
+      "subtitle": "Stop guessing in quiet middlegames by reading king safety, material, piece activity, pawn structure, and space in order.",
+      "recommended_bands": [
+        "improver",
+        "club",
+        "advanced"
+      ],
+      "band_priority": {
+        "beginner": 11,
+        "improver": 10,
+        "club": 1,
+        "advanced": 6
+      },
+      "goal": "Diagnose who stands better and choose a purposeful middlegame plan in any quiet position using a consistent five-factor evaluation framework.",
+      "checklist": [
+        "1. King safety: check whether either king is uncastled, exposed on open files, or missing pawn cover.",
+        "2. Material: verify piece counts and whether a concrete material imbalance exists.",
+        "3. Piece activity: identify your worst-placed piece and check who controls open files, diagonals, and central squares.",
+        "4. Pawn structure: spot isolated, doubled, or backward pawns and note which side owns a healthy pawn majority.",
+        "5. Space & initiative: ask who has more room to maneuver and turn your strongest factor into a concrete plan."
+      ],
+      "pawn_structure": "Read the pawn skeleton before moving pieces: isolated or backward pawns dictate where to attack, while a flank pawn majority points to where you should expand and create a passed pawn.",
+      "pitfall": "Making aimless waiting moves or chasing a meaningless pawn in an equal middlegame instead of improving your worst piece or targeting a structural weakness.",
+      "level_focus": {
+        "beginner": "Start with the first three factors: check king safety, count material accurately, and move any sleeping rook or minor piece into play.",
+        "improver": "Use piece activity and open files to find a real plan whenever there are no immediate tactical threats on the board.",
+        "club": "Weigh pawn structure against piece activity so you know when to blockade an isolated pawn or mobilize a flank majority.",
+        "advanced": "Synthesize dynamic initiative with static imbalances to choose between sharp play, prophylaxis, and favorable transitions."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [
+        "quiet_positional_leak"
+      ],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "active-pieces-assessment",
+          "label": "5-factor assessment favoring active pieces",
+          "kind": "good_plan",
+          "fen": "r2q1rk1/pp2bppp/2n1pn2/3p4/3P4/2NB1N2/PP2QPPP/R4RK1 w - - 0 13",
+          "orientation": "white",
+          "san_moves": [
+            "Rac1",
+            "Rc8",
+            "Na4",
+            "Na5",
+            "Nc5"
+          ],
+          "explanation": "Material, king safety, and pawn structure are completely symmetric, so piece activity decides the plan. White claims the only open c-file with Rac1 and routes the knight straight to the dominating c5 outpost.",
+          "key_idea": "When material and structure are equal, claim the open file and maneuver a minor piece to an active outpost."
+        },
+        {
+          "id": "structure-vs-material",
+          "label": "Structural weakness vs. material",
+          "kind": "good_plan",
+          "fen": "r1bq1rk1/pp2bppp/2n2n2/3p4/8/2N2NP1/PP2PPBP/R1BQ1RK1 w - - 0 11",
+          "orientation": "white",
+          "san_moves": [
+            "Nd4",
+            "Nxd4",
+            "Qxd4",
+            "Be6",
+            "Rd1"
+          ],
+          "explanation": "Material is level, so the key factor is Black's isolated queen's pawn on d5. White anchors the blockade square on d4, welcomes piece trades that reduce Black's attacking potential, and adds rook pressure along the d-file.",
+          "key_idea": "Against an isolated central pawn, blockade the square directly in front of it and pile up pressure without rushing."
+        },
+        {
+          "id": "imbalances-into-plan",
+          "label": "Finding the right plan from imbalances",
+          "kind": "good_plan",
+          "fen": "r4rk1/pp3ppp/2nppn2/q7/2P5/2N1PN2/PP2BPPP/R2Q1RK1 w - - 0 13",
+          "orientation": "white",
+          "san_moves": [
+            "a3",
+            "Rfd8",
+            "b4",
+            "Qc7",
+            "Rc1"
+          ],
+          "explanation": "White's five-factor scan highlights a 3-versus-2 queenside pawn majority. White prepares a3 and b4 with tempo against Black's queen, then backs up the queenside expansion with Rc1.",
+          "key_idea": "Play on the side of the board where you hold a pawn majority and more active piece support."
+        }
+      ]
+    },
+    {
+      "slug": "bishop-pair-open-positions",
+      "category": "middlegame",
+      "title": "Bishop Pair in Open Positions",
+      "subtitle": "Keep both bishops alive on open boards, open diagonals for them, and learn how knights fight back by closing the center.",
+      "recommended_bands": [
+        "improver",
+        "club",
+        "advanced"
+      ],
+      "band_priority": {
+        "beginner": 14,
+        "improver": 14,
+        "club": 7,
+        "advanced": 7
+      },
+      "goal": "Preserve the bishop pair in open and semi-open positions so both long-range diagonals stay under your control, and know how to blunt an opponent's bishops by locking the center.",
+      "checklist": [
+        "Avoid trading a bishop for a knight in an open position unless the trade wins concrete material or permanently ruins the opponent's pawns.",
+        "When you own the bishop pair, open central lines and diagonals with timely pawn breaks so both bishops sweep across both wings.",
+        "Place your pawns so they do not block your own bishops' best diagonals.",
+        "When facing the bishop pair with knights, close central files and build stable outposts where your knights cannot be driven away."
+      ],
+      "pawn_structure": "Open and fluid centers favor two bishops because their diagonals slice across both flanks; locked central pawn chains favor knights by restricting bishop mobility and creating protected outposts.",
+      "pitfall": "Reflexively capturing a pinned knight (such as Bxc6 or Bg5xf6) without a concrete reason, handing your opponent two sweeping bishops for free.",
+      "level_focus": {
+        "beginner": "Pause before trading your bishop for a knight — ask whether you are winning something concrete or simply giving away a long-range piece.",
+        "improver": "Keep both bishops when the center is open, and look for central pawn breaks that activate your quieter bishop.",
+        "club": "Recognize when surrendering the bishop pair is justified (such as winning an outpost or damaging structure) versus when it leaks long-term control.",
+        "advanced": "Manage pawn tension accurately to keep diagonals flexible with the bishop pair, or fix the center proactively when playing with knights."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [
+        "gave_up_bishop_pair_open"
+      ],
+      "linked_error_natures": [],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "preserve-bishops-open-diagonals",
+          "label": "Good plan: Preserving both bishops & opening diagonals",
+          "kind": "good_plan",
+          "fen": "r2q1rk1/pp2bppp/2nppn2/2p5/3PP3/5N2/PP3PPP/R1BQKB1R w KQ - 0 9",
+          "orientation": "white",
+          "san_moves": [
+            "d5",
+            "exd5",
+            "exd5",
+            "Nb4",
+            "Bc4",
+            "Re8",
+            "O-O"
+          ],
+          "explanation": "White already holds the bishop pair against Black's two knights and single bishop. Pushing d5 opens central diagonals and files, letting Bc4 and the dark-squared bishop command the board while White castles smoothly.",
+          "key_idea": "With the bishop pair, open the center so both bishops work together across wide diagonals."
+        },
+        {
+          "id": "unnecessary-bxn-open",
+          "label": "Common mistake: Unnecessary B×N in open center",
+          "kind": "common_mistake",
+          "fen": "r1bq1rk1/pp2bppp/2n1pn2/1B1p4/3P4/2N2N2/PP3PPP/R1BQ1RK1 w - - 2 10",
+          "orientation": "white",
+          "san_moves": [
+            "Bxc6",
+            "bxc6",
+            "Bf4",
+            "c5",
+            "dxc5",
+            "Bxc5"
+          ],
+          "explanation": "White trades off the active light-squared bishop for a knight without provocation. Black happily recaptures toward the center, unlocks the ...c5 break, and emerges with two sweeping bishops on an open board.",
+          "key_idea": "Do not surrender your bishop for a knight in an open center unless you gain a clear, lasting advantage in return."
+        },
+        {
+          "id": "closing-center-with-knights",
+          "label": "Counterplay: Closing the center with knights",
+          "kind": "defense",
+          "fen": "r2q1rk1/pp2bppp/2nppn2/2p5/3PP3/2PB1N2/PP3PPP/R1BQ1RK1 b - - 0 10",
+          "orientation": "black",
+          "san_moves": [
+            "e5",
+            "d5",
+            "Nb8",
+            "c4",
+            "Nbd7"
+          ],
+          "explanation": "Facing White's bishop pair, Black refuses to open the center and instead locks the central pawns with ...e5. Once White closes with d5, both White bishops stare into fixed pawn walls while Black's knights reroute comfortably.",
+          "key_idea": "Against the bishop pair, lock the center to turn enemy bishops into spectators and give your knights secure squares."
+        }
+      ]
+    },
+    {
+      "slug": "castled-king-shield-flank-attacks",
+      "category": "middlegame",
+      "title": "Castled King Shield & Flank Attacks",
+      "subtitle": "Keep your castled king's pawn shelter intact, avoid creating hooks, and punish reckless wing storms through the center.",
+      "recommended_bands": [
+        "beginner",
+        "improver",
+        "club"
+      ],
+      "band_priority": {
+        "beginner": 7,
+        "improver": 6,
+        "club": 8,
+        "advanced": 11
+      },
+      "goal": "Protect your castled king by preserving its three shield pawns and defending with pieces, while meeting premature opponent wing attacks with a timely counterstrike in the center.",
+      "checklist": [
+        "Leave your f-, g-, and h-pawns on their starting squares unless answering a concrete threat or safe endgame back-rank need.",
+        "Defend kingside attacks with pieces first — a knight on f8/f1 or a queen/rook along the second rank stops threats without creating pawn weaknesses.",
+        "Never push ...g6 or ...h6 casually when the opponent has queenside castling or a pawn storm ready to use your pawn as a contact hook.",
+        "Meet a premature flank attack by opening the center, where your opponent's weakened king and overextended pawns become liabilities."
+      ],
+      "pawn_structure": "An unmoved f-g-h shield denies the attacker contact squares to open files; every shield pawn push creates a lever for enemy pawns and permanent color weaknesses around your king.",
+      "pitfall": "Playing nervous pawn moves like ...h6 or ...g6 in front of your castled king just to shoo away pieces, handing the attacker an immediate target to rip open files.",
+      "level_focus": {
+        "beginner": "Keep the three pawns in front of your castled king untouched during the middlegame unless you have a concrete tactical reason to move one.",
+        "improver": "Learn the defensive knight maneuver (such as ...Nf8 covering h7) and stop creating unprovoked hooks when the opponent attacks on the wing.",
+        "club": "Judge when a flank pawn storm requires central counterplay versus direct piece prophylaxis on the endangered wing.",
+        "advanced": "Time central breaks accurately against wing expansions so your pieces pour through the center before the flank attack lands."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [
+        "weakened_castled_king"
+      ],
+      "linked_error_natures": [],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "intact-king-shield",
+          "label": "Good plan: Keeping an intact f-g-h shield",
+          "kind": "defense",
+          "fen": "r1bqr1k1/pp1nbppp/2p1pn2/3p2N1/3P4/2NBP3/PPQ2PPP/R1B2RK1 b - - 6 11",
+          "orientation": "black",
+          "san_moves": [
+            "Nf8",
+            "f4",
+            "c5",
+            "b3",
+            "Bd7"
+          ],
+          "explanation": "White builds a classic Bd3-Qc2-Ng5 battery aimed at h7. Instead of weakening the kingside with ...h6 or ...g6, Black calmly defends h7 with the textbook ...Nf8 maneuver and immediately counterstrikes in the center with ...c5.",
+          "key_idea": "Defend kingside threats with a piece (especially a knight on f8) so your three shield pawns stay untouched."
+        },
+        {
+          "id": "unprovoked-king-hook",
+          "label": "Common mistake: Unprovoked ...g6 hook",
+          "kind": "common_mistake",
+          "fen": "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2NBPN2/PP1Q1PPP/2KR3R b - - 2 11",
+          "orientation": "black",
+          "san_moves": [
+            "g6",
+            "h4",
+            "c4",
+            "Bc2",
+            "b5",
+            "h5"
+          ],
+          "explanation": "With White castled on the opposite wing, Black pushes an unprovoked ...g6. That weakens the dark squares and hands White a ready-made contact hook on g6 so h4-h5 rips open the h-file in record time.",
+          "key_idea": "Avoid pushing shield pawns against an opposite-side pawn storm — every push speeds up the opponent's file-opening break."
+        },
+        {
+          "id": "center-counter-vs-flank",
+          "label": "Good plan: Counterattacking in the center vs. flank storm",
+          "kind": "good_plan",
+          "fen": "r1bq1rk1/pp1pbppp/2n1pn2/2p5/4P1P1/2NP1N2/PPP1BP1P/R1BQ1RK1 b - - 0 9",
+          "orientation": "black",
+          "san_moves": [
+            "d5",
+            "g5",
+            "Nd7",
+            "exd5",
+            "exd5",
+            "Nxd5",
+            "Nde5"
+          ],
+          "explanation": "White lunges forward with g4 in front of their own castled king. Black follows the classical rule — answering a flank expansion with an immediate ...d5 break in the center that activates all of Black's pieces against White's loosened king.",
+          "key_idea": "The best antidote to a premature wing attack is a forceful counterstrike right down the center."
+        }
+      ]
+    },
+    {
+      "slug": "trade-discipline",
+      "category": "middlegame",
+      "title": "Trade Discipline (Simplifying Ahead vs. Complicating Behind)",
+      "subtitle": "Know when to trade pieces cleanly into a winning endgame and when to keep tension alive to fight back.",
+      "recommended_bands": [
+        "beginner",
+        "improver",
+        "club"
+      ],
+      "band_priority": {
+        "beginner": 8,
+        "improver": 5,
+        "club": 6,
+        "advanced": 9
+      },
+      "goal": "Make intentional piece-trade decisions: trade attackers and queens smoothly when ahead in material, and preserve active pieces and complexity when fighting from behind.",
+      "checklist": [
+        "When ahead in material, look to trade pieces — especially queens and your opponent's most active attackers — rather than pawns.",
+        "Before initiating a trade when ahead, verify the resulting endgame is genuinely winning and free of fortress or opposite-bishop traps.",
+        "When behind in material, avoid equal trades that shrink your counterplay; keep queens and active pieces on the board to pose practical problems.",
+        "Ask who benefits from each exchange: never trade your strong active piece for your opponent's passive one."
+      ],
+      "pawn_structure": "When ahead, trade pieces and keep pawns on the board if you need winning targets, or liquidate into a clean pawn-up endgame; when behind, trade pawns rather than pieces so the stronger side runs out of winning material.",
+      "pitfall": "Playing timidly and allowing enemy counterplay when ahead, or mindlessly accepting queen and rook trades while down material and drifting into a hopeless endgame.",
+      "level_focus": {
+        "beginner": "Practice the core rule: when you are up a piece, offer safe queen and rook trades to take away your opponent's checkmate chances.",
+        "improver": "Recognize when you are down a pawn or piece and deliberately decline equal trades to keep active pieces aimed at the opponent's king.",
+        "club": "Evaluate every trade by comparing the pieces leaving the board and checking the exact endgame structure before simplifying.",
+        "advanced": "Balance material conversion against transformation risks — avoiding drawn endgames when ahead and steering toward active piece imbalances when behind."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [
+        "traded_down_when_behind",
+        "avoided_simplification_when_ahead",
+        "bad_endgame_transition"
+      ],
+      "linked_error_natures": [],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "simplify-when-ahead",
+          "label": "Good plan: Simplifying cleanly when ahead",
+          "kind": "good_plan",
+          "fen": "r4rk1/pp3ppp/2p1b3/3qp3/8/2NB2P1/PPP1QP1P/R4RK1 w - - 0 16",
+          "orientation": "white",
+          "san_moves": [
+            "Qe4",
+            "Qxe4",
+            "Nxe4",
+            "Rad8",
+            "Rfe1"
+          ],
+          "explanation": "White is cleanly ahead a full knight. Playing Qe4 centralizes the queen, threatens h7, and forces Black's most dangerous piece off the board, leaving a calm, risk-free conversion.",
+          "key_idea": "When ahead in material, force queen trades to erase your opponent's counterplay."
+        },
+        {
+          "id": "keep-tension-when-behind",
+          "label": "Good plan: Keeping tension when behind",
+          "kind": "defense",
+          "fen": "2r2rk1/pp3ppp/2n1b3/3q4/3Q4/2N1PN2/PP3PPP/2R2RK1 b - - 0 17",
+          "orientation": "black",
+          "san_moves": [
+            "Qh5",
+            "Qf4",
+            "Rfd8",
+            "Rfd1",
+            "Bg4"
+          ],
+          "explanation": "Black is down a pawn and faces an offered queen trade on d4. By sidestepping with ...Qh5, activating the rooks, and pinning with ...Bg4, Black keeps maximum pieces on the board and builds real kingside pressure.",
+          "key_idea": "When down material, keep queens and active pieces alive so your opponent has to solve practical problems."
+        },
+        {
+          "id": "helping-opponent-liquidate",
+          "label": "Common mistake: Helping opponent liquidate",
+          "kind": "common_mistake",
+          "fen": "2r2rk1/pp3ppp/2n1b3/3q4/3Q4/2N1PN2/PP3PPP/2R2RK1 b - - 0 17",
+          "orientation": "black",
+          "san_moves": [
+            "Qxd4",
+            "Nxd4",
+            "Nxd4",
+            "exd4",
+            "Rfd8",
+            "Rfd1"
+          ],
+          "explanation": "Down a clean pawn, Black obligingly trades queens and knights. Every exchange brings White closer to a trivial endgame win where Black has zero attacking chances left.",
+          "key_idea": "Never help a materially ahead opponent liquidate into a quiet endgame with no counterplay."
+        }
+      ]
+    },
+    {
+      "slug": "pawn-breaks-minority-attacks",
+      "category": "middlegame",
+      "title": "Pawn Breaks & Minority Attacks",
+      "subtitle": "Use timely pawn levers to open files, shatter enemy pawn chains, and create lasting targets.",
+      "recommended_bands": [
+        "club",
+        "advanced"
+      ],
+      "band_priority": {
+        "beginner": 16,
+        "improver": 15,
+        "club": 4,
+        "advanced": 2
+      },
+      "goal": "Prepare and execute the right pawn break for your pawn structure — whether undermining a center chain or launching a queenside minority attack — only after your king is safe.",
+      "checklist": [
+        "Find the base or head of the opponent's pawn chain and identify which pawn lever challenges it (such as ...c5 against d4-e5).",
+        "In a minority-attack structure (like a2-b2 against a7-b7-c6), advance b4-b5 with rook support to leave the opponent with a backward target on an open file.",
+        "Support your planned break with rooks and minor pieces BEFORE pushing the pawn.",
+        "Never open the center with a pawn break while your king is still uncastled and the opponent's rooks are already aimed down central files."
+      ],
+      "pawn_structure": "Pawn chains point toward where each side has space, while pawn levers open files for rooks and break up enemy strongpoints; a minority attack turns an opponent's pawn majority into static weaknesses.",
+      "pitfall": "Pushing a central pawn break prematurely while uncastled, or drifting passively in a closed position without ever preparing the freeing lever.",
+      "level_focus": {
+        "beginner": "Focus on castling first before opening the center, and learn how a single pawn push like ...c5 can free cramped pieces.",
+        "improver": "Practice preparing central pawn breaks with piece support so your pieces become more active the moment files open.",
+        "club": "Master the Carlsbad queenside minority attack (b4-b5) and recognize which flank pawn lever creates permanent weaknesses.",
+        "advanced": "Time pawn breaks with prophylaxis, delaying or accelerating the lever based on piece coordination and the resulting endgame structure."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [
+        "quiet_positional_leak"
+      ],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "queenside-minority-attack",
+          "label": "Good plan: Queenside minority attack b4-b5",
+          "kind": "good_plan",
+          "fen": "r2q1rk1/pp1nbppp/2p2n2/3p4/3P4/2NBPN2/PPQ2PPP/1R3RK1 w - - 0 12",
+          "orientation": "white",
+          "san_moves": [
+            "b4",
+            "a6",
+            "a4",
+            "Re8",
+            "b5",
+            "axb5",
+            "axb5"
+          ],
+          "explanation": "In this classic Carlsbad structure, White marches the two queenside pawns against Black's three. Reaching b5 opens the a-file and forces Black to defend a permanent backward pawn on c6 for the rest of the game.",
+          "key_idea": "Marching a pawn minority against a rigid majority creates long-term weaknesses and open files for your rooks."
+        },
+        {
+          "id": "timely-central-break",
+          "label": "Good plan: Timely central ...c5 pawn break",
+          "kind": "good_plan",
+          "fen": "r1bq1rk1/pppnbppp/4p3/3pP3/3P4/2N5/PP2BPPP/R1BQ1RK1 b - - 0 10",
+          "orientation": "black",
+          "san_moves": [
+            "c5",
+            "Be3",
+            "cxd4",
+            "Bxd4",
+            "Nb8",
+            "Qd2",
+            "Nc6"
+          ],
+          "explanation": "Black is castled and faces White's space-gaining d4-e5 chain. Playing ...c5 strikes the d4 base directly, opening lines and freeing the b8 knight to leap to c6 with active pressure on the center.",
+          "key_idea": "In closed pawn chains, strike the base of the opponent's chain with a prepared pawn break to liberate your pieces."
+        },
+        {
+          "id": "premature-break-uncastled",
+          "label": "Common mistake: Premature break while uncastled",
+          "kind": "common_mistake",
+          "fen": "r1bqk2r/ppppbppp/2n2n2/4p3/2B1P3/2NP1N2/PPP2PPP/R1BQR1K1 b kq - 2 8",
+          "orientation": "black",
+          "san_moves": [
+            "d5",
+            "exd5",
+            "Nxd5",
+            "Nxe5",
+            "Nxe5",
+            "Rxe5",
+            "Nxc3",
+            "bxc3"
+          ],
+          "explanation": "Black should simply castle to safety, but instead blasts open the center with ...d5 while White already has Re1 aimed straight at e8. The open e-file immediately costs Black a central pawn and leaves the king exposed.",
+          "key_idea": "Finish castling before opening the center — an early break helps whichever side already has a safe king and active rooks."
+        }
+      ]
+    },
+    {
+      "slug": "weak-squares-outposts",
+      "category": "middlegame",
+      "title": "Weak Squares & Outposts",
+      "subtitle": "Identify permanent holes no enemy pawn can guard, anchor dominant knights there, and avoid creating holes in your own camp.",
+      "recommended_bands": [
+        "improver",
+        "club",
+        "advanced"
+      ],
+      "band_priority": {
+        "beginner": 13,
+        "improver": 13,
+        "club": 5,
+        "advanced": 3
+      },
+      "goal": "Create and occupy permanent outposts (especially for knights), fix backward pawns on half-open files, and avoid irreversible pawn pushes that leave holes behind.",
+      "checklist": [
+        "Look for central squares on the 4th, 5th, or 6th rank that no enemy pawn can ever attack again — those are permanent outposts.",
+        "Eliminate or neutralize the enemy minor piece that guards the outpost, then plant a knight there where it radiates power across both flanks.",
+        "Spot backward pawns on half-open files: blockade the square directly in front of the pawn first, then double rooks against it.",
+        "Before pushing a pawn in the middlegame, remember pawns never move backward — check which squares behind it lose pawn protection permanently."
+      ],
+      "pawn_structure": "A weak square is born when neighboring pawns advance or vanish, leaving a hole that cannot be guarded by pawns; backward pawns on half-open files pair naturally with an outpost right in front of them.",
+      "pitfall": "Making impatient pawn pushes like ...f5 or ...e5 without checking the permanent holes left behind for enemy knights.",
+      "level_focus": {
+        "beginner": "Remember that pawns cannot move backward: keep central pawns coordinated and park your knights on safe central squares defended by a pawn.",
+        "improver": "Learn to spot classic d5 and e5 outposts where a knight dominates the board and cannot be chased away by enemy pawns.",
+        "club": "Coordinate outpost control with doubling rooks on a half-open file to pile decisive pressure onto a fixed backward pawn.",
+        "advanced": "Plan piece exchanges specifically to leave your knight against a bad bishop that cannot contest your outpost complex."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [
+        "delayed_development_or_castling"
+      ],
+      "linked_error_natures": [
+        "quiet_positional_leak"
+      ],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "d5-knight-outpost",
+          "label": "Good plan: Anchoring an unassailable d5 knight outpost",
+          "kind": "good_plan",
+          "fen": "r2q1rk1/pp1nbppp/3p4/4p3/4P3/2N1B3/PP3PPP/R2Q1RK1 w - - 0 14",
+          "orientation": "white",
+          "san_moves": [
+            "Nd5",
+            "Re8",
+            "Rc1",
+            "Bf8",
+            "Qb3"
+          ],
+          "explanation": "Black has no c-pawn and the e-pawn already moved to e5, so no Black pawn can ever kick a White piece off d5. White plants the knight on d5 and follows up with Rc1 and Qb3 to dominate every key square.",
+          "key_idea": "A centralized knight on a permanent outpost paralyzes the opponent's camp and multiplies the power of your rooks."
+        },
+        {
+          "id": "backward-pawn-half-open-file",
+          "label": "Good plan: Exploiting backward pawns on half-open files",
+          "kind": "good_plan",
+          "fen": "r2q1rk1/pp2bppp/2np4/4p3/4P3/2N1B3/PP2QPPP/R2R2K1 w - - 0 15",
+          "orientation": "white",
+          "san_moves": [
+            "Rd2",
+            "Qd7",
+            "Rad1",
+            "Rfd8",
+            "Nd5"
+          ],
+          "explanation": "Black's d6 pawn is backward on the half-open d-file with no neighboring pawn to support it. White doubles rooks cleanly on the d-file and seals d5 with the knight so Black can never free the position with ...d5.",
+          "key_idea": "Fix a backward pawn on a half-open file by controlling the square in front of it and doubling rooks behind it."
+        },
+        {
+          "id": "permanent-holes-pawn-pushes",
+          "label": "Common mistake: Creating permanent holes with pawn pushes",
+          "kind": "common_mistake",
+          "fen": "r1bq1rk1/pp1nbppp/2p1p3/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 b - - 0 10",
+          "orientation": "black",
+          "san_moves": [
+            "f5",
+            "Ne5",
+            "Qc7",
+            "f4"
+          ],
+          "explanation": "Black pushes ...f5 hoping to seize kingside space, but instantly abandons pawn control of the e5 square and leaves e6 backward. White immediately occupies the permanent e5 outpost and cements it with f4.",
+          "key_idea": "Before pushing a pawn, check which central squares lose pawn cover forever — pawns can never step backward."
+        }
+      ]
+    },
+    {
+      "slug": "endgame-basic-checkmates",
+      "category": "endgame",
+      "title": "Basic Checkmates (King + Queen, King + Rook, Ladder)",
+      "subtitle": "Convert completely winning bare-king endgames swiftly and without ever slipping into stalemate.",
+      "recommended_bands": [
+        "beginner",
+        "improver"
+      ],
+      "band_priority": {
+        "beginner": 2,
+        "improver": 7,
+        "club": 18,
+        "advanced": 18
+      },
+      "goal": "Deliver King + Queen, King + Rook, and Two-Rook Ladder checkmates automatically with clean technique and zero stalemate accidents.",
+      "checklist": [
+        "With King + Queen, shrink the enemy king's box by placing the queen a knight's jump away until the king reaches the edge, then stop and bring your own king in.",
+        "Always confirm the enemy king has at least one legal square after every non-checking queen move so you never cause stalemate.",
+        "With King + Rook, cut off the enemy king along a rank or file, walk your king up, and use a quiet rook waiting move to force opposition.",
+        "With two rooks, alternate checks on adjacent ranks or files to march the enemy king straight to the edge."
+      ],
+      "pawn_structure": null,
+      "pitfall": "Shrinking the box one move too far with the queen once the enemy king is already on the edge, accidentally stalemating a completely won game.",
+      "level_focus": {
+        "beginner": "Practice all three fundamental checkmates until you can execute them cleanly under low clock without hesitation or stalemate.",
+        "improver": "Master the King + Rook waiting move so you can finish bare-king conversions quickly even with under ten seconds remaining.",
+        "club": "Keep these patterns razor-sharp for time-trouble conversions after simplifying from complex middlegames.",
+        "advanced": "Execute clean bare-king finishes effortlessly in fast time controls without burning precious seconds."
+      },
+      "linked_tactical_motifs": [
+        "missed_or_allowed_mate"
+      ],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [],
+      "linked_endgame_type": null,
+      "scenarios": [
+        {
+          "id": "kq-box-method",
+          "label": "King + Queen vs. King box method",
+          "kind": "technique",
+          "fen": "8/3k4/8/6Q1/3K4/8/8/8 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Qf6",
+            "Kc7",
+            "Qe6",
+            "Kb7",
+            "Qd6",
+            "Ka7",
+            "Kc5",
+            "Kb7",
+            "Qb6+",
+            "Kc8",
+            "Qa7",
+            "Kd8",
+            "Kd6",
+            "Ke8",
+            "Qe7#"
+          ],
+          "explanation": "White mirrors the enemy king a knight's move away (Qf6, Qe6, Qd6) to herd it onto the edge without checking, then brings the White king up to support a clean kiss-of-death checkmate on e7.",
+          "key_idea": "Shrink the box with knight-distance queen moves, stop once the king hits the edge, and bring your king in for mate."
+        },
+        {
+          "id": "kr-cutoff-waiting-move",
+          "label": "King + Rook vs. King cut-off & waiting move",
+          "kind": "technique",
+          "fen": "3k4/7R/4K3/8/8/8/8/8 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Rg7",
+            "Kc8",
+            "Kd6",
+            "Kb8",
+            "Kc6",
+            "Ka8",
+            "Kb6",
+            "Kb8",
+            "Rg8#"
+          ],
+          "explanation": "The rook already cuts off Black's king on the back rank, and the kings stand a knight's move apart. White plays the quiet waiting move Rg7, forcing Black's king toward the corner until it must step into opposition and allow Rg8#.",
+          "key_idea": "When the kings sit a knight's move apart along the cut-off rank, play one quiet rook waiting move to force opposition."
+        },
+        {
+          "id": "basic-two-rook-ladder",
+          "label": "Two-Rook ladder mate",
+          "kind": "technique",
+          "fen": "8/8/8/4k3/8/R7/1R6/4K3 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Rb4",
+            "Kf5",
+            "Ra5+",
+            "Ke6",
+            "Rb6+",
+            "Kd7",
+            "Ra7+",
+            "Kc8",
+            "Rh6",
+            "Kb8",
+            "Rg7",
+            "Kc8",
+            "Rh8#"
+          ],
+          "explanation": "White establishes a 4th-rank barrier with Rb4 and climbs one rank at a time with alternating checks. When Black's king threatens the rooks near the corner, White smoothly slides them to the h- and g-files and delivers Rh8#.",
+          "key_idea": "Alternate checks rank by rank, and slide a threatened rook to the far end of its rank to keep the barrier intact."
+        }
+      ]
+    },
+    {
+      "slug": "endgame-rook",
+      "category": "endgame",
+      "title": "Rook Endgames",
+      "subtitle": "Master the Lucena bridge, Philidor defense, rook behind the passed pawn, and cutting off the enemy king.",
+      "recommended_bands": [
+        "improver",
+        "club",
+        "advanced"
+      ],
+      "band_priority": {
+        "beginner": 12,
+        "improver": 9,
+        "club": 2,
+        "advanced": 1
+      },
+      "goal": "Win and save the most frequent endgame in chess by keeping your rook active, mastering the Lucena and Philidor benchmarks, and controlling the enemy king.",
+      "checklist": [
+        "Keep your rook active — a passive rook tied down to defending pawns almost always loses to an active enemy rook.",
+        "Place your rook behind passed pawns, both your own and your opponent's, so its mobility expands as the pawn advances.",
+        "Cut off the enemy king along a file or rank before pushing your passed pawn.",
+        "Know the two universal landmarks: build the 4th-rank Lucena bridge to win, and hold the 3rd-rank Philidor line before switching to back-rank checks to draw."
+      ],
+      "pawn_structure": "Passed pawns decide rook endgames: keep enemy pawns fixed as targets for an active rook, avoid creating isolated pawn islands, and activate your king immediately once queens come off.",
+      "pitfall": "Defending passively in front of an enemy passed pawn or pushing your own pawn prematurely while letting the opposing king step in front of it.",
+      "level_focus": {
+        "beginner": "Remember two golden rules: activate your king once queens leave the board, and place your rook behind passed pawns.",
+        "improver": "Learn the Philidor 3rd-rank defense and the Lucena bridge so you know which rook endgames are drawn and which are won.",
+        "club": "Use file cut-offs and active rook counterplay to convert extra pawns cleanly and save difficult pawn-down rook endings.",
+        "advanced": "Combine subtle checking distances, king cut-offs, and rook-trade transitions to squeeze full points out of practical rook endgames."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [],
+      "linked_endgame_type": "Rook",
+      "scenarios": [
+        {
+          "id": "lucena-bridge",
+          "label": "Technique: Lucena bridge",
+          "kind": "technique",
+          "fen": "4K3/4P1k1/8/8/8/8/r7/5R2 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Rf4",
+            "Ra1",
+            "Kd7",
+            "Rd1+",
+            "Ke6",
+            "Re1+",
+            "Kd6",
+            "Rd1+",
+            "Ke5",
+            "Re1+",
+            "Re4"
+          ],
+          "explanation": "White's king is trapped in front of its own 7th-rank pawn while Black's king is cut off on the g-file. White lifts the rook to the 4th rank with Rf4, zigzags the king down to e5, and shields the final check with Re4 so promotion is unstoppable.",
+          "key_idea": "With your king on the 8th rank in front of your pawn and the enemy king cut off, lift your rook to the 4th rank to build the bridge."
+        },
+        {
+          "id": "philidor-third-rank",
+          "label": "Defense: Philidor 3rd-rank defense",
+          "kind": "defense",
+          "fen": "r3k3/1R6/8/3KP3/8/8/8/8 b - - 0 1",
+          "orientation": "black",
+          "san_moves": [
+            "Ra6",
+            "e6",
+            "Ra1",
+            "Kd6",
+            "Rd1+",
+            "Ke5",
+            "Re1+",
+            "Kf6",
+            "Rf1+"
+          ],
+          "explanation": "Black parks the rook along the 3rd rank (...Ra6) so White's king can never cross to the 6th. The moment White pushes e6 to make progress, Black drops behind the pawn (...Ra1) and rains unstoppable vertical checks.",
+          "key_idea": "Hold the 3rd rank until the enemy pawn advances to the 6th, then switch immediately to back-rank checks."
+        },
+        {
+          "id": "rook-behind-passed-pawn",
+          "label": "Good plan: Rook behind passed pawn",
+          "kind": "good_plan",
+          "fen": "5k2/5ppp/8/8/P7/8/1r3PPP/2R3K1 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Ra1",
+            "Rb6",
+            "a5",
+            "Ra6",
+            "Kf1",
+            "Ke7",
+            "Ke2"
+          ],
+          "explanation": "White puts the rook behind the a-pawn with Ra1. As the pawn advances to a5, White's rook grows more active while Black's rook is paralyzed on a6, letting White's king march freely toward the queenside.",
+          "key_idea": "A rook behind a passed pawn grows stronger with every step forward, while a rook stuck in front gets more passive."
+        },
+        {
+          "id": "cutting-off-the-king",
+          "label": "Technique: Cutting off the king",
+          "kind": "technique",
+          "fen": "8/8/6k1/8/4P3/4K3/1r6/3R4 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Rf1",
+            "Rb3+",
+            "Kd4",
+            "Rb4+",
+            "Kd5",
+            "Rb5+",
+            "Kc6",
+            "Re5",
+            "Rf4"
+          ],
+          "explanation": "Before pushing the e-pawn, White seals the f-file with Rf1 so Black's king stays stranded on the kingside. White then marches the king toward Black's checking rook and defends e4 cleanly with Rf4 while keeping Black's king locked out.",
+          "key_idea": "Cut off the defending king along a file first so your king and passed pawn march forward unopposed."
+        }
+      ]
+    },
+    {
+      "slug": "endgame-pawn",
+      "category": "endgame",
+      "title": "Pawn Endgames",
+      "subtitle": "Calculate king opposition, key squares, outside passed pawns, and the rule of the square with precision.",
+      "recommended_bands": [
+        "beginner",
+        "improver",
+        "club"
+      ],
+      "band_priority": {
+        "beginner": 10,
+        "improver": 8,
+        "club": 9,
+        "advanced": 10
+      },
+      "goal": "Convert winning pawn endgames and avoid tragic draws by leading with your king, seizing opposition, creating outside decoys, and counting pawn races cleanly.",
+      "checklist": [
+        "Lead with your king in front of your pawn rather than pushing the pawn ahead and getting blockaded.",
+        "Seize direct opposition (kings facing each other with one square between them when it is your opponent's move) to step onto the key squares.",
+        "Use an outside passed pawn as a decoy to pull the enemy king away while your king harvests the remaining pawns.",
+        "Apply the rule of the square to check instantly whether the defending king can catch a racing passed pawn."
+      ],
+      "pawn_structure": "Every pawn endgame hinges on king access, outside passed pawns, and reserve wing pawn moves that win crucial tempo battles.",
+      "pitfall": "Pushing a lone passed pawn forward before bringing your king in front of it, allowing the defender to claim opposition and draw effortlessly.",
+      "level_focus": {
+        "beginner": "Practice the rule of the square and always march your king toward the center as soon as the endgame begins.",
+        "improver": "Master direct opposition and key squares so you know immediately when a king-and-pawn ending is won before trading the last rooks.",
+        "club": "Use outside passed pawns and reserve pawn tempi to break deadlocked king-and-pawn positions cleanly.",
+        "advanced": "Calculate distant opposition, triangulation, and breakthrough pawn races accurately before simplifying from rook or minor-piece endings."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [],
+      "linked_endgame_type": "Pawn",
+      "scenarios": [
+        {
+          "id": "opposition-key-squares",
+          "label": "Technique: Opposition & key squares",
+          "kind": "technique",
+          "fen": "8/4k3/8/8/4K3/4P3/8/8 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Ke5",
+            "Kd7",
+            "Kf6",
+            "Ke8",
+            "Ke6",
+            "Kd8",
+            "Kf7"
+          ],
+          "explanation": "Pushing 1.e4? would allow 1...Ke6 and a draw. Instead, White steps forward with 1.Ke5! to seize direct opposition, outflanks onto the key square f6, and escorts the pawn safely to promotion.",
+          "key_idea": "Keep your king in front of your pawn and use opposition to outflank the defending king onto a key square."
+        },
+        {
+          "id": "outside-passed-pawn",
+          "label": "Good plan: Outside passed pawn decoy",
+          "kind": "good_plan",
+          "fen": "8/5ppp/3pk3/8/P2K4/8/5PPP/8 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "a5",
+            "Kd7",
+            "Kd5",
+            "Kc7",
+            "a6",
+            "Kb6",
+            "Kxd6",
+            "Kxa6",
+            "Ke7"
+          ],
+          "explanation": "White pushes the distant a-pawn to force Black's king all the way to the queenside edge. Once Black spends precious moves capturing on a6, White's king sweeps through d6 into the undefended kingside.",
+          "key_idea": "An outside passed pawn does not need to queen — it wins by dragging the enemy king far away from the main pawns."
+        },
+        {
+          "id": "rule-of-the-square",
+          "label": "Technique: Rule of the square",
+          "kind": "technique",
+          "fen": "8/8/8/8/1P4k1/8/8/4K3 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "b5",
+            "Kf5",
+            "b6",
+            "Ke6",
+            "b7",
+            "Kd7",
+            "b8=Q"
+          ],
+          "explanation": "After 1.b5!, trace the square from b5 to b8 and across to e8 and e5. Because Black's king on g4 cannot step inside that square on its turn, the pawn promotes completely unaided.",
+          "key_idea": "Draw a diagonal from your passed pawn to the promotion rank — if the defending king cannot step inside the square on its move, push immediately."
+        }
+      ]
+    },
+    {
+      "slug": "endgame-minor-piece",
+      "category": "endgame",
+      "title": "Minor-Piece Endgames",
+      "subtitle": "Exploit good versus bad bishops, anchor dominant knight outposts, and build opposite-colored bishop fortresses.",
+      "recommended_bands": [
+        "club",
+        "advanced"
+      ],
+      "band_priority": {
+        "beginner": 15,
+        "improver": 16,
+        "club": 10,
+        "advanced": 4
+      },
+      "goal": "Understand how pawn color and structure govern minor-piece endgames so you maximize your bishop or knight and hold tough opposite-colored bishop positions.",
+      "checklist": [
+        "With a bishop, place your pawns on the opposite color squares from your bishop so your diagonals stay open and the enemy bishop gets stuck.",
+        "Fix your opponent's pawns onto the color of their own bishop so those pawns become permanent targets.",
+        "With a knight against a bad bishop, anchor the knight on a protected square of the color the enemy bishop cannot attack.",
+        "In opposite-colored bishop endgames when defending down pawns, blockade on squares controlled by your own bishop to build an unbreakable fortress."
+      ],
+      "pawn_structure": "Pawn color is everything in minor-piece endings: fixed pawns on the same color as a bishop turn it into a tall pawn, while single-wing closed structures favor knights over bishops.",
+      "pitfall": "Locking your own pawns onto your bishop's color, or resigning a pawn-down opposite-colored bishop endgame that is actually an easy fortress draw.",
+      "level_focus": {
+        "beginner": "Keep your pawns off the square color of your remaining bishop so it stays mobile across the whole board.",
+        "improver": "Learn to spot good-versus-bad bishop positions and understand why opposite-colored bishops offer huge drawing chances.",
+        "club": "Fix enemy pawns on their bishop's color, invade with your king on the weakened square complex, and dominate closed endings with a knight.",
+        "advanced": "Combine zugzwang, outside breaks, and color-complex domination to win balanced-looking minor-piece endgames."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [],
+      "linked_endgame_type": "Minor-piece",
+      "scenarios": [
+        {
+          "id": "good-vs-bad-bishop",
+          "label": "Good plan: Good vs. bad bishop",
+          "kind": "good_plan",
+          "fen": "8/3bk3/2p3p1/1p1p3p/1P1P3P/P3K1P1/8/3B4 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Bc2",
+            "Kf6",
+            "Kf4",
+            "Bc8",
+            "a4",
+            "bxa4",
+            "Bxa4"
+          ],
+          "explanation": "All five of White's pawns sit on dark squares while all five of Black's pawns are fixed on light squares, burying Black's light-squared bishop. White ties Black down to g6 with Bc2, activates the king to f4, and breaks through on the queenside with a4.",
+          "key_idea": "Keep your pawns off your bishop's color and attack the opponent's fixed pawns standing on their bishop's color."
+        },
+        {
+          "id": "knight-outpost-endgame",
+          "label": "Good plan: Knight outpost domination",
+          "kind": "good_plan",
+          "fen": "8/3bk3/1p2p1p1/pP1pP2p/P2P3P/4K1PN/8/8 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Nf4",
+            "Be8",
+            "Kf3",
+            "Bf7",
+            "g4",
+            "hxg4+",
+            "Kxg4"
+          ],
+          "explanation": "Black's light-squared bishop is trapped behind its own d5-e6-g6-h5 pawns. White lands the knight on the dark-square f4 outpost where Black's bishop can never touch it, then breaks open the kingside with g4 so White's king invades.",
+          "key_idea": "A knight anchored on the color the enemy bishop cannot reach dominates a closed endgame."
+        },
+        {
+          "id": "opposite-bishop-fortress",
+          "label": "Defense: Opposite-colored bishop fortress",
+          "kind": "defense",
+          "fen": "8/8/3k1b2/3P1P2/4K3/8/4B3/8 b - - 0 1",
+          "orientation": "black",
+          "san_moves": [
+            "Be5",
+            "Bc4",
+            "Bf6",
+            "Kf4",
+            "Be5+",
+            "Kg5",
+            "Ke7"
+          ],
+          "explanation": "Even two pawns down, Black builds an unbreakable fortress on the dark squares d6, e5, and f6. White's light-squared bishop can never challenge Black's blockade, so neither pawn can safely advance.",
+          "key_idea": "In opposite-colored bishop endgames, blockade on your bishop's color — the enemy bishop can never dislodge your fortress."
+        }
+      ]
+    },
+    {
+      "slug": "endgame-rook-minor",
+      "category": "endgame",
+      "title": "Rook + Minor Endgames",
+      "subtitle": "Coordinate your rook and minor piece on a single target, and judge exactly when to transition to a pure rook ending.",
+      "recommended_bands": [
+        "club",
+        "advanced"
+      ],
+      "band_priority": {
+        "beginner": 18,
+        "improver": 18,
+        "club": 12,
+        "advanced": 5
+      },
+      "goal": "Make your rook and minor piece work together against shared weaknesses, and evaluate the resulting pure rook endgame before trading off the minor pieces.",
+      "checklist": [
+        "Aim your rook and minor piece at the same weak pawn or entry square rather than letting them operate on unrelated sides of the board.",
+        "Before trading off the minor pieces, verify whether the resulting pure rook endgame actually favors your rook activity and pawn structure.",
+        "Activate your king immediately as soon as minor pieces leave the board and back-rank mate threats disappear.",
+        "Watch out for discovered checks and undefended-piece tactics when your rook goes pawn hunting."
+      ],
+      "pawn_structure": "Target fixed backward or isolated pawns with combined rook-and-minor pressure, and wreck the opponent's queenside pawn structure before simplifying into a pure rook ending.",
+      "pitfall": "Automatically trading off a strong minor piece into a drawn or worse pure rook endgame without checking pawn structure and king activity first.",
+      "level_focus": {
+        "beginner": "Keep your minor piece protected while your rook attacks pawns, and bring your king toward the center once queens are off.",
+        "improver": "Pair your rook and bishop or knight against the same weak pawn so the opponent's king and rook get tied down passively.",
+        "club": "Calculate the transition to a pure rook endgame before trading minor pieces — wrecking the opponent's pawn structure first makes conversion far easier.",
+        "advanced": "Exploit subtle tactical coordination between rooks and minor pieces (such as discovered checks and 7th-rank invasions) to convert small advantages."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [],
+      "linked_endgame_type": "Rook+Minor",
+      "scenarios": [
+        {
+          "id": "coordinate-rook-minor",
+          "label": "Good plan: Coordinating on a weakness",
+          "kind": "good_plan",
+          "fen": "3r1k2/pp3ppp/3p4/4pb2/2P5/1P4P1/PB3P1P/3R2K1 w - - 0 24",
+          "orientation": "white",
+          "san_moves": [
+            "Ba3",
+            "Ke7",
+            "c5",
+            "d5",
+            "c6+",
+            "Ke6",
+            "cxb7"
+          ],
+          "explanation": "White coordinates the dark-squared bishop and d1 rook directly onto Black's backward d6 pawn with Ba3. Once Black's king is tied to d6, White strikes with c5 and uses a discovered check on c6 to create a decisive passed b-pawn.",
+          "key_idea": "Point both your rook and minor piece at the same fixed weakness — combined pressure often unlocks tactical breakthroughs."
+        },
+        {
+          "id": "transition-pure-rook-ending",
+          "label": "Technique: Transitioning to pure rook ending",
+          "kind": "technique",
+          "fen": "4r1k1/1p3ppp/p1n5/1B6/8/7P/PP3PP1/3R2K1 w - - 0 28",
+          "orientation": "white",
+          "san_moves": [
+            "Bxc6",
+            "bxc6",
+            "Kf1",
+            "Kf8",
+            "Rd6",
+            "Rc8",
+            "Ke2"
+          ],
+          "explanation": "White trades bishop for knight at the exact moment it fractures Black's queenside into isolated a6 and c6 targets. White immediately activates the king and seizes the active d6 square, entering a dominant pure rook endgame.",
+          "key_idea": "Only trade into a pure rook ending when the exchange leaves you with better pawn structure and a more active rook."
+        }
+      ]
+    },
+    {
+      "slug": "endgame-queen",
+      "category": "endgame",
+      "title": "Queen Endgames",
+      "subtitle": "Centralize your queen, build safe shelter against perpetual check, and escort passed pawns forward with checks.",
+      "recommended_bands": [
+        "club",
+        "advanced"
+      ],
+      "band_priority": {
+        "beginner": 17,
+        "improver": 17,
+        "club": 15,
+        "advanced": 8
+      },
+      "goal": "Convert winning queen endgames without allowing perpetual check by centralizing your queen, sheltering your king, and pushing passed pawns with tempo.",
+      "checklist": [
+        "Centralize your queen so it supports your passed pawn and blocks enemy checks across multiple diagonals at once.",
+        "Tuck your king behind a compact pawn shelter before racing your passed pawn forward, neutralizing perpetual check.",
+        "Push passed pawns relentlessly — in queen endgames, how far a pawn has advanced matters more than extra side pawns.",
+        "Use forcing checks to gain tempi, escort your pawn to promotion with check, or force a winning queen trade into a pawn endgame."
+      ],
+      "pawn_structure": "A far-advanced passed pawn paired with a safe king shelter outweighs extra wing pawns in queen endgames; avoid pushing pawns in front of your own king unnecessarily.",
+      "pitfall": "Leaving your king exposed on open ranks and diagonals while pushing ahead carelessly, letting a lost opponent escape with perpetual check.",
+      "level_focus": {
+        "beginner": "Keep your king tucked safely behind its pawns and look for a clean queen trade once your passed pawn is clearly winning.",
+        "improver": "Centralize your queen to defend your passed pawn and stop enemy checks before rushing the pawn to the 7th rank.",
+        "club": "Use forcing queen checks to advance your passed pawn with tempo and deny the defender any perpetual-check square.",
+        "advanced": "Calculate exact checking shelters and forced queen-trade sequences into winning king-and-pawn endgames."
+      },
+      "linked_tactical_motifs": [],
+      "linked_strategic_motifs": [],
+      "linked_error_natures": [],
+      "linked_endgame_type": "Queen",
+      "scenarios": [
+        {
+          "id": "centralize-king-shelter",
+          "label": "Defense: Centralizing & king shelter vs. perpetuals",
+          "kind": "defense",
+          "fen": "8/5ppk/2P4p/8/8/6P1/4QP1K/q7 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Qd3+",
+            "g6",
+            "Qd5",
+            "Qf6",
+            "Kg2",
+            "Kg7",
+            "c7"
+          ],
+          "explanation": "White centralizes the queen with check (Qd3+ and Qd5) so it guards c6 while covering key checking diagonals, then tucks the king safely to g2 behind f2-g3. With Black's perpetual checks completely shut down, c7 marches home.",
+          "key_idea": "Centralize your queen and shelter your king first — once perpetual checks are neutralized, your passed pawn decides."
+        },
+        {
+          "id": "converting-passed-pawn-checks",
+          "label": "Technique: Converting passed pawn with checks",
+          "kind": "technique",
+          "fen": "8/2P3pk/7p/8/5Q2/6PK/5P1P/3q4 w - - 0 1",
+          "orientation": "white",
+          "san_moves": [
+            "Qf5+",
+            "g6",
+            "Qf7+",
+            "Kh8",
+            "c8=Q+",
+            "Qd8",
+            "Qxd8#"
+          ],
+          "explanation": "Rather than giving Black a free turn to start perpetual checks, White keeps the initiative with Qf5+ and Qf7+, forcing the king onto the 8th rank so c8=Q+ promotes with check and finishes in immediate mate.",
+          "key_idea": "Use forcing checks to drive the enemy king onto a promotion-check line so your opponent never gets a turn for perpetual check."
+        }
+      ]
+    }
+  ]
+}

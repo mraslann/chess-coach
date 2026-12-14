@@ -61,6 +61,7 @@ def patch_analysis_settings(
         background_paused=payload.background_paused,
         default_depth=payload.default_depth,
         default_depth_preset=payload.default_depth_preset,
+        coaching_level=payload.coaching_level,
     )
     return get_analysis_status(db, user.id, settings=settings)
 

@@ -127,9 +127,18 @@ export interface GameAnalysisSummary {
   calculation_error_count?: number | null;
 }
 
+export type CoachingBand = "beginner" | "improver" | "club" | "advanced";
+export type CoachingLevelSetting =
+  | "auto"
+  | "beginner"
+  | "improver"
+  | "club"
+  | "advanced";
+export type RatingSource = "live_pool" | "daily_fallback" | "unrated_default";
+
 export interface GameErrorPattern {
   ply_number: number;
-  pattern_kind: "error_nature" | "strategic_motif";
+  pattern_kind: "error_nature" | "strategic_motif" | "tactical_motif";
   pattern_key: string;
   phase: MovePhase;
   win_prob_loss: number;
@@ -150,6 +159,8 @@ export interface AnalysisStatus {
   standard_depth: number;
   deep_depth: number;
   active_game_id: number | null;
+  coaching_level?: CoachingLevelSetting;
+  active_coaching_band?: CoachingBand;
 }
 
 export interface EnqueueGameAnalysisResponse {
@@ -225,6 +236,7 @@ export interface GameListItem {
   termination: string;
   eco_code: string | null;
   opening_name: string | null;
+  opening_family_key?: string;
   ply_count: number;
   move_count: number;
   analysis_status: AnalysisStatusValue | string;
@@ -293,7 +305,7 @@ export const EMPTY_GAME_FILTERS: GameFiltersState = {
 // Spec 003: Player Overview & Overall vs. Recent Trends types
 // ---------------------------------------------------------------------------
 
-export type WorkspaceTab = "overview" | "games";
+export type WorkspaceTab = "overview" | "games" | "study";
 export type OverviewTimeClassFilter = "all" | TimeClass;
 export type OverviewColorFilter = "both" | PlayerColor;
 export type OverviewRatedScope = "rated_only" | "all";
@@ -333,6 +345,11 @@ export type StrategicMotifKey =
   | "avoided_simplification_when_ahead"
   | "bad_endgame_transition"
   | "delayed_development_or_castling";
+export type TacticalMotifKey =
+  | "missed_or_allowed_mate"
+  | "back_rank_weakness"
+  | "hung_piece"
+  | "fork_or_double_attack";
 export type ReachableEndgameType =
   | "Rook"
   | "Pawn"
@@ -431,6 +448,7 @@ export interface GameDrilldownDescriptor {
   time_trouble_only: boolean;
   error_nature?: ErrorNatureKey | null;
   strategic_motif?: StrategicMotifKey | null;
+  tactical_motif?: TacticalMotifKey | null;
   endgame_type?: ReachableEndgameType | null;
   endgame_conversion_bucket?: EndgameConversionBucket | null;
   tilt_bucket?: TiltBucket | null;
@@ -783,6 +801,7 @@ export interface VerifiedVariationAttachment {
   anchor_ply: number;
   anchor_variation_uci: string[];
   san_moves: string[];
+  anchor_fen?: string | null;
 }
 
 export interface VerifiedBookLineAttachment {
@@ -889,7 +908,7 @@ export interface CoachingMessageRead {
 
 export interface CoachingThreadRead {
   id: number;
-  scope: "game" | "overview";
+  scope: "game" | "overview" | "study";
   game_id: number | null;
   slice_key: string | null;
   title: string;
@@ -1015,7 +1034,29 @@ export interface StrategicLeakItem {
   mistake_count: number;
   missed_opportunity_count: number;
   confidence: EligibleConfidence;
+  study_guide_slug?: string;
   drilldown: GameDrilldownDescriptor;
+}
+
+export interface TacticalMotifItem {
+  motif_key: TacticalMotifKey;
+  title: string;
+  description: string;
+  coaching_cue: string;
+  distinct_games: number;
+  occurrences: number;
+  recent_games: number;
+  baseline_games: number;
+  avg_win_prob_loss: number;
+  total_win_prob_loss: number;
+  study_guide_slug: string;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface TacticalBreakdown {
+  analyzed_games: number;
+  total_tactical_oversights: number;
+  items: TacticalMotifItem[];
 }
 
 export interface StrategicLeaksSummary {
@@ -1046,6 +1087,7 @@ export interface EndgamePlaybookItem {
   defensive_save_status: MetricStatus;
   golden_rules: string[];
   typical_pitfalls: string[];
+  study_guide_slug?: string;
   drilldown: GameDrilldownDescriptor;
   unconverted_drilldown: GameDrilldownDescriptor;
 }
@@ -1100,7 +1142,219 @@ export interface OverviewHabitsResponse {
   filters: OverviewFilterSlice;
   partition: WindowPartitionSummary;
   tactical_vs_positional: ErrorNatureBreakdown;
+  tactical_breakdown?: TacticalBreakdown;
   strategic_leaks: StrategicLeaksSummary;
   endgame_playbook: EndgamePlaybook;
   tilt_and_fatigue: TiltAndFatigue;
+}
+
+// ---------------------------------------------------------------------------
+// Spec 007: Interactive Phase Study Guides & Rating-Adaptive Coaching types
+// ---------------------------------------------------------------------------
+
+export type StudyGuideCategory =
+  | "tactics_checkmates"
+  | "middlegame"
+  | "endgame";
+export type StudyGuideType =
+  | "opening"
+  | "tactics_checkmates"
+  | "middlegame"
+  | "endgame";
+export type StudyScenarioKind =
+  | "good_plan"
+  | "common_mistake"
+  | "defense"
+  | "technique";
+
+export interface CoachingLevelProfile {
+  coaching_level: CoachingLevelSetting;
+  active_band: CoachingBand;
+  detected_band: CoachingBand;
+  detected_rating: number | null;
+  rating_source: RatingSource;
+  source_time_class: TimeClass | null;
+  sample_games: number;
+  is_override: boolean;
+  band_label: string;
+  band_summary: string;
+}
+
+export interface LevelFocusMap {
+  beginner: string;
+  improver: string;
+  club: string;
+  advanced: string;
+}
+
+export interface BoardVisualShape {
+  from_square: string;
+  to_square: string | null;
+  tone: "plan" | "good" | "threat";
+}
+
+export interface StudyStepVisual {
+  step_index: number;
+  caption: string;
+  shapes: BoardVisualShape[];
+}
+
+export interface StudyScenario {
+  id: string;
+  label: string;
+  kind: StudyScenarioKind;
+  fen: string;
+  orientation: PlayerColor;
+  san_moves: string[];
+  uci_moves: string[];
+  explanation: string;
+  key_idea: string;
+  step_visuals?: StudyStepVisual[];
+}
+
+export interface StudyGuideSummary {
+  slug: string;
+  category: StudyGuideCategory;
+  title: string;
+  subtitle: string;
+  recommended_bands: CoachingBand[];
+  is_band_match: boolean;
+  scenario_count: number;
+  matching_games_count: number;
+  recommendation_reason: string | null;
+  drilldown: GameDrilldownDescriptor | null;
+}
+
+export interface StudyRecommendationItem {
+  guide_type: StudyGuideType;
+  slug: string;
+  title: string;
+  subtitle: string;
+  category: StudyGuideType;
+  recommendation_reason: string;
+  matching_games_count: number;
+  drilldown: GameDrilldownDescriptor | null;
+}
+
+export interface PhaseStudyGuideDetail {
+  slug: string;
+  category: StudyGuideCategory;
+  title: string;
+  subtitle: string;
+  active_band: CoachingBand;
+  recommended_bands: CoachingBand[];
+  goal: string;
+  checklist: string[];
+  pawn_structure: string | null;
+  pitfall: string;
+  level_focus: LevelFocusMap;
+  active_level_focus: string;
+  matching_games_count: number;
+  drilldown: GameDrilldownDescriptor | null;
+  scenarios: StudyScenario[];
+}
+
+export interface OpeningResponseLine {
+  id: string;
+  label: string;
+  opponent_move_hint: string;
+  san_moves: string[];
+  uci_moves: string[];
+  plan: string;
+  key_break: string;
+  step_visuals?: StudyStepVisual[];
+}
+
+export interface OpeningCounterLine {
+  for_side: PlayerColor;
+  label: string;
+  eco: string;
+  san_moves: string[];
+  uci_moves: string[];
+  idea: string;
+}
+
+export interface OpeningSidePlayerStats {
+  total_games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score_pct: number;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface OpeningPlayerStats {
+  as_white: OpeningSidePlayerStats | null;
+  as_black: OpeningSidePlayerStats | null;
+}
+
+export interface OpeningStudyGuideDetail {
+  family_key: string;
+  name: string;
+  eco: string | null;
+  is_curated: boolean;
+  fallback_note: string | null;
+  initiator: "white" | "black" | "mutual";
+  recommended_side: PlayerColor;
+  default_orientation: PlayerColor;
+  active_band: CoachingBand;
+  style_tags: string[];
+  description: string;
+  goal: string;
+  pawn_structure: string;
+  piece_squares: string;
+  pitfall: string;
+  level_focus: LevelFocusMap;
+  active_level_focus: string;
+  starter_line_san: string[];
+  responses: OpeningResponseLine[];
+  counter_lines: OpeningCounterLine[];
+  player_stats: OpeningPlayerStats;
+}
+
+export interface PlayedOpeningStudyItem {
+  family_key: string;
+  display_name: string;
+  eco: string | null;
+  color: PlayerColor;
+  is_curated: boolean;
+  total_games: number;
+  score_pct: number;
+  response_count: number;
+  drilldown: GameDrilldownDescriptor;
+}
+
+export interface CuratedOpeningLibraryItem {
+  family_key: string;
+  name: string;
+  eco: string;
+  initiator: "white" | "black" | "mutual";
+  recommended_side: PlayerColor;
+  style_tags: string[];
+  description: string;
+  response_count: number;
+  played_games_white: number;
+  played_games_black: number;
+}
+
+export interface StudyHubResponse {
+  profile: CoachingLevelProfile;
+  analyzed_games: number;
+  recommended: StudyRecommendationItem[];
+  tactics_checkmates: StudyGuideSummary[];
+  middlegame: StudyGuideSummary[];
+  endgame: StudyGuideSummary[];
+  played_openings: PlayedOpeningStudyItem[];
+  curated_openings: CuratedOpeningLibraryItem[];
+}
+
+export interface AskStudyCoachRequest {
+  guide_type: StudyGuideType;
+  guide_slug: string;
+  guide_title: string;
+  scenario_label?: string | null;
+  root_fen?: string | null;
+  moves_uci: string[];
+  question: string;
+  thread_id?: number | null;
 }

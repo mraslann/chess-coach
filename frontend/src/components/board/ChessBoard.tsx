@@ -1,8 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Chessground } from "chessground";
 import type { Api } from "chessground/api";
 import type { Key } from "chessground/types";
 import "./chessboard.css";
+
+export type VisualShapeTone = "plan" | "good" | "threat";
+
+export interface ChessBoardVisualShape {
+  from: string;
+  to?: string | null;
+  tone: VisualShapeTone;
+}
 
 export interface ChessBoardMoveBadge {
   square: string;
@@ -21,6 +29,8 @@ export interface ChessBoardProps {
   dests?: Map<string, string[]>;
   inCheck?: boolean;
   bestMoveArrow?: [string, string] | null;
+  /** Optional study/coaching arrows & square rings drawn in Warm Study Room tones. */
+  visualShapes?: ChessBoardVisualShape[];
   moveBadge?: ChessBoardMoveBadge | null;
   /** Changing gameKey snaps board cleanly without gliding pieces across unrelated games. */
   gameKey?: string | number | null;
@@ -78,12 +88,14 @@ export function ChessBoard({
   dests,
   inCheck = false,
   bestMoveArrow = null,
+  visualShapes,
   moveBadge = null,
   gameKey = null,
   syncVersion = 0,
   onMove,
   className = "",
 }: ChessBoardProps) {
+  const svgId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const hostRef = useRef<HTMLDivElement | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<Api | null>(null);
@@ -217,30 +229,87 @@ export function ChessBoard({
     prefersReducedMotion,
   ]);
 
-  const arrowGeometry = useMemo(() => {
-    if (!bestMoveArrow) return null;
-    const [fromSq, toSq] = bestMoveArrow;
-    const p1 = squareToCenterCoords(fromSq, orientation);
-    const p2 = squareToCenterCoords(toSq, orientation);
-    if (!p1 || !p2) return null;
-    const dx = p2.x - p1.x;
-    const dy = p2.y - p1.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 1) return null;
-    // Trim shaft slightly so arrowhead lands crisply at the center of the destination square
-    const headBackoff = 22;
-    const startOffset = 14;
-    const ux = dx / dist;
-    const uy = dy / dist;
-    return {
-      x1: p1.x + ux * startOffset,
-      y1: p1.y + uy * startOffset,
-      x2: p2.x - ux * headBackoff,
-      y2: p2.y - uy * headBackoff,
-      fromSq,
-      toSq,
+  const renderedShapes = useMemo(() => {
+    const toneColors: Record<VisualShapeTone, string> = {
+      plan: "#C89B54",
+      good: "#68A27E",
+      threat: "#CA6C6C",
     };
-  }, [bestMoveArrow, orientation]);
+    const highlights: Array<{
+      key: string;
+      x: number;
+      y: number;
+      color: string;
+      tone: VisualShapeTone;
+      sq: string;
+    }> = [];
+    const arrows: Array<{
+      key: string;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      color: string;
+      tone: VisualShapeTone;
+      fromSq: string;
+      toSq: string;
+    }> = [];
+
+    const allShapes: ChessBoardVisualShape[] = [];
+    if (visualShapes && visualShapes.length > 0) {
+      allShapes.push(...visualShapes);
+    }
+    if (bestMoveArrow) {
+      const [bf, bt] = bestMoveArrow;
+      const alreadyHasSameArrow = allShapes.some(
+        (s) => s.from === bf && s.to === bt
+      );
+      if (!alreadyHasSameArrow) {
+        allShapes.push({ from: bf, to: bt, tone: "plan" });
+      }
+    }
+
+    for (let idx = 0; idx < allShapes.length; idx++) {
+      const shape = allShapes[idx];
+      const color = toneColors[shape.tone] ?? "#C89B54";
+      if (!shape.to || shape.to === shape.from) {
+        const center = squareToCenterCoords(shape.from, orientation);
+        if (!center) continue;
+        highlights.push({
+          key: `hl-${idx}-${shape.from}-${shape.tone}`,
+          x: center.x - 50,
+          y: center.y - 50,
+          color,
+          tone: shape.tone,
+          sq: shape.from,
+        });
+      } else {
+        const p1 = squareToCenterCoords(shape.from, orientation);
+        const p2 = squareToCenterCoords(shape.to, orientation);
+        if (!p1 || !p2) continue;
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 1) continue;
+        const headBackoff = 22;
+        const startOffset = 14;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        arrows.push({
+          key: `arr-${idx}-${shape.from}-${shape.to}-${shape.tone}`,
+          x1: p1.x + ux * startOffset,
+          y1: p1.y + uy * startOffset,
+          x2: p2.x - ux * headBackoff,
+          y2: p2.y - uy * headBackoff,
+          color,
+          tone: shape.tone,
+          fromSq: shape.from,
+          toSq: shape.to,
+        });
+      }
+    }
+    return { highlights, arrows };
+  }, [visualShapes, bestMoveArrow, orientation]);
 
   const badgeGeometry = useMemo(() => {
     if (!moveBadge) return null;
@@ -266,40 +335,77 @@ export function ChessBoard({
     >
       <div ref={boardRef} className="w-full h-full" />
 
-      {arrowGeometry && (
+      {(renderedShapes.highlights.length > 0 ||
+        renderedShapes.arrows.length > 0) && (
         <svg
           aria-hidden="true"
-          data-best-move-arrow={`${arrowGeometry.fromSq}${arrowGeometry.toSq}`}
+          data-best-move-arrow={
+            bestMoveArrow ? `${bestMoveArrow[0]}${bestMoveArrow[1]}` : undefined
+          }
+          data-visual-shapes-count={
+            renderedShapes.highlights.length + renderedShapes.arrows.length
+          }
           viewBox="0 0 800 800"
           className="absolute inset-0 w-full h-full pointer-events-none z-[15]"
         >
           <defs>
-            <marker
-              id="cc-brass-arrowhead"
-              markerWidth="4.2"
-              markerHeight="4.2"
-              refX="2.4"
-              refY="2.1"
-              orient="auto"
-            >
-              <path
-                d="M 0.3 0.3 L 3.8 2.1 L 0.3 3.9 Z"
-                fill="#C89B54"
-                fillOpacity="0.88"
-              />
-            </marker>
+            {(["plan", "good", "threat"] as const).map((tone) => {
+              const fill =
+                tone === "good"
+                  ? "#68A27E"
+                  : tone === "threat"
+                    ? "#CA6C6C"
+                    : "#C89B54";
+              return (
+                <marker
+                  key={tone}
+                  id={`cc-arrowhead-${svgId}-${tone}`}
+                  markerWidth="4.2"
+                  markerHeight="4.2"
+                  refX="2.4"
+                  refY="2.1"
+                  orient="auto"
+                >
+                  <path
+                    d="M 0.3 0.3 L 3.8 2.1 L 0.3 3.9 Z"
+                    fill={fill}
+                    fillOpacity="0.9"
+                  />
+                </marker>
+              );
+            })}
           </defs>
-          <line
-            x1={arrowGeometry.x1}
-            y1={arrowGeometry.y1}
-            x2={arrowGeometry.x2}
-            y2={arrowGeometry.y2}
-            stroke="#C89B54"
-            strokeOpacity="0.84"
-            strokeWidth="14"
-            strokeLinecap="round"
-            markerEnd="url(#cc-brass-arrowhead)"
-          />
+
+          {renderedShapes.highlights.map((hl) => (
+            <rect
+              key={hl.key}
+              x={hl.x + 5}
+              y={hl.y + 5}
+              width="90"
+              height="90"
+              rx="8"
+              fill={hl.color}
+              fillOpacity="0.22"
+              stroke={hl.color}
+              strokeOpacity="0.86"
+              strokeWidth="6"
+            />
+          ))}
+
+          {renderedShapes.arrows.map((arr) => (
+            <line
+              key={arr.key}
+              x1={arr.x1}
+              y1={arr.y1}
+              x2={arr.x2}
+              y2={arr.y2}
+              stroke={arr.color}
+              strokeOpacity="0.86"
+              strokeWidth="13"
+              strokeLinecap="round"
+              markerEnd={`url(#cc-arrowhead-${svgId}-${arr.tone})`}
+            />
+          ))}
         </svg>
       )}
 

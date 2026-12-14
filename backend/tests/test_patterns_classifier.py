@@ -339,8 +339,8 @@ def test_p1_1_final_ply_fallback_and_malformed_san_line_safety() -> None:
 
 def test_one_move_check_fork_and_deeper_calculation_error() -> None:
     """1-move check-fork (opp_pv[0] check -> opp_pv[2] wins >=3 piece) vs 2+ move blunder."""
-    # White king on e1, loose White knight on g4, f4 pushed -> Black plays Qh4+ g3 Qxg4!
-    fork_fen = "rnbqkbnr/pppp1ppp/8/4p3/4PPN1/8/PPPP2PP/RNBQKB1R w KQkq - 0 5"
+    # White king on e1, truly loose White knight on g4 (e2 blocks Qd1), f4 pushed -> Qh4+ g3 Qxg4!
+    fork_fen = "rnbqkbnr/pppp1ppp/8/4p3/5PN1/8/PPPPP1PP/RNBQKB1R w KQkq - 0 5"
     plies = _make_single_ply_game(
         fork_fen,
         "a2a3",

@@ -3,9 +3,11 @@ import { MessageSquare, Plus, Send, X } from "lucide-react";
 import {
   askGameCoach,
   askOverviewCoach,
+  askStudyCoach,
   createGameCoachThread,
   getErrorMessage,
   getOverviewCoachBrief,
+  getStudyCoachThreads,
   isAbortError,
   listGameCoachThreads,
 } from "../../api/client";
@@ -25,6 +27,7 @@ import { formatWindowLabel } from "../../utils/format";
 import type { OverviewSectionTab } from "../../utils/navigation";
 import { CoachSetupPrompt } from "./CoachSetupPrompt";
 import { OpeningBookPreviewModal } from "./OpeningBookPreviewModal";
+import type { LiveStudyCoachContext } from "../study/InteractiveStudyBoard";
 
 export interface LiveGameCoachContext {
   game: GameListItem;
@@ -43,6 +46,9 @@ interface FloatingCoachDrawerProps {
   overviewSection: OverviewSectionTab;
   overviewFilters: OverviewFilterSlice;
   liveGame: LiveGameCoachContext | null;
+  liveStudy?: LiveStudyCoachContext | null;
+  studyOpenRequest?: { nonce: number; context: LiveStudyCoachContext } | null;
+  onOpenChange?: (open: boolean) => void;
   coachStatus: CoachStatusResponse | null;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
 }
@@ -72,10 +78,37 @@ interface QuickPromptSpec {
 }
 
 function buildQuickPrompts(
+  isStudyMode: boolean,
   isGameMode: boolean,
   overviewSection: OverviewSectionTab,
-  liveGame: LiveGameCoachContext | null
+  liveGame: LiveGameCoachContext | null,
+  liveStudy: LiveStudyCoachContext | null
 ): QuickPromptSpec[] {
+  if (isStudyMode && liveStudy) {
+    return [
+      {
+        label: "Explain this plan",
+        question:
+          "Explain the core plan and key squares in this exact study position in plain language.",
+      },
+      {
+        label: "What if opponent plays differently?",
+        question:
+          "What are the most realistic alternative replies for the opponent here, and how should I meet them?",
+      },
+      {
+        label: "Evaluate this position",
+        question:
+          "Walk me through material, king safety, piece activity, pawn structure, and immediate threats in this exact position.",
+      },
+      {
+        label: "Common mistake here?",
+        question:
+          "What is the most common mistake players make from this position, and how do I avoid it?",
+      },
+    ];
+  }
+
   if (isGameMode && liveGame) {
     const prompts: QuickPromptSpec[] = [
       {
@@ -184,6 +217,9 @@ export function FloatingCoachDrawer({
   overviewSection,
   overviewFilters,
   liveGame,
+  liveStudy = null,
+  studyOpenRequest = null,
+  onOpenChange,
   coachStatus,
   onDrilldown,
 }: FloatingCoachDrawerProps) {
@@ -201,11 +237,32 @@ export function FloatingCoachDrawer({
     useState<VerifiedBookLineAttachment | null>(null);
 
   const configured = Boolean(coachStatus?.configured);
-  const isGameMode = activeTab === "games" && liveGame !== null;
+  const activeStudy = liveStudy ?? null;
+  const isStudyMode = activeStudy !== null;
+  const isGameMode = !isStudyMode && activeTab === "games" && liveGame !== null;
   const sliceKey = canonicalSliceKey(overviewFilters);
-  const scopeKey = isGameMode
-    ? `game:${liveGame.game.id}`
-    : `overview:${sliceKey}`;
+  const scopeKey = isStudyMode
+    ? `study:${activeStudy.guideType}:${activeStudy.guideSlug}`
+    : isGameMode
+      ? `game:${liveGame.game.id}`
+      : `overview:${sliceKey}`;
+
+  // Sync drawer open state outward (for layered Escape and keyboard guards)
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
+
+  // Open drawer when an explicit "Ask coach about this position" button is clicked
+  const lastStudyNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      studyOpenRequest &&
+      studyOpenRequest.nonce !== lastStudyNonceRef.current
+    ) {
+      lastStudyNonceRef.current = studyOpenRequest.nonce;
+      setOpen(true);
+    }
+  }, [studyOpenRequest]);
 
   const activeScopeRef = useRef<string>(scopeKey);
   activeScopeRef.current = scopeKey;
@@ -221,8 +278,15 @@ export function FloatingCoachDrawer({
   }, [threads, activeThreadId]);
 
   const quickPrompts = useMemo(
-    () => buildQuickPrompts(isGameMode, overviewSection, liveGame),
-    [isGameMode, overviewSection, liveGame]
+    () =>
+      buildQuickPrompts(
+        isStudyMode,
+        isGameMode,
+        overviewSection,
+        liveGame,
+        activeStudy
+      ),
+    [isStudyMode, isGameMode, overviewSection, liveGame, activeStudy]
   );
 
   // Close drawer cleanly on Escape
@@ -265,13 +329,19 @@ export function FloatingCoachDrawer({
     const controller = new AbortController();
     setLoadingThreads(true);
 
-    const loadPromise = isGameMode
-      ? listGameCoachThreads(liveGame.game.id, controller.signal).then(
-          (res) => res.threads
-        )
-      : getOverviewCoachBrief(overviewFilters, controller.signal).then(
-          (res) => res.threads
-        );
+    const loadPromise = isStudyMode
+      ? getStudyCoachThreads(
+          activeStudy.guideType,
+          activeStudy.guideSlug,
+          controller.signal
+        ).then((res) => res.threads)
+      : isGameMode
+        ? listGameCoachThreads(liveGame.game.id, controller.signal).then(
+            (res) => res.threads
+          )
+        : getOverviewCoachBrief(overviewFilters, controller.signal).then(
+            (res) => res.threads
+          );
 
     loadPromise
       .then((loaded) => {
@@ -335,7 +405,31 @@ export function FloatingCoachDrawer({
     setLastFailedQuestion(null);
 
     try {
-      if (isGameMode && liveGame) {
+      if (isStudyMode && activeStudy) {
+        const res = await askStudyCoach(
+          {
+            thread_id:
+              activeThreadId === -1
+                ? null
+                : activeThreadId ?? activeThread?.id ?? null,
+            question: q,
+            guide_type: activeStudy.guideType,
+            guide_slug: activeStudy.guideSlug,
+            guide_title: activeStudy.guideTitle,
+            scenario_label: activeStudy.scenarioLabel,
+            root_fen: activeStudy.rootFen,
+            moves_uci: activeStudy.movesUci,
+          },
+          controller.signal
+        );
+        if (activeScopeRef.current !== targetScope) return;
+        setDraft("");
+        setThreads((prev) => {
+          const others = prev.filter((t) => t.id !== res.thread.id);
+          return [res.thread, ...others];
+        });
+        setActiveThreadId(res.thread.id);
+      } else if (isGameMode && liveGame) {
         const res = await askGameCoach(
           liveGame.game.id,
           {
@@ -390,17 +484,25 @@ export function FloatingCoachDrawer({
     }
   }
 
-  const launcherContextTag = isGameMode
-    ? liveGame.inVariation
-      ? "Variation"
-      : liveGame.anchorLabel
-    : overviewSectionLabel(overviewSection);
+  const launcherContextTag = isStudyMode
+    ? activeStudy.inCustomLine
+      ? "Exploring"
+      : activeStudy.guideTitle
+    : isGameMode
+      ? liveGame.inVariation
+        ? "Variation"
+        : liveGame.anchorLabel
+      : overviewSectionLabel(overviewSection);
 
-  const headerContextLine = isGameMode
-    ? `${liveGame.game.opening_name || "Current game"} · ${liveGame.anchorLabel}`
-    : `${overviewSectionLabel(overviewSection)} · ${formatWindowLabel(
-        overviewFilters.window
-      )}`;
+  const headerContextLine = isStudyMode
+    ? `${activeStudy.guideTitle}${
+        activeStudy.scenarioLabel ? ` · ${activeStudy.scenarioLabel}` : ""
+      }${activeStudy.inCustomLine ? " · Custom line" : ""}`
+    : isGameMode
+      ? `${liveGame.game.opening_name || "Current game"} · ${liveGame.anchorLabel}`
+      : `${overviewSectionLabel(overviewSection)} · ${formatWindowLabel(
+          overviewFilters.window
+        )}`;
 
   const visibleMessages: CoachingMessageRead[] =
     activeThreadId === -1 ? [] : activeThread?.messages ?? [];
@@ -413,7 +515,7 @@ export function FloatingCoachDrawer({
           onClick={() => setOpen(true)}
           aria-label="Open floating Ask coach drawer"
           data-floating-coach-launcher="true"
-          className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 h-11 px-4 rounded-full bg-[#191714] hover:bg-[#23201C] border border-[#C89B54]/50 hover:border-[#C89B54]/80 text-[#EFECE6] shadow-[0_10px_28px_rgba(0,0,0,0.6)] inline-flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer"
+          className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-[45] h-11 px-4 rounded-full bg-[#191714] hover:bg-[#23201C] border border-[#C89B54]/50 hover:border-[#C89B54]/80 text-[#EFECE6] shadow-[0_10px_28px_rgba(0,0,0,0.6)] inline-flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer"
         >
           <MessageSquare
             className="w-4 h-4 text-[#C89B54] shrink-0"
@@ -496,11 +598,13 @@ export function FloatingCoachDrawer({
                 ) : visibleMessages.length === 0 ? (
                   <div className="space-y-3 pt-1">
                     <p className="text-[12.5px] text-[#9A948A] leading-relaxed">
-                      {isGameMode
-                        ? "Ask about the exact board position, candidate lines, or opening ideas. Every answer is checked with Stockfish."
-                        : `Ask about what you're viewing in ${overviewSectionLabel(
-                            overviewSection
-                          )}. Every answer is grounded in your real archive stats.`}
+                      {isStudyMode
+                        ? "Ask about this study position, alternative opponent replies, or your custom moves. Every line is verified with Stockfish."
+                        : isGameMode
+                          ? "Ask about the exact board position, candidate lines, or opening ideas. Every answer is checked with Stockfish."
+                          : `Ask about what you're viewing in ${overviewSectionLabel(
+                              overviewSection
+                            )}. Every answer is grounded in your real archive stats.`}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {quickPrompts.map((p) => (
@@ -561,6 +665,25 @@ export function FloatingCoachDrawer({
                                       className="px-2 py-0.5 rounded-[4px] bg-[#1D1B18] hover:bg-[#272420] border border-[#332E28] text-[11.5px] text-[#C89B54] tabular transition-colors cursor-pointer"
                                     >
                                       {cit.label}
+                                    </button>
+                                  ))}
+                                {isStudyMode &&
+                                  activeStudy &&
+                                  variations.map((v, idx) => (
+                                    <button
+                                      key={`svar-${msg.id}-${idx}`}
+                                      type="button"
+                                      onClick={() =>
+                                        activeStudy.playVariationOnStudyBoard(
+                                          msg.anchor_fen ??
+                                            v.anchor_fen ??
+                                            null,
+                                          v
+                                        )
+                                      }
+                                      className="px-2 py-0.5 rounded-[4px] bg-[#1E1C18] hover:bg-[#28241E] border border-[#C89B54]/40 text-[11.5px] text-[#EFECE6] transition-colors cursor-pointer"
+                                    >
+                                      Play on board: {v.label}
                                     </button>
                                   ))}
                                 {isGameMode &&
@@ -669,11 +792,13 @@ export function FloatingCoachDrawer({
                   onChange={(e) => setDraft(e.target.value)}
                   disabled={busy}
                   placeholder={
-                    isGameMode
-                      ? `Ask about ${liveGame.anchorLabel}…`
-                      : `Ask about ${overviewSectionLabel(
-                          overviewSection
-                        ).toLowerCase()}…`
+                    isStudyMode
+                      ? `Ask about ${activeStudy.guideTitle}…`
+                      : isGameMode
+                        ? `Ask about ${liveGame.anchorLabel}…`
+                        : `Ask about ${overviewSectionLabel(
+                            overviewSection
+                          ).toLowerCase()}…`
                   }
                   className="flex-1 min-w-0 h-9 px-3 rounded-[5px] bg-[#1B1916] border border-[#2D2924] focus:border-[#C89B54]/70 focus:outline-none text-[12.5px] text-[#EFECE6] placeholder:text-[#6E6961] disabled:opacity-50"
                 />

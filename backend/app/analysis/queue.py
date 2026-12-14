@@ -12,6 +12,10 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.analysis.pipeline import GameAnalysisSnapshot, PlySnapshot
+from app.coaching.rating_profile import (
+    VALID_COACHING_LEVELS,
+    resolve_active_coaching_band_fast,
+)
 from app.config import Settings
 from app.models import AnalysisJob, AnalysisSettings, Game, GameAnalysisSummary, utc_now
 from app.schemas import (
@@ -78,6 +82,7 @@ def get_or_create_analysis_settings(
         user_id=user_id,
         background_paused=False,
         default_depth=_validate_depth(default_depth),
+        coaching_level="auto",
         updated_at=now_fn(),
     )
     db.add(prefs)
@@ -101,9 +106,10 @@ def update_analysis_settings(
     background_paused: bool | None = None,
     default_depth: int | None = None,
     default_depth_preset: DepthPreset | None = None,
+    coaching_level: str | None = None,
     now_fn: Callable[[], datetime] = utc_now,
 ) -> AnalysisSettings:
-    """Update persistent pause state and/or default analysis depth for `user_id`."""
+    """Update persistent pause state, default depth, and/or coaching_level for `user_id`."""
     fallback_default = settings.stockfish_standard_depth if settings is not None else 14
     prefs = get_or_create_analysis_settings(
         db, user_id, default_depth=fallback_default, now_fn=now_fn
@@ -122,6 +128,14 @@ def update_analysis_settings(
             else (20 if default_depth_preset == "deep" else 14)
         )
         prefs.default_depth = _validate_depth(mapped_depth)
+        changed = True
+    if coaching_level is not None:
+        cleaned_level = coaching_level.strip().lower()
+        if cleaned_level not in VALID_COACHING_LEVELS:
+            raise ValueError(
+                "coaching_level must be one of: auto, beginner, improver, club, advanced."
+            )
+        prefs.coaching_level = cleaned_level
         changed = True
     if changed:
         prefs.updated_at = now_fn()
@@ -163,6 +177,11 @@ def get_analysis_status(
         .limit(1)
     )
 
+    # P2-3: short-circuit rating detection when user set a manual coaching_level override
+    resolved_level, active_band = resolve_active_coaching_band_fast(
+        db, user_id, persisted_level=prefs.coaching_level
+    )
+
     return AnalysisStatusResponse(
         total_games=total_games,
         analyzed_games=analyzed_games,
@@ -178,6 +197,8 @@ def get_analysis_status(
         standard_depth=settings.stockfish_standard_depth,
         deep_depth=settings.stockfish_deep_depth,
         active_game_id=active_game_id,
+        coaching_level=resolved_level,
+        active_coaching_band=active_band,
     )
 
 
