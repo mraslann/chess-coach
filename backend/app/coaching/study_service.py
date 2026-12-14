@@ -263,8 +263,11 @@ def _resolve_single_filter_drilldown(
     (then highest lifetime count, then `tactical_motif -> strategic_motif -> endgame_type ->
     error_nature`), and guarantees `matching_games_count == drilldown.expected_count`.
     """
-    # Candidates: (recent_cnt, lifetime_cnt, priority_rank, decl_idx, descriptor, reason_label)
-    candidates: list[tuple[int, int, int, int, GameDrilldownDescriptor, str]] = []
+    # Specific candidates (tactical/strategic motifs & endgame types) always take precedence
+    # over broad error-nature fallbacks so concrete leaks aren't drowned out by generic errors.
+    # Tuple: (recent_cnt, lifetime_cnt, priority_rank, decl_idx, descriptor, reason_label)
+    specific_candidates: list[tuple[int, int, int, int, GameDrilldownDescriptor, str]] = []
+    fallback_candidates: list[tuple[int, int, int, int, GameDrilldownDescriptor, str]] = []
     rw = counts.recent_window_games
 
     for idx, t_key in enumerate(guide.linked_tactical_motifs):
@@ -281,7 +284,7 @@ def _resolve_single_filter_drilldown(
             analyzed_only=True,
             tactical_motif=t_key,
         )
-        candidates.append((rcnt, cnt, 0, idx, dd, _format_recent_reason(rcnt, cnt, rw)))
+        specific_candidates.append((rcnt, cnt, 0, idx, dd, _format_recent_reason(rcnt, cnt, rw)))
 
     for idx, s_key in enumerate(guide.linked_strategic_motifs):
         cnt = counts.strategic_motifs.get(s_key, 0)
@@ -297,7 +300,7 @@ def _resolve_single_filter_drilldown(
             analyzed_only=True,
             strategic_motif=s_key,
         )
-        candidates.append((rcnt, cnt, 1, idx, dd, _format_recent_reason(rcnt, cnt, rw)))
+        specific_candidates.append((rcnt, cnt, 1, idx, dd, _format_recent_reason(rcnt, cnt, rw)))
 
     if guide.linked_endgame_type is not None:
         eg = guide.linked_endgame_type
@@ -311,7 +314,7 @@ def _resolve_single_filter_drilldown(
                 analyzed_only=True,
                 endgame_type=eg,
             )
-            candidates.append(
+            specific_candidates.append(
                 (rcnt, cnt, 2, 0, dd, _format_recent_reason(rcnt, cnt, rw, is_endgame=True))
             )
 
@@ -329,13 +332,14 @@ def _resolve_single_filter_drilldown(
             analyzed_only=True,
             error_nature=en_key,
         )
-        candidates.append((rcnt, cnt, 3, idx, dd, _format_recent_reason(rcnt, cnt, rw)))
+        fallback_candidates.append((rcnt, cnt, 3, idx, dd, _format_recent_reason(rcnt, cnt, rw)))
 
-    if not candidates:
+    pool = specific_candidates if specific_candidates else fallback_candidates
+    if not pool:
         return 0, 0, None, None
 
-    candidates.sort(key=lambda item: (-item[0], -item[1], item[2], item[3]))
-    best_rcnt, best_cnt, _, _, best_dd, best_reason = candidates[0]
+    pool.sort(key=lambda item: (-item[0], -item[1], item[2], item[3]))
+    best_rcnt, best_cnt, _, _, best_dd, best_reason = pool[0]
     return best_cnt, best_rcnt, best_dd, best_reason
 
 
@@ -433,6 +437,34 @@ def get_study_hub(
     opening_catalog = get_opening_book_catalog()
     opening_stats = _fetch_opening_archive_stats(db, user_id)
 
+    def _guide_sort_key(
+        pair: tuple[PhaseStudyGuide, StudyGuideSummaryRead],
+    ) -> tuple[int, int, int, int, int, str]:
+        g, s = pair
+        dd = s.drilldown
+        has_specific_link = dd is not None and (
+            dd.tactical_motif is not None
+            or dd.strategic_motif is not None
+            or dd.endgame_type is not None
+        )
+        # Tier 0: concrete recent motif/endgame in last 50 games
+        # Tier 1: broad recent error_nature fallback in last 50 games
+        # Tier 2: cured (0 recent) or general band foundation
+        if s.recent_matching_games > 0 and has_specific_link:
+            tier = 0
+        elif s.recent_matching_games > 0:
+            tier = 1
+        else:
+            tier = 2
+        return (
+            tier,
+            0 if s.is_band_match else 1,
+            -s.recent_matching_games,
+            g.band_priority[active_band],
+            -s.matching_games_count,
+            g.slug,
+        )
+
     def _ranked_category(cat: StudyGuideCategory) -> list[StudyGuideSummaryRead]:
         guides = list(phase_catalog.by_category(cat))
         built = [
@@ -442,18 +474,7 @@ def get_study_hub(
             )
             for g in guides
         ]
-        # Prioritize active recent leaks in the user's last 50 analyzed games,
-        # while respecting band suitability and falling back cleanly to band priority.
-        built.sort(
-            key=lambda pair: (
-                0 if pair[1].recent_matching_games > 0 else 1,
-                0 if pair[1].is_band_match else 1,
-                -pair[1].recent_matching_games,
-                pair[0].band_priority[active_band],
-                -pair[1].matching_games_count,
-                pair[0].slug,
-            )
-        )
+        built.sort(key=_guide_sort_key)
         return [item for _, item in built]
 
     tactics_items = (
@@ -471,47 +492,34 @@ def get_study_hub(
         (g, _build_guide_summary(g, active_band=active_band, counts=counts))
         for g in phase_catalog.guides
     ]
-    all_guides_built.sort(
-        key=lambda pair: (
-            0 if pair[1].recent_matching_games > 0 else 1,
-            0 if pair[1].is_band_match else 1,
-            -pair[1].recent_matching_games,
-            pair[0].band_priority[active_band],
-            -pair[1].matching_games_count,
-            pair[0].slug,
-        )
-    )
+    all_guides_built.sort(key=_guide_sort_key)
     recommended: list[StudyRecommendationItemRead] = []
     seen_cats: set[str] = set()
+    seen_specific_keys: set[tuple[str | None, str | None, str | None]] = set()
     band_short = BAND_LABELS[active_band].split(" ")[0]
+
+    def _specific_signal_key(
+        summary: StudyGuideSummaryRead,
+    ) -> tuple[str | None, str | None, str | None] | None:
+        dd = summary.drilldown
+        if dd is None:
+            return None
+        if dd.tactical_motif or dd.strategic_motif or dd.endgame_type:
+            return (dd.tactical_motif, dd.strategic_motif, dd.endgame_type)
+        return None
+
     # First pick top guide from distinct categories for balanced 3-phase coverage
     for guide, summary in all_guides_built:
         if len(recommended) >= 4:
             break
         if len(seen_cats) < 3 and guide.category in seen_cats:
             continue
-        seen_cats.add(guide.category)
-        recommended.append(
-            StudyRecommendationItemRead(
-                guide_type=guide.category,
-                slug=guide.slug,
-                title=guide.title,
-                subtitle=guide.subtitle,
-                category=guide.category,
-                recommendation_reason=(
-                    summary.recommendation_reason or f"Recommended for {band_short}"
-                ),
-                matching_games_count=summary.matching_games_count,
-                recent_matching_games=summary.recent_matching_games,
-                recent_window_games=summary.recent_window_games,
-                drilldown=summary.drilldown,
-            )
-        )
-    for guide, summary in all_guides_built:
-        if len(recommended) >= 4:
-            break
-        if any(r.slug == guide.slug for r in recommended):
+        sig_key = _specific_signal_key(summary)
+        if sig_key is not None and sig_key in seen_specific_keys:
             continue
+        seen_cats.add(guide.category)
+        if sig_key is not None:
+            seen_specific_keys.add(sig_key)
         recommended.append(
             StudyRecommendationItemRead(
                 guide_type=guide.category,
@@ -528,6 +536,34 @@ def get_study_hub(
                 drilldown=summary.drilldown,
             )
         )
+    # Fill remaining slots (preferring distinct concrete leaks first)
+    for allow_dup_signal in (False, True):
+        for guide, summary in all_guides_built:
+            if len(recommended) >= 4:
+                break
+            if any(r.slug == guide.slug for r in recommended):
+                continue
+            sig_key = _specific_signal_key(summary)
+            if not allow_dup_signal and sig_key is not None and sig_key in seen_specific_keys:
+                continue
+            if sig_key is not None:
+                seen_specific_keys.add(sig_key)
+            recommended.append(
+                StudyRecommendationItemRead(
+                    guide_type=guide.category,
+                    slug=guide.slug,
+                    title=guide.title,
+                    subtitle=guide.subtitle,
+                    category=guide.category,
+                    recommendation_reason=(
+                        summary.recommendation_reason or f"Recommended for {band_short}"
+                    ),
+                    matching_games_count=summary.matching_games_count,
+                    recent_matching_games=summary.recent_matching_games,
+                    recent_window_games=summary.recent_window_games,
+                    drilldown=summary.drilldown,
+                )
+            )
 
     played_openings: list[PlayedOpeningStudyItemRead] = []
     curated_openings: list[CuratedOpeningLibraryItemRead] = []

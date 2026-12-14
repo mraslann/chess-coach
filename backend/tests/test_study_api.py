@@ -419,6 +419,20 @@ def test_study_hub_adapts_over_time_at_constant_rating(
                     patterns_version=3,
                 )
             )
+            # Broad generic error_nature in every recent game must NOT drown out specific leaks!
+            db.add(
+                GameErrorPattern(
+                    user_id=user.id,
+                    linked_account_id=acc.id,
+                    game_id=g.id,
+                    ply_number=17,
+                    pattern_kind="error_nature",
+                    pattern_key="quiet_positional_leak",
+                    phase="middlegame",
+                    win_prob_loss=12.0,
+                    classification="mistake",
+                )
+            )
             if i < 9:
                 db.add(
                     GameErrorPattern(
@@ -448,10 +462,14 @@ def test_study_hub_adapts_over_time_at_constant_rating(
         assert body["profile"]["active_band"] == "club"
         assert body["recent_window_games"] == 50
 
-        # Active recent leak (bishop-pair-open-positions: 9 recent) outranks cured lifetime leak
-        # (castled-king-shield-flank-attacks: 0 recent, 40 all-time)!
+        # Active specific recent leak (bishop-pair-open-positions: 9 recent) outranks BOTH
+        # generic error_nature fallbacks (position-evaluation-5-factors: 50 recent) AND cured
+        # lifetime leaks (castled-king-shield-flank-attacks: 0 recent, 40 all-time)!
         mg_slugs = [g["slug"] for g in body["middlegame"]]
         assert mg_slugs.index("bishop-pair-open-positions") < mg_slugs.index(
+            "position-evaluation-5-factors"
+        )
+        assert mg_slugs.index("position-evaluation-5-factors") < mg_slugs.index(
             "castled-king-shield-flank-attacks"
         )
 
