@@ -7,6 +7,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any, Literal
 
 import chess
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.analytics.habits_service import get_player_habits
 from app.analytics.overview_service import get_player_overview
+from app.analytics.partitioning import ensure_utc
 from app.coaching.clock_diagnostics import (
     compute_game_clock_diagnostics,
     format_human_move_label,
@@ -1227,13 +1229,47 @@ class CoachService:
         ).all()
 
         is_stale = False
+        new_games_since_brief = 0
+        new_analyzed_since_brief = 0
+        stale_reasons: list[str] = []
         serialized_brief: OverviewCoachBriefRead | None = None
         if brief_row is not None:
-            is_stale = (
+            new_games_since_brief = max(
+                0, overview.partition.overall_games - brief_row.snapshot_overall_games
+            )
+            new_analyzed_since_brief = max(
+                0, overview.partition.overall_analyzed - brief_row.snapshot_analyzed_games
+            )
+            games_changed = (
                 overview.partition.overall_games != brief_row.snapshot_overall_games
-                or overview.partition.overall_analyzed != brief_row.snapshot_analyzed_games
                 or overview.partition.snapshot_max_game_id != brief_row.snapshot_max_game_id
             )
+            analyzed_changed = (
+                overview.partition.overall_analyzed != brief_row.snapshot_analyzed_games
+            )
+            rolling_window_aged = window in ("last_30_days", "last_90_days") and (
+                ensure_utc(utc_now()) - ensure_utc(brief_row.updated_at) >= timedelta(hours=24)
+            )
+            if games_changed:
+                if new_games_since_brief > 0:
+                    label = "new game" if new_games_since_brief == 1 else "new games"
+                    stale_reasons.append(f"{new_games_since_brief:,} {label} synced")
+                else:
+                    stale_reasons.append("Game list updated")
+            if analyzed_changed:
+                if new_analyzed_since_brief > 0:
+                    label = (
+                        "newly analyzed game"
+                        if new_analyzed_since_brief == 1
+                        else "newly analyzed games"
+                    )
+                    stale_reasons.append(f"{new_analyzed_since_brief:,} {label}")
+                else:
+                    stale_reasons.append("Analysis coverage changed")
+            if rolling_window_aged and not games_changed and not analyzed_changed:
+                stale_reasons.append("Rolling date window advanced")
+
+            is_stale = bool(stale_reasons)
             serialized_brief = OverviewCoachBriefRead(
                 id=brief_row.id,
                 slice_key=brief_row.slice_key,
@@ -1246,6 +1282,9 @@ class CoachService:
                 provider_label=brief_row.provider_label,
                 model_name=brief_row.model_name,
                 is_stale=is_stale,
+                new_games_since_brief=new_games_since_brief,
+                new_analyzed_since_brief=new_analyzed_since_brief,
+                stale_reasons=stale_reasons,
                 created_at=brief_row.created_at,
                 updated_at=brief_row.updated_at,
                 brief=OverviewCoachBriefPayload.model_validate(brief_row.brief_json),
@@ -1257,6 +1296,9 @@ class CoachService:
             slice_games=overview.partition.overall_games,
             slice_analyzed=overview.partition.overall_analyzed,
             is_stale=is_stale,
+            new_games_since_brief=new_games_since_brief,
+            new_analyzed_since_brief=new_analyzed_since_brief,
+            stale_reasons=stale_reasons,
             threads=[_serialize_thread(t) for t in threads],
         )
 

@@ -83,6 +83,60 @@ function GuardedMetricDelta({
   );
 }
 
+function HabitRecentTrend({
+  recentGames,
+  recentAnalyzed,
+  rateComparison,
+}: {
+  recentGames: number;
+  recentAnalyzed: number;
+  rateComparison?: MetricComparison | null;
+}) {
+  if (recentAnalyzed <= 0) {
+    return null;
+  }
+
+  const hasGuardedDelta =
+    rateComparison?.status === "ok" &&
+    rateComparison.delta !== null &&
+    rateComparison.recent !== null;
+
+  if (hasGuardedDelta && rateComparison) {
+    const delta = rateComparison.delta!;
+    const toneClass =
+      delta <= -0.5
+        ? "text-[#68A27E]"
+        : delta >= 0.5
+          ? "text-[#CA6C6C]"
+          : "text-[#8E887E]";
+    return (
+      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11.5px] tabular">
+        <span className="text-[#8E887E]">
+          Recent: {formatNumber(recentGames)}/{formatNumber(recentAnalyzed)}{" "}
+          games ({formatPct(rateComparison.recent)})
+        </span>
+        <span className={`font-medium ${toneClass}`}>
+          {formatSignedDelta(delta, "%")} vs prior
+        </span>
+      </div>
+    );
+  }
+
+  if (recentGames === 0 && recentAnalyzed >= 15) {
+    return (
+      <p className="mt-1.5 text-[11.5px] text-[#68A27E] tabular">
+        Recent: 0/{formatNumber(recentAnalyzed)} games · quiet recently
+      </p>
+    );
+  }
+
+  return (
+    <p className="mt-1.5 text-[11.5px] text-[#78726A] tabular">
+      Recent: {formatNumber(recentGames)}/{formatNumber(recentAnalyzed)} games
+    </p>
+  );
+}
+
 function SessionDiagnosticBlock({
   diagnostic,
   withDivider = false,
@@ -270,6 +324,7 @@ export function HabitsView({
 }: HabitsViewProps) {
   const [expandedPlaybook, setExpandedPlaybook] =
     useState<ReachableEndgameType | null>("Rook");
+  const [leakSort, setLeakSort] = useState<"recent" | "all_time">("recent");
 
   if (loading && !data) {
     return (
@@ -544,6 +599,11 @@ export function HabitsView({
                         <p className="mt-1 text-[12px] text-[#8E887E] leading-relaxed">
                           {motif.coaching_cue}
                         </p>
+                        <HabitRecentTrend
+                          recentGames={motif.recent_games}
+                          recentAnalyzed={partition.recent_analyzed}
+                          rateComparison={motif.rate_comparison}
+                        />
                         <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] tabular">
                           <button
                             type="button"
@@ -554,6 +614,18 @@ export function HabitsView({
                             Review {formatNumber(motif.distinct_games)}{" "}
                             {motif.distinct_games === 1 ? "game" : "games"}
                           </button>
+                          {motif.recent_drilldown &&
+                            motif.recent_drilldown.expected_count > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onDrilldown(motif.recent_drilldown!)
+                                }
+                                className="text-[#BDB7AD] hover:text-[#EFECE6] hover:underline cursor-pointer"
+                              >
+                                Recent {formatNumber(motif.recent_games)}
+                              </button>
+                            )}
                           {onOpenStudyGuide && (
                             <button
                               type="button"
@@ -573,15 +645,48 @@ export function HabitsView({
               )}
             </div>
 
-            {/* Right 6 cols: Recurring Strategic Leaks (mistakes & blunders only, ranked by total impact) */}
+            {/* Right 6 cols: Recurring Strategic Leaks (mistakes & blunders only, ranked by recent or all-time impact) */}
             <div className="lg:col-span-6 lg:pl-8 lg:border-l lg:border-[#23201C] min-w-0">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
-                <h3 className="text-[14px] font-semibold text-[#D5D0C7]">
-                  Recurring strategic leaks
-                </h3>
-                <span className="text-[12px] text-[#78726A] tabular">
-                  Mistakes &amp; blunders · {strategic_leaks.min_recurring_games}+ games
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                  <h3 className="text-[14px] font-semibold text-[#D5D0C7]">
+                    Recurring strategic leaks
+                  </h3>
+                  <span className="text-[12px] text-[#78726A] tabular">
+                    Mistakes &amp; blunders · {strategic_leaks.min_recurring_games}+ games
+                  </span>
+                </div>
+                {strategic_leaks.items.length > 1 &&
+                  partition.recent_analyzed > 0 && (
+                    <div
+                      role="group"
+                      aria-label="Sort recurring strategic leaks"
+                      className="inline-flex items-center rounded-[4px] border border-[#26231F] bg-[#151412] p-0.5 text-[11.5px]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setLeakSort("recent")}
+                        className={`px-2 py-0.5 rounded-[3px] transition-colors cursor-pointer ${
+                          leakSort === "recent"
+                            ? "bg-[#25221E] text-[#EFECE6] font-medium"
+                            : "text-[#8E887E] hover:text-[#D5D0C7]"
+                        }`}
+                      >
+                        Recent
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLeakSort("all_time")}
+                        className={`px-2 py-0.5 rounded-[3px] transition-colors cursor-pointer ${
+                          leakSort === "all_time"
+                            ? "bg-[#25221E] text-[#EFECE6] font-medium"
+                            : "text-[#8E887E] hover:text-[#D5D0C7]"
+                        }`}
+                      >
+                        All-time
+                      </button>
+                    </div>
+                  )}
               </div>
 
               {strategic_leaks.items.length === 0 ? (
@@ -609,7 +714,15 @@ export function HabitsView({
                 </div>
               ) : (
                 <div className="divide-y divide-[#1E1C19]">
-                  {strategic_leaks.items.map((leak) => {
+                  {(leakSort === "recent" && partition.recent_analyzed > 0
+                    ? [...strategic_leaks.items].sort(
+                        (a, b) =>
+                          b.recent_games - a.recent_games ||
+                          b.total_win_prob_loss - a.total_win_prob_loss ||
+                          b.distinct_games - a.distinct_games
+                      )
+                    : strategic_leaks.items
+                  ).map((leak) => {
                     const severityParts: Array<{
                       label: string;
                       tone: string;
@@ -655,6 +768,11 @@ export function HabitsView({
                         <p className="mt-1 text-[12.5px] text-[#9A948A] leading-relaxed">
                           {leak.coaching_cue}
                         </p>
+                        <HabitRecentTrend
+                          recentGames={leak.recent_games}
+                          recentAnalyzed={partition.recent_analyzed}
+                          rateComparison={leak.rate_comparison}
+                        />
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] tabular">
                           <span className="text-[#78726A] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                             {severityParts.length > 0 ? (
@@ -696,6 +814,18 @@ export function HabitsView({
                             >
                               Review {formatNumber(leak.distinct_games)} games
                             </button>
+                            {leak.recent_drilldown &&
+                              leak.recent_drilldown.expected_count > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onDrilldown(leak.recent_drilldown!)
+                                  }
+                                  className="text-[#BDB7AD] hover:text-[#EFECE6] hover:underline cursor-pointer"
+                                >
+                                  Recent {formatNumber(leak.recent_games)}
+                                </button>
+                              )}
                             {onOpenStudyGuide && leak.study_guide_slug && (
                               <button
                                 type="button"
@@ -852,8 +982,15 @@ export function HabitsView({
                     </div>
                     <div className="flex justify-between gap-2">
                       <span className="text-[#78726A]">Accuracy</span>
-                      <span className="text-[#D5D0C7]">
-                        {formatPct(row.accuracy.overall)}
+                      <span className="text-[#D5D0C7] inline-flex items-baseline gap-1.5">
+                        <span>{formatPct(row.accuracy.overall)}</span>
+                        {row.accuracy.status === "ok" &&
+                          row.accuracy.delta !== null && (
+                            <GuardedMetricDelta
+                              comparison={row.accuracy}
+                              higherIsBetter
+                            />
+                          )}
                       </span>
                     </div>
                     <div className="flex justify-between gap-2">

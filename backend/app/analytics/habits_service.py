@@ -555,6 +555,24 @@ def compute_habits_from_rows(
             }
         )
 
+    n_an_ov = len(overall_analyzed_rows)
+    n_an_re = len(recent_analyzed_rows)
+    n_an_ba = len(baseline_analyzed_rows)
+
+    def _build_motif_rate_comparison(
+        d_ov: int, d_re: int, d_ba: int
+    ) -> dict[str, object]:
+        return build_metric_comparison(
+            overall=(d_ov / n_an_ov) * 100.0 if n_an_ov > 0 else None,
+            recent=(d_re / n_an_re) * 100.0 if n_an_re > 0 else None,
+            baseline=(d_ba / n_an_ba) * 100.0 if n_an_ba > 0 else None,
+            sample_overall=n_an_ov,
+            sample_recent=n_an_re,
+            sample_baseline=n_an_ba,
+            kind="general",
+            digits=1,
+        )
+
     # Strict Recurrence Gating (>= 3 distinct games, FR-003)
     recurring_leaks: list[dict[str, object]] = []
     below_threshold_count = 0
@@ -569,6 +587,8 @@ def compute_habits_from_rows(
         occ = motif_occurrences[motif_key]
         total_loss = motif_wp_loss_sum[motif_key]
         avg_loss = total_loss / occ if occ > 0 else 0.0
+        re_games = len(motif_games_re.get(motif_key, set()))
+        ba_games = len(motif_games_ba.get(motif_key, set()))
         recurring_leaks.append(
             {
                 "motif_key": motif_key,
@@ -577,8 +597,8 @@ def compute_habits_from_rows(
                 "coaching_cue": meta.coaching_cue,
                 "distinct_games": d_games,
                 "occurrences": occ,
-                "recent_games": len(motif_games_re.get(motif_key, set())),
-                "baseline_games": len(motif_games_ba.get(motif_key, set())),
+                "recent_games": re_games,
+                "baseline_games": ba_games,
                 "avg_win_prob_loss": round(avg_loss, 1),
                 "total_win_prob_loss": round(total_loss, 1),
                 "blunder_count": motif_blunders[motif_key],
@@ -586,11 +606,23 @@ def compute_habits_from_rows(
                 "missed_opportunity_count": motif_missed_opps[motif_key],
                 "confidence": _recurring_motif_confidence(d_games),
                 "study_guide_slug": meta.study_guide_slug,
+                "rate_comparison": _build_motif_rate_comparison(d_games, re_games, ba_games),
                 "drilldown": make_dd(
                     label=f"{_plural(d_games, 'game')}: {meta.title}",
                     expected_count=d_games,
                     analyzed_only=True,
                     strategic_motif=motif_key,  # type: ignore[arg-type]
+                ),
+                "recent_drilldown": (
+                    make_dd(
+                        label=f"{_plural(re_games, 'recent game')}: {meta.title}",
+                        expected_count=re_games,
+                        window_slice="recent",
+                        analyzed_only=True,
+                        strategic_motif=motif_key,  # type: ignore[arg-type]
+                    )
+                    if re_games > 0
+                    else None
                 ),
             }
         )
@@ -614,6 +646,8 @@ def compute_habits_from_rows(
         t_occ = tactical_occurrences[t_key]
         t_total_loss = tactical_wp_loss_sum[t_key]
         t_avg_loss = t_total_loss / t_occ if t_occ > 0 else 0.0
+        t_re = len(tactical_games_re.get(t_key, set()))
+        t_ba = len(tactical_games_ba.get(t_key, set()))
         tactical_breakdown_items.append(
             {
                 "motif_key": t_key,
@@ -622,16 +656,28 @@ def compute_habits_from_rows(
                 "coaching_cue": t_meta.coaching_cue,
                 "distinct_games": t_games,
                 "occurrences": t_occ,
-                "recent_games": len(tactical_games_re.get(t_key, set())),
-                "baseline_games": len(tactical_games_ba.get(t_key, set())),
+                "recent_games": t_re,
+                "baseline_games": t_ba,
                 "avg_win_prob_loss": round(t_avg_loss, 1),
                 "total_win_prob_loss": round(t_total_loss, 1),
                 "study_guide_slug": t_meta.study_guide_slug,
+                "rate_comparison": _build_motif_rate_comparison(t_games, t_re, t_ba),
                 "drilldown": make_dd(
                     label=f"{_plural(t_games, 'game')}: {t_meta.title}",
                     expected_count=t_games,
                     analyzed_only=True,
                     tactical_motif=t_key,  # type: ignore[arg-type]
+                ),
+                "recent_drilldown": (
+                    make_dd(
+                        label=f"{_plural(t_re, 'recent game')}: {t_meta.title}",
+                        expected_count=t_re,
+                        window_slice="recent",
+                        analyzed_only=True,
+                        tactical_motif=t_key,  # type: ignore[arg-type]
+                    )
+                    if t_re > 0
+                    else None
                 ),
             }
         )

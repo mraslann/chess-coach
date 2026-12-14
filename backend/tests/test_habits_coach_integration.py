@@ -309,3 +309,119 @@ def test_p1_2_verifier_endgame_vs_unconverted_non_collision_and_case_insensitivi
         assert counter.drilldowns_stripped == 1
     finally:
         evaluator.close()
+
+
+def test_overview_coach_quantified_staleness_and_rolling_window_expiry(
+    valid_settings,
+    session_factory: sessionmaker[Session],
+) -> None:
+    """Overview Coach brief reports exact new games/analyses and expires 24h rolling windows."""
+    from app.coaching.service import CoachService, canonical_overview_slice_key
+    from app.models import OverviewCoachBrief, utc_now
+
+    user_id, acc_id, _ = _seed_habits_coach_fixture(session_factory)
+    evaluator = InteractivePositionEvaluator(settings=valid_settings)
+    service = CoachService(
+        session_factory=session_factory,
+        settings=valid_settings,
+        interactive_evaluator=evaluator,
+    )
+    try:
+        # 1. Seed a saved brief for last_30_games with older counts (4 games vs actual 6)
+        slice_30 = canonical_overview_slice_key(
+            time_class="all", color="both", rated="rated_only", window="last_30_games"
+        )
+        slice_days = canonical_overview_slice_key(
+            time_class="all", color="both", rated="rated_only", window="last_30_days"
+        )
+        empty_brief = {
+            "headline": "Cached brief.",
+            "coverage_note": None,
+            "priorities": [],
+            "repertoire": {
+                "double_down": [],
+                "revise_and_counter": [],
+                "hidden_gems": [],
+                "new_openings_to_try": [],
+            },
+        }
+        empty_audit = {
+            "provider_label": "gemini",
+            "model_name": "gemini-3.5-flash",
+            "tool_calls": [],
+            "verifier_passed": True,
+            "variations_checked": 0,
+            "variations_stripped": 0,
+            "citations_checked": 0,
+            "citations_stripped": 0,
+            "drilldowns_checked": 0,
+            "drilldowns_stripped": 0,
+        }
+        with session_factory() as db:
+            ov_days = get_player_overview(db, user_id=user_id, window="last_30_days")
+            db.add(
+                OverviewCoachBrief(
+                    user_id=user_id,
+                    linked_account_id=acc_id,
+                    slice_key=slice_30,
+                    time_class="all",
+                    color="both",
+                    rated="rated_only",
+                    window="last_30_games",
+                    snapshot_overall_games=4,
+                    snapshot_analyzed_games=3,
+                    snapshot_max_game_id=1,
+                    provider_label="gemini",
+                    model_name="gemini-3.5-flash",
+                    brief_json=empty_brief,
+                    audit_json=empty_audit,
+                )
+            )
+            # Rolling 30-day brief with matching counts, but updated 30 hours ago!
+            aged_row = OverviewCoachBrief(
+                user_id=user_id,
+                linked_account_id=acc_id,
+                slice_key=slice_days,
+                time_class="all",
+                color="both",
+                rated="rated_only",
+                window="last_30_days",
+                snapshot_overall_games=ov_days.partition.overall_games,
+                snapshot_analyzed_games=ov_days.partition.overall_analyzed,
+                snapshot_max_game_id=ov_days.partition.snapshot_max_game_id,
+                provider_label="gemini",
+                model_name="gemini-3.5-flash",
+                brief_json=empty_brief,
+                audit_json=empty_audit,
+                updated_at=utc_now() - timedelta(hours=30),
+            )
+            db.add(aged_row)
+            db.commit()
+
+            state_30 = service.get_overview_brief_state(
+                db,
+                user_id=user_id,
+                time_class="all",
+                color="both",
+                rated="rated_only",
+                window="last_30_games",
+            )
+            assert state_30.is_stale is True
+            assert state_30.new_games_since_brief == 2
+            assert state_30.new_analyzed_since_brief == 3
+            assert any("2 new games" in r for r in state_30.stale_reasons)
+            assert any("3 newly analyzed games" in r for r in state_30.stale_reasons)
+
+            state_days = service.get_overview_brief_state(
+                db,
+                user_id=user_id,
+                time_class="all",
+                color="both",
+                rated="rated_only",
+                window="last_30_days",
+            )
+            assert state_days.is_stale is True
+            assert state_days.new_games_since_brief == 0
+            assert state_days.stale_reasons == ["Rolling date window advanced"]
+    finally:
+        evaluator.close()

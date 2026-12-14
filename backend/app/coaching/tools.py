@@ -105,8 +105,12 @@ class ToolExecutionContext:
                 descriptors.append(en_item.drilldown)
             for tm_item in habits.tactical_breakdown.items:
                 descriptors.append(tm_item.drilldown)
+                if tm_item.recent_drilldown is not None:
+                    descriptors.append(tm_item.recent_drilldown)
             for sl_item in habits.strategic_leaks.items:
                 descriptors.append(sl_item.drilldown)
+                if sl_item.recent_drilldown is not None:
+                    descriptors.append(sl_item.recent_drilldown)
             for eg_item in habits.endgame_playbook.items:
                 descriptors.append(eg_item.drilldown)
                 descriptors.append(eg_item.unconverted_drilldown)
@@ -980,6 +984,25 @@ def tool_query_player_patterns(
                     "title": tm.title,
                     "distinct_games": tm.distinct_games,
                     "occurrences": tm.occurrences,
+                    "recent_games": tm.recent_games,
+                    "baseline_games": tm.baseline_games,
+                    "recent_rate_pct": (
+                        tm.rate_comparison.recent if tm.rate_comparison else None
+                    ),
+                    "baseline_rate_pct": (
+                        tm.rate_comparison.baseline if tm.rate_comparison else None
+                    ),
+                    "rate_delta_pct": (
+                        tm.rate_comparison.delta
+                        if tm.rate_comparison and tm.rate_comparison.status == "ok"
+                        else None
+                    ),
+                    "trend_status": (
+                        tm.rate_comparison.status if tm.rate_comparison else "insufficient_data"
+                    ),
+                    "trend_confidence": (
+                        tm.rate_comparison.confidence if tm.rate_comparison else "insufficient"
+                    ),
                     "avg_win_prob_loss": tm.avg_win_prob_loss,
                     "total_win_prob_loss": tm.total_win_prob_loss,
                     "study_guide_slug": tm.study_guide_slug,
@@ -993,6 +1016,29 @@ def tool_query_player_patterns(
                     "title": leak.title,
                     "distinct_games": leak.distinct_games,
                     "occurrences": leak.occurrences,
+                    "recent_games": leak.recent_games,
+                    "baseline_games": leak.baseline_games,
+                    "recent_rate_pct": (
+                        leak.rate_comparison.recent if leak.rate_comparison else None
+                    ),
+                    "baseline_rate_pct": (
+                        leak.rate_comparison.baseline if leak.rate_comparison else None
+                    ),
+                    "rate_delta_pct": (
+                        leak.rate_comparison.delta
+                        if leak.rate_comparison and leak.rate_comparison.status == "ok"
+                        else None
+                    ),
+                    "trend_status": (
+                        leak.rate_comparison.status
+                        if leak.rate_comparison
+                        else "insufficient_data"
+                    ),
+                    "trend_confidence": (
+                        leak.rate_comparison.confidence
+                        if leak.rate_comparison
+                        else "insufficient"
+                    ),
                     "avg_win_prob_loss": leak.avg_win_prob_loss,
                     "total_win_prob_loss": leak.total_win_prob_loss,
                     "blunder_count": leak.blunder_count,

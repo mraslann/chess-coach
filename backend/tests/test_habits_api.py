@@ -1156,3 +1156,154 @@ def test_strategic_leaks_ranked_by_total_impact_with_severity_counts(
     assert second["blunder_count"] == 0
     assert second["mistake_count"] == 5
     assert second["missed_opportunity_count"] == 0
+
+
+def test_habits_recent_vs_baseline_rate_comparison_and_recent_drilldown_parity(
+    valid_settings,
+    session_factory: sessionmaker[Session],
+    healthy_engine_probe,
+) -> None:
+    """Habits expose guarded recent-vs-prior rates and 100% parity recent drilldowns."""
+    with session_factory() as db:
+        user, acc = _seed_user_and_account(db)
+        base = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
+
+        # 40 baseline games + 30 recent games = 70 analyzed games total
+        for idx in range(70):
+            is_recent = idx >= 40
+            g = Game(
+                user_id=user.id,
+                linked_account_id=acc.id,
+                platform="chesscom",
+                external_game_id=f"trend-g-{idx}",
+                external_url=f"https://www.chess.com/game/live/trend-g-{idx}",
+                played_at=base + timedelta(hours=idx * 4),
+                time_class="rapid",
+                time_control="600",
+                rated=True,
+                rules="chess",
+                player_color="white",
+                white_username="Tester",
+                white_rating=1500,
+                black_username=f"Opp{idx}",
+                black_rating=1500,
+                player_result="win" if idx % 2 == 0 else "loss",
+                termination="resigned",
+                ply_count=30,
+                pgn="1. e4 e5 *",
+                analysis_status="analyzed",
+            )
+            db.add(g)
+            db.flush()
+            db.add(
+                GameAnalysisSummary(
+                    game_id=g.id,
+                    engine_name="Stockfish 17.1",
+                    analysis_depth=14,
+                    multipv_count=3,
+                    player_accuracy=76.0,
+                    patterns_version=PATTERNS_VERSION,
+                )
+            )
+            # weakened_castled_king: 20/40 (50%) in baseline -> 0/30 (0%) in recent (cured!)
+            if not is_recent and idx < 20:
+                db.add(
+                    GameErrorPattern(
+                        user_id=user.id,
+                        linked_account_id=acc.id,
+                        game_id=g.id,
+                        ply_number=19,
+                        pattern_kind="strategic_motif",
+                        pattern_key="weakened_castled_king",
+                        phase="middlegame",
+                        win_prob_loss=18.0,
+                        classification="mistake",
+                    )
+                )
+            # gave_up_bishop_pair_open: 2/40 (5%) in baseline -> 6/30 (20%) in recent (rising!)
+            if (not is_recent and idx < 2) or (is_recent and (idx - 40) < 6):
+                db.add(
+                    GameErrorPattern(
+                        user_id=user.id,
+                        linked_account_id=acc.id,
+                        game_id=g.id,
+                        ply_number=21,
+                        pattern_kind="strategic_motif",
+                        pattern_key="gave_up_bishop_pair_open",
+                        phase="middlegame",
+                        win_prob_loss=16.0,
+                        classification="mistake",
+                    )
+                )
+            # hung_piece tactical motif: 4/40 (10%) in baseline -> 12/30 (40%) in recent
+            if (not is_recent and idx < 4) or (is_recent and (idx - 40) < 12):
+                db.add(
+                    GameErrorPattern(
+                        user_id=user.id,
+                        linked_account_id=acc.id,
+                        game_id=g.id,
+                        ply_number=15,
+                        pattern_kind="tactical_motif",
+                        pattern_key="hung_piece",
+                        phase="middlegame",
+                        win_prob_loss=24.0,
+                        classification="blunder",
+                    )
+                )
+        db.commit()
+
+    app = create_app(
+        settings=valid_settings,
+        session_factory=session_factory,
+        engine_health_fn=lambda: healthy_engine_probe,
+    )
+    client = TestClient(app)
+    resp = client.get("/api/overview/habits?window=last_30_games")
+    assert resp.status_code == 200
+    body = resp.json()
+
+    leaks = {it["motif_key"]: it for it in body["strategic_leaks"]["items"]}
+    king = leaks["weakened_castled_king"]
+    assert king["recent_games"] == 0
+    assert king["baseline_games"] == 20
+    assert king["rate_comparison"]["status"] == "ok"
+    assert king["rate_comparison"]["recent"] == 0.0
+    assert king["rate_comparison"]["baseline"] == 50.0
+    assert king["rate_comparison"]["delta"] == -50.0
+    assert king["recent_drilldown"] is None
+
+    bishop = leaks["gave_up_bishop_pair_open"]
+    assert bishop["recent_games"] == 6
+    assert bishop["rate_comparison"]["status"] == "ok"
+    assert bishop["rate_comparison"]["recent"] == 20.0
+    assert bishop["rate_comparison"]["baseline"] == 5.0
+    assert bishop["rate_comparison"]["delta"] == 15.0
+    assert bishop["recent_drilldown"] is not None
+    assert bishop["recent_drilldown"]["expected_count"] == 6
+
+    # Verify 100% count parity on recent_drilldown against /api/games
+    dd = bishop["recent_drilldown"]
+    games_resp = client.get(
+        "/api/games",
+        params={
+            "strategic_motif": dd["strategic_motif"],
+            "analyzed_only": "true",
+            "window_slice": dd["window_slice"],
+            "snapshot_max_played_at": dd["snapshot_max_played_at"],
+            "snapshot_max_game_id": dd["snapshot_max_game_id"],
+            "window_min_played_at": dd["window_min_played_at"],
+            "window_min_game_id": dd["window_min_game_id"],
+            "rated": "true",
+        },
+    )
+    assert games_resp.status_code == 200
+    assert games_resp.json()["total"] == 6
+
+    tactical = {it["motif_key"]: it for it in body["tactical_breakdown"]["items"]}
+    hung = tactical["hung_piece"]
+    assert hung["recent_games"] == 12
+    assert hung["rate_comparison"]["status"] == "ok"
+    assert hung["rate_comparison"]["recent"] == 40.0
+    assert hung["rate_comparison"]["baseline"] == 10.0
+    assert hung["rate_comparison"]["delta"] == 30.0
+    assert hung["recent_drilldown"]["expected_count"] == 12

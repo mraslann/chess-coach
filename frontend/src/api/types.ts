@@ -983,6 +983,9 @@ export interface OverviewCoachBriefRead {
   provider_label: string;
   model_name: string;
   is_stale: boolean;
+  new_games_since_brief?: number;
+  new_analyzed_since_brief?: number;
+  stale_reasons?: string[];
   created_at: string;
   updated_at: string;
   brief: OverviewCoachBriefPayload;
@@ -994,6 +997,9 @@ export interface OverviewCoachBriefStateResponse {
   slice_games: number;
   slice_analyzed: number;
   is_stale: boolean;
+  new_games_since_brief?: number;
+  new_analyzed_since_brief?: number;
+  stale_reasons?: string[];
   threads: CoachingThreadRead[];
 }
 
@@ -1035,7 +1041,9 @@ export interface StrategicLeakItem {
   missed_opportunity_count: number;
   confidence: EligibleConfidence;
   study_guide_slug?: string;
+  rate_comparison?: MetricComparison | null;
   drilldown: GameDrilldownDescriptor;
+  recent_drilldown?: GameDrilldownDescriptor | null;
 }
 
 export interface TacticalMotifItem {
@@ -1050,7 +1058,9 @@ export interface TacticalMotifItem {
   avg_win_prob_loss: number;
   total_win_prob_loss: number;
   study_guide_slug: string;
+  rate_comparison?: MetricComparison | null;
   drilldown: GameDrilldownDescriptor;
+  recent_drilldown?: GameDrilldownDescriptor | null;
 }
 
 export interface TacticalBreakdown {

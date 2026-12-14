@@ -993,6 +993,9 @@ class OverviewCoachBriefRead(BaseModel):
     provider_label: str
     model_name: str
     is_stale: bool = False
+    new_games_since_brief: int = 0
+    new_analyzed_since_brief: int = 0
+    stale_reasons: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
     brief: OverviewCoachBriefPayload
@@ -1004,6 +1007,9 @@ class OverviewCoachBriefStateResponse(BaseModel):
     slice_games: int
     slice_analyzed: int
     is_stale: bool = False
+    new_games_since_brief: int = 0
+    new_analyzed_since_brief: int = 0
+    stale_reasons: list[str] = Field(default_factory=list)
     threads: list[CoachingThreadRead] = Field(default_factory=list)
 
 
@@ -1064,7 +1070,9 @@ class StrategicLeakItemRead(BaseModel):
     missed_opportunity_count: int = 0
     confidence: EligibleConfidence
     study_guide_slug: str = "position-evaluation-5-factors"
+    rate_comparison: MetricComparison | None = None
     drilldown: GameDrilldownDescriptor
+    recent_drilldown: GameDrilldownDescriptor | None = None
 
 
 class TacticalMotifItemRead(BaseModel):
@@ -1079,7 +1087,9 @@ class TacticalMotifItemRead(BaseModel):
     avg_win_prob_loss: float
     total_win_prob_loss: float = 0.0
     study_guide_slug: str
+    rate_comparison: MetricComparison | None = None
     drilldown: GameDrilldownDescriptor
+    recent_drilldown: GameDrilldownDescriptor | None = None
 
 
 class TacticalBreakdownRead(BaseModel):

@@ -56,6 +56,15 @@ function formatSliceSummary(
   )} prior`;
 }
 
+function formatShortUpdatedDate(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+}
+
 export function OverviewCoachBrief({
   filters,
   partition,
@@ -85,33 +94,44 @@ export function OverviewCoachBrief({
   const briefAbortRef = useRef<AbortController | null>(null);
   const qaAbortRef = useRef<AbortController | null>(null);
 
+  const loadedSliceRef = useRef<string | null>(null);
+
   useEffect(() => {
     const targetSlice = sliceKey;
+    const isSameSlice = loadedSliceRef.current === targetSlice;
     briefAbortRef.current?.abort();
     qaAbortRef.current?.abort();
-    setBrief(null);
-    setThreads([]);
-    setError(null);
-    setGenerating(false);
-    setQaError(null);
-    setQaBusy(false);
+    if (!isSameSlice) {
+      setBrief(null);
+      setThreads([]);
+      setError(null);
+      setGenerating(false);
+      setQaError(null);
+      setQaBusy(false);
+    }
 
     if (!configured) {
+      loadedSliceRef.current = targetSlice;
       setLoading(false);
       return;
     }
 
     const controller = new AbortController();
-    setLoading(true);
+    if (!isSameSlice) {
+      setLoading(true);
+    }
     getOverviewCoachBrief(filters, controller.signal)
       .then((res) => {
         if (activeSliceRef.current !== targetSlice) return;
+        loadedSliceRef.current = targetSlice;
         setBrief(res.brief);
         setThreads(res.threads);
       })
       .catch((err: unknown) => {
         if (isAbortError(err) || activeSliceRef.current !== targetSlice) return;
-        setError(getErrorMessage(err, "Couldn't load the Coach brief."));
+        if (!isSameSlice) {
+          setError(getErrorMessage(err, "Couldn't load the Coach brief."));
+        }
       })
       .finally(() => {
         if (activeSliceRef.current === targetSlice) {
@@ -120,9 +140,9 @@ export function OverviewCoachBrief({
       });
 
     return () => controller.abort();
-    // Strictly depend on the 4 canonical filter dimensions (exclude chart-only rating_time_class!)
+    // Re-check staleness silently when new games or analyses land for the active slice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sliceKey, configured]);
+  }, [sliceKey, configured, partition.overall_games, partition.overall_analyzed]);
 
   async function handleGenerateBrief(forceRefresh = false) {
     const targetSlice = sliceKey;
@@ -300,7 +320,9 @@ export function OverviewCoachBrief({
             </h2>
             <p className="text-xs text-[#8E887E] mt-0.5 tabular">
               {formatSliceSummary(filters, partition)}
-              {brief ? ` · ${brief.model_name}` : ""}
+              {brief
+                ? ` · Updated ${formatShortUpdatedDate(brief.updated_at)} · ${brief.model_name}`
+                : ""}
             </p>
           </div>
           {brief ? (
@@ -371,9 +393,20 @@ export function OverviewCoachBrief({
         ) : (
           <>
             {brief.is_stale && (
-              <div className="px-3 py-2 rounded-[4px] bg-[#1A1916] border border-[#3B3327] text-xs text-[#C89B54]">
-                Newer games or Stockfish analyses arrived since this brief was
-                generated. Click Refresh brief when ready.
+              <div className="px-3.5 py-2.5 rounded-[5px] bg-[#1A1916] border border-[#3B3327] flex flex-wrap items-center justify-between gap-2.5 text-xs text-[#C89B54]">
+                <span>
+                  {brief.stale_reasons && brief.stale_reasons.length > 0
+                    ? `${brief.stale_reasons.join(" · ")} since this brief was generated.`
+                    : "Newer games or Stockfish analyses arrived since this brief was generated."}
+                </span>
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => void handleGenerateBrief(true)}
+                  className="shrink-0 px-2.5 py-1 rounded-[4px] border border-[#C89B54]/50 bg-[#C89B54]/12 hover:bg-[#C89B54]/20 text-[#EFECE6] font-medium disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  {generating ? "Refreshing…" : "Refresh now"}
+                </button>
               </div>
             )}
 
