@@ -49,14 +49,24 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
   - **Overview `Habits` Sub-Tab & Coach Integration:** Calm 5th Overview lens (`Summary | Openings | Performance | Habits | Coach`), move-level drill-down landing, reversible migration `0005_strategic_leaks_tilt` with zero-Stockfish backfill, and `query_player_patterns` Coach enrichment.
 - **Exit Criteria:** 176 backend + 33 frontend tests passing, live Postgres 16 `0004 → 0005 → 0004 → 0005` + `ON DELETE CASCADE` + zero-Stockfish backfill verified, independent Gate 2 review APPROVED, and Playwright desktop/mobile/drilldown visual QA clean.
 
-### Spec 007 — Mistake-Replay Drills, "Quiz Me" Study & Verified Improvement Loop
-- **Status:** Planned (Next)
-- **Scope:** Guided **"Quiz me on my mistakes"** mode inside any analyzed game (hiding engine answers while you find the fix), spaced-repetition drills generated directly from recurring tactical, positional, and endgame weakness positions identified in Specs 003 and 006, interactive play-out drills against Stockfish, and longitudinal tracking measuring whether those error patterns actually decline in subsequent live Chess.com games.
+### Spec 007 — Interactive Phase Study Guides, Visual Animations & Rating-Adaptive Coaching
+- **Status:** Complete (Merged — `d7b1dd1`)
+- **Scope:** Board-first interactive Study Guides across all three phases with auto-calibrated rating bands (`400 → 2000+`), zero-Stockfish checkmate/tactical pattern tagging, and visual board storytelling:
+  - **Rating-Adaptive Calibration (`400 → 2000+`):** Auto-detects `Beginner (<900)`, `Improver (900–1399)`, `Club (1400–1799)`, or `Advanced (1800+)` from recent rated games with optional manual level override (`AnalysisSettings.coaching_level`), dynamically calibrating all 5 AI Coach prompts and Study Guide ordering.
+  - **34 Multi-Response Opening Study Guides + Bounded Fallback:** Every opening includes Goal, Pawn structure & breaks, Ideal piece squares, 4-band Level focus, Pitfall, and 3–4 realistic opponent replies (`121` `python-chess`-validated lines), plus non-catalog fallback using lines from the player's own games — reachable from `Overview → Openings`, `Games` header, `Coach`, and the new `Study` tab.
+  - **18 Interactive Checkmates/Tactics, Middlegame & Endgame Playbooks (`53` Scenarios):** Covers checkmate patterns, tactical motifs, 5-factor position evaluation, strategic leaks, Basic Checkmates (K+Q, K+R, Ladder), and all 5 practical endgame families with 100% count-parity single-filter `"Review N games"` drill-downs.
+  - **Animated Visual Walkthroughs & Plain-English Captions:** Play / Pause / Replay controls (`Normal` / `Slow` pace), multi-color board arrows & rings (`Plan`, `Active / safe`, `Threat / target`), plain-English per-move narration requiring zero algebraic notation fluency, local Stockfish free-move `"what if?"` exploration, and dedicated Study Coach Q&A (`POST /api/coach/study/ask`).
+  - **Zero-Stockfish Checkmate & Tactical Breakdown (`0007_study_guides_tactics`, `PATTERNS_VERSION = 3`):** Tags `missed_or_allowed_mate`, `back_rank_weakness`, `hung_piece`, and `fork_or_double_attack` across analyzed games in `Overview → Habits` with direct drill-downs and `Study guide` launchers.
+- **Exit Criteria:** 201 backend + 36 frontend tests passing, live Postgres 16 `0004 → 0007` & `0006 → 0007 → 0006 → 0007` + `VARCHAR(64)` + `ON DELETE CASCADE` verified, independent Gate 2 review APPROVED (7/7 Constitution Principles), and desktop/mobile (`375px`) Playwright QA clean.
 
-### Spec 008 — Lichess Ingestion Adapter & Multi-Account Support
+### Spec 008 — Mistake-Replay Drills, "Quiz Me" Study & Verified Improvement Loop
+- **Status:** Planned (Next)
+- **Scope:** Guided **"Quiz me on my mistakes"** mode inside any analyzed game (hiding engine answers while you find the fix), spaced-repetition drills generated directly from recurring tactical, positional, and endgame weakness positions identified in Specs 003, 006, and 007, interactive play-out drills against Stockfish, and longitudinal tracking measuring whether those error patterns actually decline in subsequent live Chess.com games.
+
+### Spec 009 — Lichess Ingestion Adapter & Multi-Account Support
 - **Status:** Future
 - **Scope:** Lichess NDJSON streaming sync (`clocks`, `evals`, `opening`), unified cross-platform player overview, and OAuth/token settings.
 
-### Spec 009 — Cloud Deployment Packaging & Mobile PWA
+### Spec 010 — Cloud Deployment Packaging & Mobile PWA
 - **Status:** Future
 - **Scope:** Production Dockerfiles, free-tier cloud deployment templates (e.g., Cloudflare Pages/Vercel frontend + Neon/Supabase Postgres + container host for FastAPI/Stockfish), installable mobile PWA manifest/icons ("Add to Home Screen" phone experience), and multi-user authentication for public release.
