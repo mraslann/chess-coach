@@ -23,12 +23,13 @@ REACHABLE_ENDGAME_ORDER: tuple[ReachableEndgameType, ...] = (
 
 @dataclass(frozen=True)
 class EndgamePlaybookReference:
-    """Offline ~1500 golden practical rules and pitfalls for one canonical endgame type."""
+    """Offline golden practical rules, pitfalls & interactive study slug for an endgame type."""
 
     endgame_type: ReachableEndgameType
     label: str
     golden_rules: tuple[str, ...]
     typical_pitfalls: tuple[str, ...]
+    study_guide_slug: str
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,17 @@ class StrategicMotifMetadata:
     short_hint: str
     description: str
     coaching_cue: str
+    study_guide_slug: str
+
+
+@dataclass(frozen=True)
+class TacticalMotifMetadata:
+    key: str
+    title: str
+    short_hint: str
+    description: str
+    coaching_cue: str
+    study_guide_slug: str
 
 
 ENDGAME_PLAYBOOK: dict[ReachableEndgameType, EndgamePlaybookReference] = {
@@ -61,6 +73,7 @@ ENDGAME_PLAYBOOK: dict[ReachableEndgameType, EndgamePlaybookReference] = {
             "Defending a weak pawn passively from in front instead of counter-attacking from behind.",
             "Trading rooks into a losing king-and-pawn race without calculating the square of the pawn.",
         ),
+        study_guide_slug="endgame-rook",
     ),
     "Pawn": EndgamePlaybookReference(
         endgame_type="Pawn",
@@ -75,6 +88,7 @@ ENDGAME_PLAYBOOK: dict[ReachableEndgameType, EndgamePlaybookReference] = {
             "Pushing pawns before bringing the king in front of them, allowing the defender to blockade.",
             "Spending wing pawn moves early and running out of waiting tempi in opposition.",
         ),
+        study_guide_slug="endgame-pawn",
     ),
     "Minor-piece": EndgamePlaybookReference(
         endgame_type="Minor-piece",
@@ -89,6 +103,7 @@ ENDGAME_PLAYBOOK: dict[ReachableEndgameType, EndgamePlaybookReference] = {
             "Locking your own pawns onto your bishop's color, turning it into a tall pawn.",
             "Allowing your knight to get stranded on the rim while pawns race on the opposite flank.",
         ),
+        study_guide_slug="endgame-minor-piece",
     ),
     "Rook+Minor": EndgamePlaybookReference(
         endgame_type="Rook+Minor",
@@ -103,6 +118,7 @@ ENDGAME_PLAYBOOK: dict[ReachableEndgameType, EndgamePlaybookReference] = {
             "Automatically trading off a strong minor piece into a drawn or worse pure rook endgame.",
             "Leaving the minor piece undefended while the rook goes pawn-hunting, inviting forks or skewers.",
         ),
+        study_guide_slug="endgame-rook-minor",
     ),
     "Queen": EndgamePlaybookReference(
         endgame_type="Queen",
@@ -117,6 +133,7 @@ ENDGAME_PLAYBOOK: dict[ReachableEndgameType, EndgamePlaybookReference] = {
             "Leaving your king exposed on open diagonals and letting a lost opponent escape with perpetual check.",
             "Chasing a harmless wing pawn while the opponent promotes with check.",
         ),
+        study_guide_slug="endgame-queen",
     ),
 }
 
@@ -158,6 +175,7 @@ STRATEGIC_MOTIF_CATALOG: dict[str, StrategicMotifMetadata] = {
             "Keep both bishops in open structures unless the trade wins concrete material "
             "or permanently damages the opponent's pawns."
         ),
+        study_guide_slug="bishop-pair-open-positions",
     ),
     "weakened_castled_king": StrategicMotifMetadata(
         key="weakened_castled_king",
@@ -170,6 +188,7 @@ STRATEGIC_MOTIF_CATALOG: dict[str, StrategicMotifMetadata] = {
             "Leave your castled king's three shield pawns untouched unless you are answering "
             "a concrete back-rank threat or direct attack."
         ),
+        study_guide_slug="castled-king-shield-flank-attacks",
     ),
     "traded_down_when_behind": StrategicMotifMetadata(
         key="traded_down_when_behind",
@@ -182,6 +201,7 @@ STRATEGIC_MOTIF_CATALOG: dict[str, StrategicMotifMetadata] = {
             "When behind, keep pieces on the board to create counterplay and practical problems "
             "rather than helping your opponent liquidate."
         ),
+        study_guide_slug="trade-discipline",
     ),
     "avoided_simplification_when_ahead": StrategicMotifMetadata(
         key="avoided_simplification_when_ahead",
@@ -194,6 +214,7 @@ STRATEGIC_MOTIF_CATALOG: dict[str, StrategicMotifMetadata] = {
             "Once clearly ahead, trade off your opponent's active attackers and steer toward "
             "a low-risk technical conversion."
         ),
+        study_guide_slug="trade-discipline",
     ),
     "bad_endgame_transition": StrategicMotifMetadata(
         key="bad_endgame_transition",
@@ -206,6 +227,7 @@ STRATEGIC_MOTIF_CATALOG: dict[str, StrategicMotifMetadata] = {
             "Pause before trading the last heavy or minor pieces — check pawn structure, king distance, "
             "and piece activity in the resulting endgame first."
         ),
+        study_guide_slug="trade-discipline",
     ),
     "delayed_development_or_castling": StrategicMotifMetadata(
         key="delayed_development_or_castling",
@@ -218,6 +240,69 @@ STRATEGIC_MOTIF_CATALOG: dict[str, StrategicMotifMetadata] = {
             "Finish developing your minor pieces and tuck your king safely away before launching "
             "early queen or flank-pawn sorties."
         ),
+        study_guide_slug="weak-squares-outposts",
+    ),
+}
+
+TACTICAL_MOTIF_ORDER: tuple[str, ...] = (
+    "missed_or_allowed_mate",
+    "back_rank_weakness",
+    "hung_piece",
+    "fork_or_double_attack",
+)
+
+TACTICAL_MOTIF_CATALOG: dict[str, TacticalMotifMetadata] = {
+    "missed_or_allowed_mate": TacticalMotifMetadata(
+        key="missed_or_allowed_mate",
+        title="Missed or allowed checkmate in 1–2",
+        short_hint="Checkmate in 1–2 oversight",
+        description=(
+            "Allowed an immediate forced checkmate in 1–2 moves or missed a forced mate in 1–2."
+        ),
+        coaching_cue=(
+            "Before playing your move, scan every forcing check your opponent has next — and check "
+            "whether your own checks force checkmate."
+        ),
+        study_guide_slug="queen-helper-ladder-mates",
+    ),
+    "back_rank_weakness": TacticalMotifMetadata(
+        key="back_rank_weakness",
+        title="Back-rank mate or strike weakness",
+        short_hint="Back-rank weakness",
+        description=(
+            "Left your king boxed in on its home rank without luft, allowing a rook or queen check."
+        ),
+        coaching_cue=(
+            "Create safe luft (h3/g3 or h6/g6) once heavy pieces eye open files before leaving "
+            "your back rank undefended."
+        ),
+        study_guide_slug="back-rank-mate",
+    ),
+    "hung_piece": TacticalMotifMetadata(
+        key="hung_piece",
+        title="Left a piece undefended or missed a free piece",
+        short_hint="Undefended piece",
+        description=(
+            "Placed or left a piece en prise for free, or missed capturing an opponent's hanging piece."
+        ),
+        coaching_cue=(
+            "Run a quick Checks-Captures-Threats scan on your destination square and any piece "
+            "your move stops defending."
+        ),
+        study_guide_slug="checks-captures-threats",
+    ),
+    "fork_or_double_attack": TacticalMotifMetadata(
+        key="fork_or_double_attack",
+        title="Forks & double attacks",
+        short_hint="Fork or double attack",
+        description=(
+            "Allowed or missed an immediate 1-move fork or double attack winning material."
+        ),
+        coaching_cue=(
+            "Watch for undefended pieces aligned with your king or another valuable piece on "
+            "knight jumps, diagonals, or open lines."
+        ),
+        study_guide_slug="forks-double-attacks",
     ),
 }
 

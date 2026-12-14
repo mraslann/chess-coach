@@ -23,6 +23,7 @@ import {
   EMPTY_GAME_FILTERS,
   type AnalysisStatus,
   type BatchAnalysisScope,
+  type CoachingLevelSetting,
   type CoachStatusResponse,
   type DepthPreset,
   type GameDetail,
@@ -34,6 +35,7 @@ import {
   type OverviewFilterSlice,
   type OverviewResponse,
   type PaginatedGamesResponse,
+  type PlayerColor,
   type SyncMode,
   type SyncRun,
   type WorkspaceTab,
@@ -46,6 +48,12 @@ import {
 import { GameRail } from "./components/GameRail";
 import { OnboardingView } from "./components/OnboardingView";
 import { OverviewView } from "./components/overview/OverviewView";
+import type { LiveStudyCoachContext } from "./components/study/InteractiveStudyBoard";
+import {
+  StudyGuideModal,
+  type StudyModalTarget,
+} from "./components/study/StudyGuideModal";
+import { StudyView } from "./components/study/StudyView";
 import { TopStudioBar } from "./components/TopStudioBar";
 import { UnlinkAccountDialog } from "./components/UnlinkAccountDialog";
 import {
@@ -54,12 +62,14 @@ import {
   isSyncStatusActive,
 } from "./utils/format";
 import {
+  apiCategoryToStudyPhase,
   buildUrlForNavState,
   DEFAULT_APP_NAV_STATE,
   isSameNavLocation,
   parseNavStateFromLocation,
   type AppNavState,
   type OverviewSectionTab,
+  type StudyPhaseTab,
 } from "./utils/navigation";
 
 const PAGE_SIZE = 25;
@@ -142,6 +152,24 @@ export function App() {
   const [overviewSection, setOverviewSection] = useState<OverviewSectionTab>(
     initialNav.section
   );
+  const [studyPhase, setStudyPhase] = useState<StudyPhaseTab>(
+    initialNav.studyPhase ?? "all"
+  );
+  const [studyGuide, setStudyGuide] = useState<string | null>(
+    initialNav.studyGuide ?? null
+  );
+  const [studyModalTarget, setStudyModalTarget] =
+    useState<StudyModalTarget | null>(null);
+  const [studyRefreshNonce, setStudyRefreshNonce] = useState(0);
+  const [tabStudyContext, setTabStudyContext] =
+    useState<LiveStudyCoachContext | null>(null);
+  const [modalStudyContext, setModalStudyContext] =
+    useState<LiveStudyCoachContext | null>(null);
+  const [coachDrawerOpen, setCoachDrawerOpen] = useState(false);
+  const [studyCoachOpenRequest, setStudyCoachOpenRequest] = useState<{
+    nonce: number;
+    context: LiveStudyCoachContext;
+  } | null>(null);
   const [overviewFilters, setOverviewFilters] = useState<OverviewFilterSlice>(
     DEFAULT_OVERVIEW_FILTERS
   );
@@ -210,6 +238,8 @@ export function App() {
     gameId: selectedGameId,
     mobileView,
     drilldown: activeDrilldown,
+    studyPhase,
+    studyGuide,
   };
 
   const commitNavHistory = useCallback(
@@ -244,6 +274,9 @@ export function App() {
       setSelectedGameId(restored.gameId);
       setMobileView(restored.mobileView);
       setActiveDrilldown(restored.drilldown ?? null);
+      setStudyPhase(restored.studyPhase ?? "all");
+      setStudyGuide(restored.studyGuide ?? null);
+      setStudyModalTarget(null);
       if (restored.tab === "games" && restored.drilldown) {
         setFilters(EMPTY_GAME_FILTERS);
         setPage(1);
@@ -314,6 +347,7 @@ export function App() {
         }
         if (countChanged) {
           setOverviewRefreshNonce((n) => n + 1);
+          setStudyRefreshNonce((n) => n + 1);
         }
 
         if (
@@ -805,6 +839,12 @@ export function App() {
       setAnalysisPopoverError(null);
       setStageAnalyzeError(null);
       setActiveTab("overview");
+    setStudyPhase("all");
+    setStudyGuide(null);
+    setStudyModalTarget(null);
+    setTabStudyContext(null);
+    setModalStudyContext(null);
+    setStudyCoachOpenRequest(null);
       setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
       setOverviewData(null);
       setFilters(EMPTY_GAME_FILTERS);
@@ -861,6 +901,12 @@ export function App() {
     lastSyncProgressRef.current = null;
     prevAnalysisRef.current = null;
     setActiveTab("overview");
+    setStudyPhase("all");
+    setStudyGuide(null);
+    setStudyModalTarget(null);
+    setTabStudyContext(null);
+    setModalStudyContext(null);
+    setStudyCoachOpenRequest(null);
     setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
     setOverviewData(null);
     setOverviewError(null);
@@ -924,12 +970,16 @@ export function App() {
       background_paused?: boolean;
       default_depth?: number;
       default_depth_preset?: DepthPreset;
+      coaching_level?: CoachingLevelSetting;
     }) => {
       setAnalysisPopoverBusy(true);
       setAnalysisPopoverError(null);
       try {
         const next = await updateAnalysisSettings(payload);
         applyAnalysisStatus(next);
+        if (payload.coaching_level !== undefined) {
+          setStudyRefreshNonce((n) => n + 1);
+        }
       } catch (err) {
         setAnalysisPopoverError(
           getErrorMessage(err, "Unable to update analysis settings.")
@@ -996,6 +1046,7 @@ export function App() {
   const handleOverviewDrilldown = useCallback(
     (descriptor: GameDrilldownDescriptor) => {
       hasLoadedGamesRef.current = false;
+      setStudyModalTarget(null);
       setGamesData(null);
       setSelectedDetail(null);
       setSelectedGameId(null);
@@ -1012,11 +1063,96 @@ export function App() {
           gameId: null,
           mobileView: "list",
           drilldown: descriptor,
+          studyPhase: navStateRef.current.studyPhase,
+          studyGuide: navStateRef.current.studyGuide,
         },
         "push"
       );
     },
     [commitNavHistory]
+  );
+
+  const handleSelectStudyPhase = useCallback(
+    (nextPhase: StudyPhaseTab) => {
+      setStudyPhase(nextPhase);
+      setStudyGuide(null);
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "study",
+          studyPhase: nextPhase,
+          studyGuide: null,
+        },
+        "push"
+      );
+    },
+    [commitNavHistory]
+  );
+
+  const handleOpenStudyGuideInTab = useCallback(
+    (phase: StudyPhaseTab, slug: string) => {
+      setStudyPhase(phase);
+      setStudyGuide(slug);
+      setActiveTab("study");
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "study",
+          studyPhase: phase,
+          studyGuide: slug,
+        },
+        "push"
+      );
+    },
+    [commitNavHistory]
+  );
+
+  const handleCloseStudyGuideInTab = useCallback(() => {
+    setStudyGuide(null);
+    commitNavHistory(
+      {
+        ...navStateRef.current,
+        tab: "study",
+        studyGuide: null,
+      },
+      "push"
+    );
+  }, [commitNavHistory]);
+
+  const handleOpenOpeningGuideModal = useCallback(
+    (familyKey: string, color: PlayerColor) => {
+      setStudyModalTarget({ kind: "opening", familyKey, color });
+    },
+    []
+  );
+
+  const handleOpenPhaseGuideModal = useCallback((slug: string) => {
+    setStudyModalTarget({ kind: "guide", slug });
+  }, []);
+
+  const handleOpenModalInStudyTab = useCallback(
+    (target: StudyModalTarget, category?: string) => {
+      setStudyModalTarget(null);
+      if (target.kind === "opening") {
+        handleOpenStudyGuideInTab("openings", target.familyKey);
+      } else {
+        const nextPhase: StudyPhaseTab = category
+          ? apiCategoryToStudyPhase(category)
+          : "all";
+        handleOpenStudyGuideInTab(nextPhase, target.slug);
+      }
+    },
+    [handleOpenStudyGuideInTab]
+  );
+
+  const handleAskCoachStudyPosition = useCallback(
+    (context: LiveStudyCoachContext) => {
+      setStudyCoachOpenRequest({
+        nonce: Date.now() + Math.random(),
+        context,
+      });
+    },
+    []
   );
 
   const handleSelectWorkspaceTab = useCallback(
@@ -1130,6 +1266,12 @@ export function App() {
   const handleBrandClick = useCallback(() => {
     if (account) {
       setActiveTab("overview");
+    setStudyPhase("all");
+    setStudyGuide(null);
+    setStudyModalTarget(null);
+    setTabStudyContext(null);
+    setModalStudyContext(null);
+    setStudyCoachOpenRequest(null);
       setOverviewSection("summary");
       commitNavHistory(
         {
@@ -1175,10 +1317,16 @@ export function App() {
     gamesData?.total ?? 0
   );
 
+  const effectiveStudyContext = studyModalTarget
+    ? modalStudyContext
+    : activeTab === "study"
+      ? tabStudyContext
+      : null;
+
   return (
     <div
       className={`${
-        account && activeTab === "overview"
+        account && (activeTab === "overview" || activeTab === "study")
           ? "min-h-screen"
           : "h-screen overflow-hidden"
       } flex flex-col bg-[#121110] text-[#EFECE6] text-sm`}
@@ -1326,6 +1474,26 @@ export function App() {
             handleUpdateAnalysisSettings({ background_paused: false })
           }
           onDrilldown={handleOverviewDrilldown}
+          onOpenOpeningGuide={handleOpenOpeningGuideModal}
+          onOpenStudyGuide={handleOpenPhaseGuideModal}
+        />
+      ) : activeTab === "study" ? (
+        <StudyView
+          activePhase={studyPhase}
+          activeGuideSlug={studyGuide}
+          coachingLevel={analysisStatus?.coaching_level ?? "auto"}
+          coachingLevelBusy={analysisPopoverBusy}
+          coachDrawerOpen={coachDrawerOpen}
+          refreshNonce={studyRefreshNonce}
+          onSelectPhase={handleSelectStudyPhase}
+          onOpenGuide={handleOpenStudyGuideInTab}
+          onCloseGuide={handleCloseStudyGuideInTab}
+          onChangeCoachingLevel={async (level) => {
+            await handleUpdateAnalysisSettings({ coaching_level: level });
+          }}
+          onDrilldown={handleOverviewDrilldown}
+          onAskCoachPosition={handleAskCoachStudyPosition}
+          onLiveStudyContextChange={setTabStudyContext}
         />
       ) : (
         <main className="flex-1 min-h-0 flex overflow-hidden">
@@ -1378,10 +1546,24 @@ export function App() {
             }}
             onBackToList={handleBackToList}
             onLiveCoachContextChange={setLiveGameCoachContext}
+            onOpenOpeningGuide={handleOpenOpeningGuideModal}
             emptyReason={emptyStageReason}
             className={stageVisibilityClass}
           />
         </main>
+      )}
+
+      {/* Contextual Study Guide Modal (z-40, strictly beneath FloatingCoachDrawer z-50) */}
+      {account && (
+        <StudyGuideModal
+          target={studyModalTarget}
+          coachDrawerOpen={coachDrawerOpen}
+          onClose={() => setStudyModalTarget(null)}
+          onOpenInStudyTab={handleOpenModalInStudyTab}
+          onDrilldown={handleOverviewDrilldown}
+          onAskCoachPosition={handleAskCoachStudyPosition}
+          onLiveStudyContextChange={setModalStudyContext}
+        />
       )}
 
       {/* Floating Context-Aware Ask Coach Drawer */}
@@ -1391,6 +1573,9 @@ export function App() {
           overviewSection={overviewSection}
           overviewFilters={overviewFilters}
           liveGame={activeTab === "games" ? liveGameCoachContext : null}
+          liveStudy={effectiveStudyContext}
+          studyOpenRequest={studyCoachOpenRequest}
+          onOpenChange={setCoachDrawerOpen}
           coachStatus={coachStatus}
           onDrilldown={handleOverviewDrilldown}
         />

@@ -3,8 +3,11 @@ import type {
   AccountsResponse,
   AnalysisStatus,
   AskCoachResponse,
+  AskStudyCoachRequest,
   BatchAnalysisScope,
   BatchEnqueueResponse,
+  CoachingLevelProfile,
+  CoachingLevelSetting,
   CoachingThreadListResponse,
   CoachingThreadRead,
   CoachStatusResponse,
@@ -19,12 +22,17 @@ import type {
   GameFiltersState,
   HealthResponse,
   LinkedAccountSummary,
+  OpeningStudyGuideDetail,
   OverviewCoachBriefRead,
   OverviewCoachBriefStateResponse,
   OverviewFilterSlice,
   OverviewHabitsResponse,
   OverviewResponse,
   PaginatedGamesResponse,
+  PhaseStudyGuideDetail,
+  PlayerColor,
+  StudyGuideType,
+  StudyHubResponse,
   SyncMode,
   SyncRun,
 } from "./types";
@@ -308,6 +316,9 @@ export async function getGames({
     if (drilldown.strategic_motif) {
       params.set("strategic_motif", drilldown.strategic_motif);
     }
+    if (drilldown.tactical_motif) {
+      params.set("tactical_motif", drilldown.tactical_motif);
+    }
     if (drilldown.endgame_type) {
       params.set("endgame_type", drilldown.endgame_type);
     }
@@ -409,6 +420,7 @@ export async function updateAnalysisSettings(payload: {
   background_paused?: boolean;
   default_depth?: number;
   default_depth_preset?: DepthPreset;
+  coaching_level?: CoachingLevelSetting;
 }): Promise<AnalysisStatus> {
   return requestJson<AnalysisStatus>("/api/analysis/settings", {
     method: "PATCH",
@@ -585,6 +597,93 @@ export async function askOverviewCoach(
       thread_id: payload.thread_id ?? null,
       question: payload.question,
       page_context: payload.page_context ?? null,
+    }),
+    signal,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Spec 007: Interactive Phase Study Guides & Rating-Adaptive Coaching client
+// ---------------------------------------------------------------------------
+
+export async function getStudyProfile(
+  signal?: AbortSignal
+): Promise<CoachingLevelProfile> {
+  return requestJson<CoachingLevelProfile>("/api/study/profile", { signal });
+}
+
+export async function getStudyGuides(
+  category:
+    | "all"
+    | "openings"
+    | "tactics_checkmates"
+    | "middlegame"
+    | "endgame" = "all",
+  signal?: AbortSignal
+): Promise<StudyHubResponse> {
+  const params = new URLSearchParams();
+  if (category !== "all") {
+    params.set("category", category);
+  }
+  const qs = params.toString();
+  return requestJson<StudyHubResponse>(
+    qs ? `/api/study/guides?${qs}` : "/api/study/guides",
+    { signal }
+  );
+}
+
+export async function getStudyGuideDetail(
+  slug: string,
+  signal?: AbortSignal
+): Promise<PhaseStudyGuideDetail> {
+  return requestJson<PhaseStudyGuideDetail>(
+    `/api/study/guides/${encodeURIComponent(slug)}`,
+    { signal }
+  );
+}
+
+export async function getOpeningStudyGuide(
+  familyKey: string,
+  color?: PlayerColor | null,
+  signal?: AbortSignal
+): Promise<OpeningStudyGuideDetail> {
+  const params = new URLSearchParams();
+  if (color) {
+    params.set("color", color);
+  }
+  const qs = params.toString();
+  const base = `/api/study/openings/${encodeURIComponent(familyKey)}`;
+  return requestJson<OpeningStudyGuideDetail>(qs ? `${base}?${qs}` : base, {
+    signal,
+  });
+}
+
+export async function getStudyCoachThreads(
+  guideType: StudyGuideType,
+  guideSlug: string,
+  signal?: AbortSignal
+): Promise<CoachingThreadListResponse> {
+  const params = new URLSearchParams({
+    guide_type: guideType,
+    guide_slug: guideSlug,
+  });
+  return requestJson<CoachingThreadListResponse>(
+    `/api/coach/study/threads?${params.toString()}`,
+    { signal }
+  );
+}
+
+export async function askStudyCoach(
+  payload: AskStudyCoachRequest,
+  signal?: AbortSignal
+): Promise<AskCoachResponse> {
+  return requestJson<AskCoachResponse>("/api/coach/study/ask", {
+    method: "POST",
+    body: JSON.stringify({
+      ...payload,
+      scenario_label: payload.scenario_label ?? null,
+      root_fen: payload.root_fen ?? null,
+      thread_id: payload.thread_id ?? null,
     }),
     signal,
   });

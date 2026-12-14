@@ -50,7 +50,107 @@
         "Build a rock-solid d4-e3-c3 pyramid and clamp down on the e5 outpost with a knight.",
         "Keep the king safe while preparing kingside pressure or a timely e4/c4 central break."
       ],
-      "pitfall": "Playing on autopilot without watching for Black's ...c5 and ...Qb6 attack on b2 and d4."
+      "pitfall": "Playing on autopilot without watching for Black's ...c5 and ...Qb6 attack on b2 and d4.",
+      "goal": "Build a resilient dark-square pyramid in the center and develop smoothly without memorizing long forcing lines. Once your king is safe, use the e5 outpost and kingside piece pressure to take over the middlegame.",
+      "pawn_structure": "Anchor a solid c3-d4-e3 pawn triangle with the dark-squared bishop placed outside the chain on f4. Typical breaks are e3-e4 after central preparation, c3-c4 against passive setups, or recapturing with the e-pawn to open the e-file.",
+      "piece_squares": "Place your bishops on f4 (or g3 after ...Bd6) and d3, knights on f3 and d2, and king castled short; the queen often supports b2 from c2 or b3 while rooks belong on e1 and c1.",
+      "level_focus": {
+        "beginner": "Bring the dark-squared bishop to f4 before pushing e3 so it never gets locked in, then complete Nf3, Bd3, Nbd2, and O-O before attacking.",
+        "improver": "Watch for Black's ...c5 and ...Qb6 combo targeting b2 and d4, and keep c3 ready so your center holds firm.",
+        "club": "Adapt your move order to Black's setup: meet ...Bd6 with Bg3 to open the h-file on ...Bxg3, and answer ...c5/...Nc6 flexibly with Qb3 or Nf3.",
+        "advanced": "Avoid playing on autopilot; blend h3, Ne5, and timely c4 or e4 breaks to punish Black's specific pawn structure and contest the initiative."
+      },
+      "responses": [
+        {
+          "id": "c5-qb6-pressure",
+          "label": "Black plays ...c5 & ...Qb6",
+          "opponent_move_hint": "Black strikes d4 with ...c5 and attacks the undefended b2 pawn with ...Qb6.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "Bf4",
+            "Nf6",
+            "e3",
+            "c5",
+            "c3",
+            "Nc6",
+            "Nd2",
+            "Qb6",
+            "Qb3",
+            "c4",
+            "Qc2"
+          ],
+          "plan": "Meet ...Qb6 calmly with Qb3 so b2 stays protected and an early queen trade opens your a-file. If Black pushes ...c4, drop the queen back to c2 and prepare an eventual e3-e4 central break.",
+          "key_break": "e3-e4 break after stabilizing the queenside"
+        },
+        {
+          "id": "early-bf5-mirror",
+          "label": "Black mirrors with ...Bf5",
+          "opponent_move_hint": "Black brings the light-squared bishop out to f5 before playing ...e6.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "Bf4",
+            "Nf6",
+            "e3",
+            "Bf5",
+            "c4",
+            "e6",
+            "Nc3",
+            "Bd6",
+            "Bxd6",
+            "Qxd6",
+            "Nf3",
+            "O-O"
+          ],
+          "plan": "Switch gears with an early c4 push to challenge Black's d5 pawn while the c8 bishop is away from b7. Trade dark-squared bishops cleanly and use the c-file and central space to press.",
+          "key_break": "Early c2-c4 break targeting d5 and b7"
+        },
+        {
+          "id": "kings-indian-fianchetto",
+          "label": "Black fianchettoes (...g6 & ...Bg7)",
+          "opponent_move_hint": "Black avoids ...d5 and builds a flexible kingside fianchetto.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "Bf4",
+            "g6",
+            "e3",
+            "Bg7",
+            "Nf3",
+            "O-O",
+            "Be2",
+            "d6",
+            "h3",
+            "Nbd7",
+            "O-O"
+          ],
+          "plan": "Give the f4 bishop a retreat square with h3 so ...Nh5 cannot trade it off, and develop calmly with Be2 and O-O. Fight for central control and stop Black's ...e5 break from landing comfortably.",
+          "key_break": "c2-c4 or e3-e4 after securing the f4 bishop with h3"
+        },
+        {
+          "id": "bd6-bishop-challenge",
+          "label": "Black challenges f4 with ...Bd6",
+          "opponent_move_hint": "Black offers a quick trade of dark-squared bishops on d6.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "Bf4",
+            "Nf6",
+            "e3",
+            "e6",
+            "Nf3",
+            "Bd6",
+            "Bg3",
+            "O-O",
+            "Bd3",
+            "c5",
+            "c3"
+          ],
+          "plan": "Tuck the bishop back to g3 rather than capturing on d6; if Black takes on g3, hxg3 opens the h-file for your rook. Keep your center compact and look for Ne5 and kingside pressure.",
+          "key_break": "Opening the h-file after ...Bxg3 hxg3, followed by Ne5"
+        }
+      ]
     },
     {
       "eco": "C50",
@@ -101,7 +201,105 @@
         "Support a central d4 push with c3, or build steadily with d3 while routing the b1 knight to g3.",
         "Castle early and use the central files and kingside space for active piece play."
       ],
-      "pitfall": "Trading off your strong light-squared bishop or pushing d4 before your king is castled and center is supported."
+      "pitfall": "Trading off your strong light-squared bishop or pushing d4 before your king is castled and center is supported.",
+      "goal": "Develop swiftly toward the center while aiming your light-squared bishop at f7 and preparing a well-supported d4 push or slow kingside buildup. You want harmonious piece coordination and lasting central pressure.",
+      "pawn_structure": "Keep e4 secure with d3 and c3, aiming either to open the center with d4 or to retain a flexible e4-d3-c3 spine while maneuvering pieces toward the kingside.",
+      "piece_squares": "Your light-squared bishop shines on c4 or b3, the f3 knight guards the center, and the b1 knight classically travels Nbd2-f1-g3 (or e3) to eye f5 after O-O and Re1.",
+      "level_focus": {
+        "beginner": "Develop knights and bishops toward the center, castle early, and guard e4 before thinking about attacks on f7.",
+        "improver": "Learn the c3 + d3 structure: play a4 or Bb3 so Black cannot trap your bishop, and use the Nbd2-f1-g3 maneuver to aim at Black's castled king.",
+        "club": "Time the d3-d4 push accurately when Black delays ...d6 or leaves pieces uncoordinated, and understand when to meet ...Bg4 with h3 vs. Nbd2.",
+        "advanced": "Balance queenside space (a4, b4) with slow kingside maneuvering, exploiting subtle move-order choices in the Giuoco Pianissimo and Two Knights lines."
+      },
+      "responses": [
+        {
+          "id": "giuoco-pianissimo",
+          "label": "Black plays ...Bc5 & ...d6",
+          "opponent_move_hint": "Black builds a solid classical center with ...Bc5, ...Nf6, and ...d6.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Bc4",
+            "Bc5",
+            "c3",
+            "Nf6",
+            "d3",
+            "d6",
+            "O-O",
+            "a6",
+            "Bb3"
+          ],
+          "plan": "Retreat the bishop to b3 so it stays safe from ...Na5, then reroute Nbd2-f1-g3 after Re1. Keep both the d4 central break and kingside piece pressure in reserve.",
+          "key_break": "d3-d4 central expansion or Nf5 outpost via Nbd2-f1-g3"
+        },
+        {
+          "id": "two-knights-calm",
+          "label": "Black plays 3...Nf6 (Two Knights)",
+          "opponent_move_hint": "Black counterattacks e4 immediately with 3...Nf6 instead of 3...Bc5.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Bc4",
+            "Nf6",
+            "d3",
+            "Bc5",
+            "c3",
+            "d6",
+            "O-O",
+            "a6"
+          ],
+          "plan": "Defend e4 smoothly with d3 to avoid wild tactical sacrifices and transpose into a healthy Italian middlegame. Complete castling and prepare the standard queenside and kingside maneuvers.",
+          "key_break": "Slow c3 + Re1 + Nbd2-f1-g3 buildup"
+        },
+        {
+          "id": "two-knights-ng5",
+          "label": "Sharp 4. Ng5 vs. 3...Nf6",
+          "opponent_move_hint": "Black plays 3...Nf6 and meets 4. Ng5 with the standard 4...d5 counter.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Bc4",
+            "Nf6",
+            "Ng5",
+            "d5",
+            "exd5",
+            "Na5",
+            "Bb5+",
+            "c6",
+            "dxc6",
+            "bxc6"
+          ],
+          "plan": "When testing f7 with Ng5, stay sharp after ...d5 and ...Na5 by checking on b5 and capturing on c6 to win a pawn. Retreat the bishop carefully (Be2 or Bd3) and consolidate your extra material.",
+          "key_break": "Early f7 strike forcing concrete pawn-up defense"
+        },
+        {
+          "id": "hungarian-defense",
+          "label": "Black plays 3...Be7 (Hungarian)",
+          "opponent_move_hint": "Black chooses a passive but sturdy setup with 3...Be7.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Bc4",
+            "Be7",
+            "d4",
+            "d6",
+            "c3",
+            "Nf6",
+            "Nbd2",
+            "O-O"
+          ],
+          "plan": "Claim immediate central space with d4 since Black's bishop on e7 does not pressure d4. Maintain the tension, castle smoothly, and squeeze Black's cramped position.",
+          "key_break": "Immediate d2-d4 central space grab"
+        }
+      ]
     },
     {
       "eco": "C45",
@@ -152,7 +350,85 @@
         "Prevent Black from setting up a comfortable closed structure by forcing early central contact.",
         "Use your e4 pawn and fast development to pressure Black's center and kingside."
       ],
-      "pitfall": "Letting Black equalize easily with ...Bc5 or ...Nf6 when you waste tempos retreating your centralized knight passively."
+      "pitfall": "Letting Black equalize easily with ...Bc5 or ...Nf6 when you waste tempos retreating your centralized knight passively.",
+      "goal": "Blow open the center on move 3 to seize space, free diagonals, and fast development without wading through long Ruy Lopez maneuvers. You aim for active piece play and clear tactical targets.",
+      "pawn_structure": "After exd4 Nxd4, your e4 pawn gives you a clear central space advantage over Black's missing e-pawn. Typical plans include pushing e4-e5 to gain kingside space or supporting a clean f2-f4 break.",
+      "piece_squares": "Keep the d4 knight active or trade on c6 to saddle Black with doubled pawns; develop bishops to e3/c4 or d3, castle short (or long in sharp lines), and bring rooks to the open d- and e-files.",
+      "level_focus": {
+        "beginner": "Recapture cleanly on d4, develop your bishops and queen safely, and castle quickly so your open center helps you rather than your opponent.",
+        "improver": "Learn how to answer both 4...Bc5 (with Be3 and c3) and 4...Nf6 (with Nxc6 bxc6 e5) so you never lose tempo with your centralized knight.",
+        "club": "Understand the asymmetrical pawn majorities after 4...Nf6 5. Nxc6 bxc6 6. e5: your healthy kingside 4-on-3 majority often decides endgames while Black seeks active piece play.",
+        "advanced": "Sharpen concrete move orders against 4...Bc5 5. Be3 Qf6 6. c3 Nge7 and 4...Nf6 5. Nxc6 bxc6 6. e5 Qe7, balancing kingside initiative against d4/e5 pawn weaknesses."
+      },
+      "responses": [
+        {
+          "id": "classical-bc5",
+          "label": "Black plays 4...Bc5",
+          "opponent_move_hint": "Black develops actively and attacks your d4 knight immediately.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "d4",
+            "exd4",
+            "Nxd4",
+            "Bc5",
+            "Be3",
+            "Qf6",
+            "c3",
+            "Nge7",
+            "Bc4"
+          ],
+          "plan": "Defend the d4 knight with Be3 and bolster it with c3 when Black adds pressure via ...Qf6. Develop Bc4, castle quickly, and contest the open center with a smooth lead in activity.",
+          "key_break": "f2-f4 or e4-e5 once castled and coordinated"
+        },
+        {
+          "id": "schmidt-nf6",
+          "label": "Black plays 4...Nf6",
+          "opponent_move_hint": "Black counterattacks e4 right away with the kingside knight.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "d4",
+            "exd4",
+            "Nxd4",
+            "Nf6",
+            "Nxc6",
+            "bxc6",
+            "e5",
+            "Qe7",
+            "Qe2",
+            "Nd5"
+          ],
+          "plan": "Trade on c6 to fracture Black's queenside pawns, then push e5 to gain space and drive the knight away. Meet ...Qe7 calmly with Qe2, followed by c4 to kick the knight and keep a lasting structural edge.",
+          "key_break": "c2-c4 to displace the d5 knight and clamp the center"
+        },
+        {
+          "id": "early-qh4",
+          "label": "Black plays 4...Qh4",
+          "opponent_move_hint": "Black brings the queen out early to grab the e4 pawn.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "d4",
+            "exd4",
+            "Nxd4",
+            "Qh4",
+            "Nc3",
+            "Bb4",
+            "Be2",
+            "Qxe4",
+            "Nb5"
+          ],
+          "plan": "Do not panic about the e4 pawn; develop rapidly with Nc3 and Be2, then leap in with Nb5 to target c7. Black's queen gets harassed while your pieces flood the open lines.",
+          "key_break": "Nb5 attacking c7 with a crushing lead in development"
+        }
+      ]
     },
     {
       "eco": "C25",
@@ -204,7 +480,103 @@
         "Control d5 firmly with Nc3 and Bc4 while keeping flexible choices between solid and sharp attacks.",
         "Punish passive Black setups with a fast kingside attack once your pieces are developed."
       ],
-      "pitfall": "Pushing f4 before checking if Black has a ...d5 central counter-strike that breaks open your uncastled king."
+      "pitfall": "Pushing f4 before checking if Black has a ...d5 central counter-strike that breaks open your uncastled king.",
+      "goal": "Control d5 with Nc3 while keeping your f-pawn unblocked for a dangerous f2-f4 strike. You aim for flexible central control, an open f-file, and practical kingside attacking chances.",
+      "pawn_structure": "Keep e4 supported while preparing f2-f4 to challenge e5 and open the f-file. Against ...d5, capture fxe5 and reinforce d4 so your pawn chain restricts Black's minor pieces.",
+      "piece_squares": "Knight on c3 controls d5 and e4, bishop on c4 eyes f7 (or d3 against ...d5), and Nf3 supports d4 and O-O so the f1 rook immediately activates down the f-file.",
+      "level_focus": {
+        "beginner": "Develop Nc3 and Bc4 naturally, guard e4, and only push f4 once you confirm Black does not have a free queen check on h4.",
+        "improver": "Know the core reaction to 2...Nf6 3. f4 d5 (4. fxe5 Nxe4 5. Nf3) so you keep a healthy position instead of overextending your king.",
+        "club": "Use the Copycat and Vienna Gambit move orders accurately: punish 2...Nf6 3. f4 exf4 with 4. e5, and build steady queenside/kingside pressure with d3 and Na4 against ...Bc5.",
+        "advanced": "Transition cleanly between sharp f4 lines and quiet 3. Bc4 setups, leveraging subtle central pawn tensions and well-timed Bg5/Qe1-g3 attacks."
+      },
+      "responses": [
+        {
+          "id": "falkbeer-nf6-d5",
+          "label": "Black plays 2...Nf6 & 3...d5",
+          "opponent_move_hint": "Black meets the Vienna Gambit with the principled central counter 3...d5.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nc3",
+            "Nf6",
+            "f4",
+            "d5",
+            "fxe5",
+            "Nxe4",
+            "Nf3",
+            "Be7",
+            "d4",
+            "O-O",
+            "Bd3"
+          ],
+          "plan": "Capture on e5 and develop smoothly with Nf3, d4, and Bd3 rather than chasing the e4 knight prematurely. Castle short and enjoy an open f-file and clear kingside targets.",
+          "key_break": "O-O activating the f1 rook along the open f-file"
+        },
+        {
+          "id": "max-lange-nc6",
+          "label": "Black plays 2...Nc6",
+          "opponent_move_hint": "Black develops solidly with 2...Nc6 instead of 2...Nf6.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nc3",
+            "Nc6",
+            "Bc4",
+            "Nf6",
+            "d3",
+            "Bc5",
+            "f4",
+            "d6",
+            "Nf3",
+            "Bg4"
+          ],
+          "plan": "Develop Bc4 and d3 first so f4 lands with full support and no ...Qh4+ tricks. Use Na4 to trade off Black's active c5 bishop and press along the f-file.",
+          "key_break": "Well-prepared f2-f4 opening the f-file"
+        },
+        {
+          "id": "quiet-bc4-nxe4",
+          "label": "Black grabs e4 vs. 3. Bc4",
+          "opponent_move_hint": "Black takes the e4 pawn with 3...Nxe4 after 2...Nf6 3. Bc4.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nc3",
+            "Nf6",
+            "Bc4",
+            "Nxe4",
+            "Qh5",
+            "Nd6",
+            "Bb3",
+            "Nc6",
+            "Nb5",
+            "g6",
+            "Qf3"
+          ],
+          "plan": "Strike back immediately with Qh5 threatening mate on f7 and the e5 pawn. Keep the initiative with Bb3, Nb5, and Qf3 to pressure f7 and Black's awkward knight on d6.",
+          "key_break": "Qh5 + Nb5 targeting f7 and c7"
+        },
+        {
+          "id": "early-bc5",
+          "label": "Black plays 2...Bc5",
+          "opponent_move_hint": "Black develops the bishop first to stop an immediate f4.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nc3",
+            "Bc5",
+            "Nf3",
+            "d6",
+            "Na4",
+            "Bb6",
+            "Nxb6",
+            "axb6",
+            "d4"
+          ],
+          "plan": "Develop Nf3 and use Na4 to eliminate Black's strong dark-squared bishop, earning the bishop pair. Then strike immediately with d4 to open lines for your bishops.",
+          "key_break": "d2-d4 opening the board for the bishop pair"
+        }
+      ]
     },
     {
       "eco": "C60",
@@ -255,7 +627,104 @@
         "Castle early, build a strong c3-d4 center, and reroute the b1 knight (Nd2-f1-g3) toward the kingside.",
         "Squeeze Black's space steadily instead of rushing an unsupported attack."
       ],
-      "pitfall": "Taking Bxc6 too early without a concrete reason — giving up the bishop pair when Black can recapture comfortably."
+      "pitfall": "Taking Bxc6 too early without a concrete reason — giving up the bishop pair when Black can recapture comfortably.",
+      "goal": "Apply lasting pressure against Black's e5 pawn and queenside while building a commanding central presence. You aim for rich strategic middlegames with steady space advantages and favorable endgames.",
+      "pawn_structure": "Protect e4 with Re1 and prepare the classical c3-d4 pawn center. In closed structures, keep a4/h3 ready to contain Black's counterplay before deciding whether to open the center or attack on the kingside.",
+      "piece_squares": "Keep the prized light-squared bishop alive along the a2-g8 diagonal (Ba4-b3-c2), castle early, put the rook on e1, and route the b1 knight along Nbd2-f1-g3 toward f5.",
+      "level_focus": {
+        "beginner": "Castle quickly after Bb5, protect your e4 pawn with Re1 or d3, and remember that you do not need to take on c6 on move 4.",
+        "improver": "Learn the classic Closed Ruy Lopez plan: O-O, Re1, c3, h3 (stopping ...Bg4), d4, and the Nbd2-f1-g3 knight tour.",
+        "club": "Adapt cleanly to Black's main tries — the Berlin (3...Nf6), Morphy (3...a6), and Marshall/anti-Marshall setups — using d3 or a4 to keep control of the center.",
+        "advanced": "Master pawn-structure flexibility: decide when to lock the center with d5, when to liquidate with dxe5, and how to nurse subtle queenside and kingside edges into winning endgames."
+      },
+      "responses": [
+        {
+          "id": "morphy-closed",
+          "label": "Black plays 3...a6 (Morphy)",
+          "opponent_move_hint": "Black questions the bishop with ...a6 and ...b5 while developing smoothly.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Bb5",
+            "a6",
+            "Ba4",
+            "Nf6",
+            "O-O",
+            "Be7",
+            "Re1",
+            "b5",
+            "Bb3",
+            "d6"
+          ],
+          "plan": "Retreat the bishop to b3 where it aims straight at f7, then build the c3-d4 center (or start with a4/h3 to prevent ...Bg4 and Marshall gambits). Follow with the Nbd2-f1-g3 tour.",
+          "key_break": "c2-c3 and d2-d4 central expansion"
+        },
+        {
+          "id": "berlin-defense",
+          "label": "Black plays 3...Nf6 (Berlin)",
+          "opponent_move_hint": "Black counterattacks e4 immediately, inviting the solid Berlin structure.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Bb5",
+            "Nf6",
+            "d3",
+            "Bc5",
+            "c3",
+            "O-O",
+            "O-O",
+            "d6"
+          ],
+          "plan": "Side-step the queenless endgame with the Anti-Berlin 4. d3, keeping queens on the board and a full middlegame ahead. Support your center with c3, Re1, and Nbd2 before expanding.",
+          "key_break": "Slow d3-d4 or kingside Nbd2-f1-g3 buildup"
+        },
+        {
+          "id": "classical-bc5",
+          "label": "Black plays 3...Bc5 (Classical)",
+          "opponent_move_hint": "Black develops the bishop actively to c5 before playing ...a6.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Bb5",
+            "Bc5",
+            "c3",
+            "Nf6",
+            "O-O",
+            "O-O",
+            "d4",
+            "Bb6"
+          ],
+          "plan": "Play c3 immediately to gain a tempo with d4 against Black's c5 bishop. Claim the full pawn center, castle safely, and use your extra space to coordinate a kingside or central initiative.",
+          "key_break": "c2-c3 followed by d2-d4 with tempo"
+        },
+        {
+          "id": "steinitz-d6",
+          "label": "Black plays 3...d6 (Steinitz)",
+          "opponent_move_hint": "Black reinforces e5 directly with ...d6, accepting a slightly cramped position.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Bb5",
+            "d6",
+            "d4",
+            "Bd7",
+            "Nc3",
+            "Nf6",
+            "O-O",
+            "Be7"
+          ],
+          "plan": "Strike immediately with d4 to claim central space and restrict Black's pieces. Develop harmoniously with Nc3, O-O, and Re1, keeping steady pressure on e5 and d5.",
+          "key_break": "Early d2-d4 central space grab"
+        }
+      ]
     },
     {
       "eco": "D06",
@@ -305,7 +774,104 @@
         "Develop knights behind the pawns, open the c-file for your rook, and pressure Black's queenside.",
         "Enjoy harmonious piece coordination and favorable endgame pawn structures."
       ],
-      "pitfall": "Ignoring development to chase the c4 pawn if Black takes — the pawn is almost always easy to recover with a lead in development."
+      "pitfall": "Ignoring development to chase the c4 pawn if Black takes — the pawn is almost always easy to recover with a lead in development.",
+      "goal": "Challenge Black's d5 pawn with a flank pawn so you can claim a central majority, open the c-file, and guide the game into clean strategic middlegames and favorable endgames.",
+      "pawn_structure": "Maintain tension between c4 and d5; in Exchange structures (cxd5 exd5), launch a queenside minority attack with b4-b5 to create a backward c6 pawn, or prepare an e3-e4 central push.",
+      "piece_squares": "Knights go behind the pawns on c3 and f3, dark-squared bishop develops actively to g5 or f4, light-squared bishop sits on d3 or e2, and rooks control the c- and e-files.",
+      "level_focus": {
+        "beginner": "Develop knights and bishops cleanly, castle short, and remember that if Black takes on c4 you can usually recover the pawn comfortably with e3 and Bxc4.",
+        "improver": "Learn the core structural plans: the b4-b5 minority attack in the Carlsbad structure (after cxd5 exd5) and fast development against the Queen's Gambit Accepted.",
+        "club": "Tailor your response to the Declined, Slav, and Accepted systems; watch for tactical details like ...dxc4 followed by ...b5 and know when a4 or e4 is strongest.",
+        "advanced": "Master subtle move orders (Nge2 + f3 + e4 vs. Nf3 + minority attack in the Exchange QGD) and exploit slight space edges across the c-file and dark squares."
+      },
+      "responses": [
+        {
+          "id": "qgd-classical",
+          "label": "Black declines with 2...e6",
+          "opponent_move_hint": "Black builds a solid d5-e6 barrier and prepares ...Nf6 and ...Be7.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "e6",
+            "Nc3",
+            "Nf6",
+            "Bg5",
+            "Be7",
+            "e3",
+            "O-O",
+            "Nf3",
+            "Nbd7"
+          ],
+          "plan": "Pin the f6 knight with Bg5 to increase pressure on d5, then complete development with e3, Nf3, Rc1, and Bd3. Keep Black's c8 bishop boxed in while preparing cxd5 or central expansion.",
+          "key_break": "cxd5 followed by b4-b5 minority attack or e3-e4"
+        },
+        {
+          "id": "slav-c6",
+          "label": "Black plays 2...c6 (Slav)",
+          "opponent_move_hint": "Black supports d5 with ...c6 to keep the c8 bishop free.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "c6",
+            "Nf3",
+            "Nf6",
+            "Nc3",
+            "dxc4",
+            "a4",
+            "Bf5",
+            "e3",
+            "e6",
+            "Bxc4"
+          ],
+          "plan": "When Black takes on c4, stop ...b5 immediately with a4 before regaining the pawn with e3 and Bxc4. Build a strong center and prepare the e3-e4 break once castled.",
+          "key_break": "a2-a4 to prevent ...b5, then e3-e4 in the center"
+        },
+        {
+          "id": "qga-dxc4",
+          "label": "Black accepts with 2...dxc4",
+          "opponent_move_hint": "Black takes the c4 pawn and plans to counter in the center with ...c5.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "dxc4",
+            "Nf3",
+            "Nf6",
+            "e3",
+            "e6",
+            "Bxc4",
+            "c5",
+            "O-O",
+            "a6"
+          ],
+          "plan": "Develop smoothly with Nf3, e3, Bxc4, and O-O without wasting time chasing pawns. Enjoy a healthy lead in development and central space against Black's ...c5 counter.",
+          "key_break": "Qe2 + Rd1 + e3-e4 (or d4-d5) central push"
+        },
+        {
+          "id": "tarrasch-c5",
+          "label": "Black strikes with 3...c5 (Tarrasch)",
+          "opponent_move_hint": "Black challenges the center immediately with ...c5, accepting an isolated d5 pawn.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "e6",
+            "Nc3",
+            "c5",
+            "cxd5",
+            "exd5",
+            "Nf3",
+            "Nc6",
+            "g3",
+            "Nf6",
+            "Bg2"
+          ],
+          "plan": "Trade on d5 to saddle Black with an isolated queen's pawn, then fianchetto with g3 and Bg2 to aim directly at d5. Blockade d4 and trade pieces toward a favorable endgame.",
+          "key_break": "Long-diagonal g2 pressure and blockade on d4"
+        }
+      ]
     },
     {
       "eco": "E00",
@@ -358,7 +924,106 @@
         "Combine Queen's Gambit central pressure with clean, low-risk positional squeezing.",
         "Regain any gambited c4 pawn while leaving Black's queenside pieces tangled."
       ],
-      "pitfall": "Trading off your prized g2 Catalan bishop or blocking its diagonal permanently with passive pieces."
+      "pitfall": "Trading off your prized g2 Catalan bishop or blocking its diagonal permanently with passive pieces.",
+      "goal": "Combine Queen's Gambit central control with a kingside fianchetto on g2 to exert relentless long-diagonal pressure on d5 and Black's queenside. Even when you gambit the c4 pawn, your piece activity dominates.",
+      "pawn_structure": "Keep the long a8-h1 diagonal clear for the g2 bishop while pressuring d5 with c4. Typical breaks are e2-e4 (often after Qc2 and Rd1) or a2-a4 to dismantle Black's queenside pawns.",
+      "piece_squares": "The g2 bishop is your star piece; knights belong on f3 (often hopping to e5) and d2 or c3, queen on c2 or a4 to recover c4, and rooks on d1 and c1.",
+      "level_focus": {
+        "beginner": "Fianchetto smoothly with g3, Bg2, Nf3, and O-O, and never hurry to defend the c4 pawn if Black takes it — your pieces will win it back with interest.",
+        "improver": "Protect your g2 bishop from pointless trades and learn the Queen moves Qc2 and Qa4+ to recapture c4 while keeping Black's queenside tied up.",
+        "club": "Master the difference between Closed Catalan setups (pushing e4 or a4-a5) and Open Catalan setups (using Ne5, Qc2, and Rd1 to dominate the diagonal).",
+        "advanced": "Exploit concrete tactical motifs on the h1-a8 diagonal (Nxd5, Ne5, Bg5) and convert tiny queenside structural advantages in technical endgames."
+      },
+      "responses": [
+        {
+          "id": "closed-catalan",
+          "label": "Black holds solid with ...c6 (Closed)",
+          "opponent_move_hint": "Black keeps the center locked with ...e6, ...d5, and ...c6.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "e6",
+            "g3",
+            "d5",
+            "Bg2",
+            "Be7",
+            "Nf3",
+            "O-O",
+            "O-O",
+            "c6",
+            "Qc2"
+          ],
+          "plan": "Keep the tension with Qc2 and Nbd2 rather than releasing pressure prematurely. Prepare either e2-e4 to open the center or b3 and Bb2 to maximize piece harmony.",
+          "key_break": "e2-e4 central break opening lines for the g2 bishop"
+        },
+        {
+          "id": "open-catalan",
+          "label": "Black takes 4...dxc4 (Open)",
+          "opponent_move_hint": "Black captures on c4, trying to open lines and challenge White to recover the pawn.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "e6",
+            "g3",
+            "d5",
+            "Bg2",
+            "dxc4",
+            "Nf3",
+            "Be7",
+            "O-O",
+            "O-O",
+            "Qc2"
+          ],
+          "plan": "Do not rush to recapture; finish castling with Nf3 and O-O, then target c4 with Qc2 (or Ne5). Your g2 bishop paralyzes Black's queenside development while you regain the pawn on your terms.",
+          "key_break": "Qc2 + a4 (or Ne5) regaining c4 with full diagonal pressure"
+        },
+        {
+          "id": "bb4-check",
+          "label": "Black plays 4...Bb4+",
+          "opponent_move_hint": "Black checks on b4 to disrupt White's queenside development.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "e6",
+            "g3",
+            "d5",
+            "Bg2",
+            "Bb4+",
+            "Bd2",
+            "Be7",
+            "Nf3",
+            "O-O",
+            "O-O"
+          ],
+          "plan": "Block cleanly with Bd2 — forcing Black either to retreat to e7 (losing time) or trade off the dark-squared bishop, leaving Black's dark squares soft. Then continue your normal Catalan plan.",
+          "key_break": "Bd2 gaining time or dark-square control before c4/e4 play"
+        },
+        {
+          "id": "slav-bf5",
+          "label": "Black plays ...c6 & ...Bf5",
+          "opponent_move_hint": "Black develops the light-squared bishop outside the pawn chain.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "c6",
+            "Nf3",
+            "Nf6",
+            "g3",
+            "Bf5",
+            "Bg2",
+            "e6",
+            "O-O",
+            "Nbd7",
+            "Nc3"
+          ],
+          "plan": "Because Black's c8 bishop left b7 behind, use Qb3 or Nh4 to put immediate pressure on both b7 and the f5 bishop. Keep a pleasant central grip with Bg2 and Nc3.",
+          "key_break": "Nh4 to hunt the f5 bishop or Qb3 targeting b7"
+        }
+      ]
     },
     {
       "eco": "A10",
@@ -408,7 +1073,104 @@
         "Fianchetto on g2 to dominate the long light-square diagonal and press on the queenside.",
         "Keep flexible structures that can steer opponents out of their memorized 1.e4/1.d4 lines."
       ],
-      "pitfall": "Drifting without a central pawn break (d4 or e4), allowing Black to take over the center unchallenged."
+      "pitfall": "Drifting without a central pawn break (d4 or e4), allowing Black to take over the center unchallenged.",
+      "goal": "Control the central d5 square from the flank while keeping your d- and e-pawns flexible. You aim to steer opponents out of rote 1.e4/1.d4 lines and dominate the long light-square diagonal and queenside.",
+      "pawn_structure": "Build around c4, g3, and often e3 or d3, saving d2-d4 or b2-b4 for the right moment. Against 1...e5, you play a Reversed Sicilian with an extra tempo.",
+      "piece_squares": "Place your light-squared bishop on g2, knights on c3 and f3 (or e2 to keep the g2 diagonal unobstructed), and rooks on b1 and c1 to support queenside expansion.",
+      "level_focus": {
+        "beginner": "Stick to a clear setup — c4, Nc3, g3, Bg2, Nf3, and O-O — and remember to stake a claim in the center with d3 or d4 once castled.",
+        "improver": "Learn the Reversed Sicilian plan against 1...e5 (Rb1 + b4-b5 queenside expansion) and the central d4 break against symmetrical 1...c5.",
+        "club": "Use move-order flexibility wisely: decide when to put your knight on e2 (supporting f4 or d4 without blocking Bg2) versus f3, and time b4 or d4 accurately.",
+        "advanced": "Exploit subtle transpositions into favorable Catalan, Queen's Gambit, or Reversed Dragon structures, calibrating queenside pawn storms against Black's central counterplay."
+      },
+      "responses": [
+        {
+          "id": "reversed-sicilian",
+          "label": "Black plays 1...e5",
+          "opponent_move_hint": "Black claims central space with 1...e5, creating a Reversed Sicilian.",
+          "san_moves": [
+            "c4",
+            "e5",
+            "Nc3",
+            "Nf6",
+            "g3",
+            "d5",
+            "cxd5",
+            "Nxd5",
+            "Bg2",
+            "Nb6",
+            "Nf3",
+            "Nc6",
+            "O-O"
+          ],
+          "plan": "Swap on d5 so your g2 bishop opens fire on the long diagonal and you gain the half-open c-file. Castle short, play d3 and Be3, and expand on the queenside with a3, Rb1, and b4.",
+          "key_break": "b2-b4-b5 queenside expansion with an extra tempo"
+        },
+        {
+          "id": "symmetrical-c5",
+          "label": "Black plays 1...c5 (Symmetrical)",
+          "opponent_move_hint": "Black mirrors your flank strategy to contest d4 symmetrically.",
+          "san_moves": [
+            "c4",
+            "c5",
+            "Nc3",
+            "Nc6",
+            "g3",
+            "g6",
+            "Bg2",
+            "Bg7",
+            "Nf3",
+            "Nf6",
+            "O-O",
+            "O-O",
+            "d4"
+          ],
+          "plan": "Break the symmetry at the right moment with d4 once both sides are castled. Open lines while you hold the move advantage and press along the d- and c-files.",
+          "key_break": "d2-d4 breaking symmetry with initiative"
+        },
+        {
+          "id": "solid-e6-d5",
+          "label": "Black plays 1...e6 & ...d5",
+          "opponent_move_hint": "Black builds a solid Queen's Gambit-style center.",
+          "san_moves": [
+            "c4",
+            "e6",
+            "Nf3",
+            "d5",
+            "g3",
+            "Nf6",
+            "Bg2",
+            "Be7",
+            "O-O",
+            "O-O",
+            "b3",
+            "c5"
+          ],
+          "plan": "Develop smoothly with g3, Bg2, O-O, and a double fianchetto (b3 and Bb2) to aim both bishops straight at Black's center. Meet ...c5 by trading on d5 or keeping flexible central tension.",
+          "key_break": "Double-fianchetto pressure plus timely d2-d4"
+        },
+        {
+          "id": "indian-g6",
+          "label": "Black plays 1...Nf6 & ...g6",
+          "opponent_move_hint": "Black aims for a King's Indian or Grünfeld setup.",
+          "san_moves": [
+            "c4",
+            "Nf6",
+            "Nc3",
+            "g6",
+            "e4",
+            "d6",
+            "d4",
+            "Bg7",
+            "Nf3",
+            "O-O",
+            "Be2",
+            "e5"
+          ],
+          "plan": "Seize the full center with e4 and d4 when Black concedes it, steering into a comfortable central space advantage. Castle short and prepare queenside expansion with c4-c5 or b4.",
+          "key_break": "e2-e4 + d2-d4 seizing full central space"
+        }
+      ]
     },
     {
       "eco": "A04",
@@ -456,7 +1218,101 @@
         "Invite Black to overextend a central pawn chain, then undermine it with c4 or e4.",
         "Stay flexible and transpose into favorable Catalan or reversed-King's Indian structures."
       ],
-      "pitfall": "Being too passive in the opening and letting Black build an unchallenged center plus kingside attack."
+      "pitfall": "Being too passive in the opening and letting Black build an unchallenged center plus kingside attack.",
+      "goal": "Prioritize king safety and piece harmony from move 1, inviting Black to build a pawn center that you can later undermine from the flanks with c4, b3, or e4.",
+      "pawn_structure": "Keep your central pawns back early behind a g3-b3 double fianchetto or a Catalan-like c4-g3 frame. Strike at Black's d5 pawn with c2-c4 or e2-e4 once your king is tucked away.",
+      "piece_squares": "Knights develop to f3 and d2 (or c3 after c4), bishops dominate the long diagonals from g2 and b2, and rooks support central breaks from c1 and e1.",
+      "level_focus": {
+        "beginner": "Follow a clean opening blueprint — Nf3, g3, Bg2, O-O, and then c4 or d3 — so your king is safe before the fight starts.",
+        "improver": "Do not let Black sit unchallenged in the center: follow O-O with c4 (or d3 and e4) to put real pressure on Black's d5 pawn.",
+        "club": "Choose between the double-fianchetto Réti (c4 + b3 + Bb2) and King's Indian Attack setups (d3 + Nbd2 + e4) based on where Black places the c8 bishop.",
+        "advanced": "Exploit move-order elasticity to avoid Black's preferred setups, steering smoothly into favorable Catalan, English, or Reversed Benoni positions."
+      },
+      "responses": [
+        {
+          "id": "classical-d5-e6",
+          "label": "Black plays 1...d5 & ...e6",
+          "opponent_move_hint": "Black stakes a classical pawn on d5 and backs it up solidly with ...e6.",
+          "san_moves": [
+            "Nf3",
+            "d5",
+            "g3",
+            "Nf6",
+            "Bg2",
+            "e6",
+            "O-O",
+            "Be7",
+            "c4",
+            "O-O",
+            "b3",
+            "c5"
+          ],
+          "plan": "Undermine Black's center with c4 and reinforce it with b3 and Bb2 so both bishops rake across the middle of the board. Keep flexible control over d4 and e5.",
+          "key_break": "c2-c4 combined with Bb2 + Bg2 diagonal pressure"
+        },
+        {
+          "id": "slav-wall",
+          "label": "Black builds ...c6 & ...Bf5",
+          "opponent_move_hint": "Black reinforces d5 with ...c6 and develops the bishop outside the chain.",
+          "san_moves": [
+            "Nf3",
+            "d5",
+            "g3",
+            "c6",
+            "Bg2",
+            "Bf5",
+            "O-O",
+            "e6",
+            "d3",
+            "Nf6",
+            "Nbd2",
+            "h6"
+          ],
+          "plan": "Switch smoothly into a King's Indian Attack plan: play d3, Nbd2, Qe1 or Re1, and strike with e4 to challenge Black's solid pawn wall and open lines for your pieces.",
+          "key_break": "e2-e4 break prepared by d3 and Nbd2"
+        },
+        {
+          "id": "push-d4",
+          "label": "Black pushes ...d4",
+          "opponent_move_hint": "Black tries to grab space by advancing ...d4 against your c4 strike.",
+          "san_moves": [
+            "Nf3",
+            "d5",
+            "c4",
+            "d4",
+            "b4",
+            "f6",
+            "e3",
+            "e5",
+            "c5",
+            "dxe3",
+            "fxe3"
+          ],
+          "plan": "Answer ...d4 aggressively with b4 and e3 to chip away at Black's overextended pawn spearhead. You open lines on both flanks while Black's king is still uncastled.",
+          "key_break": "b2-b4 and e2-e3 undermining the d4 pawn"
+        },
+        {
+          "id": "symmetrical-c5",
+          "label": "Black plays 1...c5",
+          "opponent_move_hint": "Black claims d4 immediately with the c-pawn.",
+          "san_moves": [
+            "Nf3",
+            "c5",
+            "g3",
+            "Nc6",
+            "Bg2",
+            "g6",
+            "O-O",
+            "Bg7",
+            "c4",
+            "Nf6",
+            "Nc3",
+            "O-O"
+          ],
+          "plan": "Transpose calmly into a healthy Symmetrical English where your extra move lets you choose the ideal moment for d4 or a3-b4 queenside play.",
+          "key_break": "Timely d2-d4 or a3-b4 expansion"
+        }
+      ]
     },
     {
       "eco": "C47",
@@ -506,7 +1362,83 @@
         "Keep symmetrical, low-blunder positions where sound tactics and endgame technique decide.",
         "Prepare d4 or Bb5 to create concrete central tension once castled."
       ],
-      "pitfall": "Copying moves passively without looking for a concrete break, drifting into a lifeless position."
+      "pitfall": "Copying moves passively without looking for a concrete break, drifting into a lifeless position.",
+      "goal": "Develop all four minor pieces cleanly with minimal risk, castle early, and then use your extra tempo to create concrete central tension with Bb5 or d4.",
+      "pawn_structure": "Start with a healthy symmetrical e4-vs-e5 center, then either open the center with d4 (Scotch Four Knights) or build steadily with d3, c3, and an eventual d4 or f4 break.",
+      "piece_squares": "Knights on f3 and c3 guard the center, light-squared bishop pressures c6 from b5 (or aims at f7 from c4), and the c1 bishop often pins f6 from g5 once Black castles.",
+      "level_focus": {
+        "beginner": "Develop both knights before bishops, castle early, and watch out for the common fork trick (...Nxe4 Nxe4 ...d5) before it happens.",
+        "improver": "Break symmetry with purpose: play Bg5 and Nd5 in the Spanish Four Knights, or open the center immediately with 4. d4 in the Scotch Four Knights.",
+        "club": "Know how to meet the tricky 4...Nd4 Rubinstein counter without losing a pawn or initiative, and use the bishop pair or central space cleanly.",
+        "advanced": "Create subtle imbalances in quiet Spanish Four Knights lines using Ne2-g3, c3, and h3, avoiding sterile symmetrical liquidations."
+      },
+      "responses": [
+        {
+          "id": "spanish-bb4",
+          "label": "Black plays 4...Bb4 (Double Spanish)",
+          "opponent_move_hint": "Black mirrors your bishop pin and castles kingside.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Nc3",
+            "Nf6",
+            "Bb5",
+            "Bb4",
+            "O-O",
+            "O-O",
+            "d3",
+            "d6",
+            "Bg5"
+          ],
+          "plan": "Develop smoothly with d3 and Bg5, threatening Nd5 to shatter Black's kingside pawn shield. Keep the tension and force Black to concede a structural weakness.",
+          "key_break": "Bg5 pin followed by Nd5 pressure on f6"
+        },
+        {
+          "id": "rubinstein-nd4",
+          "label": "Black plays 4...Nd4 (Rubinstein)",
+          "opponent_move_hint": "Black leaps into d4 immediately to challenge your b5 bishop and break symmetry.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Nc3",
+            "Nf6",
+            "Bb5",
+            "Nd4",
+            "Ba4",
+            "Bc5",
+            "Nxe5",
+            "O-O"
+          ],
+          "plan": "Sidestep with Ba4 and snatch the e5 pawn only when ready to castle immediately and return material on good terms if needed. Prioritize O-O and d3 to keep your king safe.",
+          "key_break": "Rapid O-O and d2-d3 consolidating the center"
+        },
+        {
+          "id": "scotch-four-knights",
+          "label": "Open center with 4. d4",
+          "opponent_move_hint": "Black captures 4...exd4 and develops 5...Bb4 to pin your c3 knight.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Nc3",
+            "Nf6",
+            "d4",
+            "exd4",
+            "Nxd4",
+            "Bb4",
+            "Nxc6",
+            "bxc6",
+            "Bd3"
+          ],
+          "plan": "Trade on c6 to saddle Black with doubled c-pawns, defend e4 cleanly with Bd3, and castle short. Your healthier pawn structure and active bishops give easy middlegame play.",
+          "key_break": "e4-e5 or f2-f4 after castling behind the healthier structure"
+        }
+      ]
     },
     {
       "eco": "C44",
@@ -556,7 +1488,82 @@
         "Surprise 1...e5 players with sharp central play and fast queen/bishop activity.",
         "Open lines quickly if Black reacts passively."
       ],
-      "pitfall": "Remember that c3 takes away the c3 square from your knight — you must react accurately to Black's sharp ...d5 or ...Nf6 strikes."
+      "pitfall": "Remember that c3 takes away the c3 square from your knight — you must react accurately to Black's sharp ...d5 or ...Nf6 strikes.",
+      "goal": "Prepare an immediate d2-d4 pawn push with 3. c3 so you can build a broad two-pawn center and catch 1...e5 players off guard with sharp, practical central play.",
+      "pawn_structure": "Use c3 to back up d4 alongside e4. If Black attacks e4 with ...Nf6, advance d4-d5 to gain space and disrupt Black's coordination; against ...d5, pin the c6 knight with Qa4.",
+      "piece_squares": "Because c3 is occupied by a pawn, your b1 knight develops via d2, your queen often becomes active on a4 (pinning c6), and bishops aim at the kingside from d3/c4 and f4/e3.",
+      "level_focus": {
+        "beginner": "Remember why you played 3. c3 — follow up with 4. d4 on the next move, castle safely, and do not leave your e4 pawn hanging without a concrete answer.",
+        "improver": "Learn the two main replies: meet 3...Nf6 with 4. d4 Nxe4 5. d5, and meet 3...d5 with 4. Qa4 pinning the c6 knight.",
+        "club": "Handle the tactical complications after 3...Nf6 4. d4 Nxe4 5. d5 Ne7 6. Nxe5 accurately, prioritizing piece development (Bd3, O-O) over grabbing extra pawns.",
+        "advanced": "Keep the initiative alive against accurate 3...d5 4. Qa4 f6 or 4...Nf6 lines by balancing queenside pressure with rapid kingside castling and central breaks."
+      },
+      "responses": [
+        {
+          "id": "jaenisch-nf6",
+          "label": "Black plays 3...Nf6",
+          "opponent_move_hint": "Black counterattacks e4 right away and captures it after 4. d4.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "c3",
+            "Nf6",
+            "d4",
+            "Nxe4",
+            "d5",
+            "Ne7",
+            "Nxe5",
+            "Ng6",
+            "Bd3"
+          ],
+          "plan": "Push d5 to drive the c6 knight backward, recover the e5 pawn cleanly, and develop fast with Bd3 and O-O. Your space advantage on d5 cramps Black's minor pieces.",
+          "key_break": "d4-d5 space wedge disrupting Black's development"
+        },
+        {
+          "id": "central-d5",
+          "label": "Black strikes with 3...d5",
+          "opponent_move_hint": "Black immediately hits the center before White can play d4.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "c3",
+            "d5",
+            "Qa4",
+            "f6",
+            "Bb5",
+            "Ne7",
+            "exd5",
+            "Qxd5"
+          ],
+          "plan": "Pin the c6 knight with Qa4 to defend e4 indirectly and threaten Nxe5. Follow with Bb5 and exd5 to challenge Black's uncastled king and keep active piece play.",
+          "key_break": "Qa4 + Bb5 pinning c6 before opening the center"
+        },
+        {
+          "id": "quiet-bc5",
+          "label": "Black plays 3...Bc5",
+          "opponent_move_hint": "Black develops calmly without challenging d4.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "c3",
+            "Bc5",
+            "d4",
+            "exd4",
+            "cxd4",
+            "Bb4+",
+            "Nc3",
+            "Nf6"
+          ],
+          "plan": "Seize the full pawn center with d4 and cxd4! After ...Bb4+, block cleanly with Nc3 (or Bd2) and push forward with your mobile d4-e4 pawn duo.",
+          "key_break": "d2-d4 winning the full two-pawn center with tempo"
+        }
+      ]
     },
     {
       "eco": "C23",
@@ -604,7 +1611,81 @@
         "Avoid Petroff defenses and steer into flexible Italian or Vienna-style attacks.",
         "Keep f7 under pressure from move 2."
       ],
-      "pitfall": "Allowing Black an easy ...d5 central equalizer if you don't defend e4 and d5 carefully."
+      "pitfall": "Allowing Black an easy ...d5 central equalizer if you don't defend e4 and d5 carefully.",
+      "goal": "Put immediate pressure on f7 with 2. Bc4 while keeping your f-pawn unblocked and sidestepping Petrov Defense lines. You aim for flexible transitions into Italian, Vienna, or f4 kingside attacks.",
+      "pawn_structure": "Support e4 calmly with d3 (or c3) while reserving f2-f4 for the right moment. Keep your center sturdy against Black's ...c6 and ...d5 push.",
+      "piece_squares": "Bishop starts on c4 and retreats to b3 if challenged by ...d5; knights develop to f3 and c3 (or d2), and the king castles short before opening lines.",
+      "level_focus": {
+        "beginner": "Develop Bc4, d3, Nf3, and O-O cleanly without chasing quick Scholar's Mate tricks that leave your queen exposed.",
+        "improver": "Keep the c4 bishop alive by retreating to b3 when Black plays ...d5, and choose between c3 (Italian style) and Nc3 + f4 (Vienna style).",
+        "club": "Punish careless 2...Nf6 setups by timing d3, Nf3, and Nc3 cleanly so Black's ...d5 break leaves you with active piece targets on e5 and d5.",
+        "advanced": "Use subtle move orders (2. Bc4 Nf6 3. d3 c6 4. Nf3 d5 5. Bb3) to steer opponents away from their favorite 2. Nf3 defenses into rich positional or tactical middlegames."
+      },
+      "responses": [
+        {
+          "id": "berlin-nf6",
+          "label": "Black plays 2...Nf6 & ...c6/...d5",
+          "opponent_move_hint": "Black attacks e4 immediately and prepares a fast ...d5 central strike.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Bc4",
+            "Nf6",
+            "d3",
+            "c6",
+            "Nf3",
+            "d5",
+            "Bb3",
+            "Bd6",
+            "Nc3",
+            "O-O"
+          ],
+          "plan": "Defend e4 smoothly with d3, retreat to b3 against ...d5, and put immediate pressure on Black's center with Nc3, O-O, and Bg5. If Black overextends, the d5 and e5 pawns become targets.",
+          "key_break": "Central pressure on d5 and e5 with Nc3 and Bg5"
+        },
+        {
+          "id": "classical-bc5",
+          "label": "Black mirrors with 2...Bc5",
+          "opponent_move_hint": "Black develops harmoniously to c5 before committing the knights.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Bc4",
+            "Bc5",
+            "Nf3",
+            "Nc6",
+            "c3",
+            "Nf6",
+            "d3",
+            "d6",
+            "O-O",
+            "a6"
+          ],
+          "plan": "Transition comfortably into a Giuoco Pianissimo setup with Nf3, c3, d3, and O-O. Enjoy a familiar, well-structured middlegame with zero Petrov headaches.",
+          "key_break": "c2-c3 and d3-d4 or Nbd2-f1-g3 kingside play"
+        },
+        {
+          "id": "knight-nc6",
+          "label": "Black plays 2...Nc6",
+          "opponent_move_hint": "Black protects e5 with the queenside knight.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Bc4",
+            "Nc6",
+            "Nc3",
+            "Nf6",
+            "d3",
+            "Bc5",
+            "f4",
+            "d6",
+            "Nf3",
+            "Bg4"
+          ],
+          "plan": "Switch directly into a favorable Vienna setup with Nc3, d3, and f4. Open the f-file once developed and aim your rooks and bishops directly at Black's castled king.",
+          "key_break": "f2-f4 opening the f-file for a kingside initiative"
+        }
+      ]
     },
     {
       "eco": "C30",
@@ -651,7 +1732,103 @@
         "Create a rapid lead in development aimed directly at Black's f7 square.",
         "Keep the position sharp and tactical before Black can castle safely."
       ],
-      "pitfall": "Leaving the e1-h4 diagonal open to ...Qh4+ without preparation, or letting the attack fizzle while simply down a pawn."
+      "pitfall": "Leaving the e1-h4 diagonal open to ...Qh4+ without preparation, or letting the attack fizzle while simply down a pawn.",
+      "goal": "Sacrifice the f-pawn on move 2 to deflect Black's central e5 pawn, build an imposing d4-e4 center, and rip open the f-file for a relentless attack against f7.",
+      "pawn_structure": "Trade your f-pawn for central dominance (d4 + e4) and an open f-file. Recovering the f4 pawn with Bxf4 is often secondary to maintaining a fierce lead in development.",
+      "piece_squares": "Knight on f3 stops ...Qh4+, bishop on c4 targets f7, queen and c1 bishop clear the back rank quickly, and castling short puts the f1 rook straight onto the half-open f-file.",
+      "level_focus": {
+        "beginner": "Always play 3. Nf3 after 2...exf4 to stop ...Qh4+, then push d4, develop Bc4, and castle short so your rook joins the attack.",
+        "improver": "Focus on speed rather than grabbing back the f4 pawn immediately: open lines, aim at f7, and keep Black's king stuck in the center.",
+        "club": "Prepare solid answers to Black's three main replies — 3...g5, 3...d5 (Fischer/Modern), and 2...Bc5 (Declined) — so you never lose momentum.",
+        "advanced": "Navigate sharp tactical lines (such as 3...g5 4. Bc4 or 4. h4 and 2...d5 Falkbeer) with concrete calculation, knowing when to sacrifice a second piece and when to regain material cleanly."
+      },
+      "responses": [
+        {
+          "id": "accepted-g5",
+          "label": "Black clings to f4 with 3...g5",
+          "opponent_move_hint": "Black accepts the gambit and defends the extra pawn aggressively with ...g5.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "f4",
+            "exf4",
+            "Nf3",
+            "g5",
+            "Bc4",
+            "Bg7",
+            "O-O",
+            "d6",
+            "d4",
+            "h6"
+          ],
+          "plan": "Castle fast, seize the center with d4, and aim every piece at f7 and Black's weakened kingside. Use c3 or g3 later to crack open the f-file and expose Black's king.",
+          "key_break": "d2-d4 and g2-g3 ripping open the f-file"
+        },
+        {
+          "id": "fischer-d5",
+          "label": "Black counters with 3...d5",
+          "opponent_move_hint": "Black returns the initiative in the center to develop fast and avoid kingside weaknesses.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "f4",
+            "exf4",
+            "Nf3",
+            "d5",
+            "exd5",
+            "Nf6",
+            "Bb5+",
+            "c6",
+            "dxc6",
+            "bxc6",
+            "Bc4"
+          ],
+          "plan": "Capture on d5 and disrupt Black's structure with Bb5+ before tucking the bishop onto the active a2-g8 diagonal. Develop d4, O-O, and Nc3 with strong central control.",
+          "key_break": "Bb5+ damaging Black's queenside before seizing d4"
+        },
+        {
+          "id": "declined-bc5",
+          "label": "Black declines with 2...Bc5",
+          "opponent_move_hint": "Black refuses the pawn and prevents White from castling short immediately.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "f4",
+            "Bc5",
+            "Nf3",
+            "d6",
+            "c3",
+            "Nf6",
+            "d4",
+            "exd4",
+            "cxd4",
+            "Bb4+"
+          ],
+          "plan": "Build a strong center with c3 and d4 to push Black's c5 bishop back and reclaim castling rights. Once the bishop retreats, your central pawns and open f-file take over.",
+          "key_break": "c2-c3 and d2-d4 driving back the c5 bishop"
+        },
+        {
+          "id": "falkbeer-d5",
+          "label": "Black plays 2...d5 (Falkbeer)",
+          "opponent_move_hint": "Black counter-gambits immediately in the center.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "f4",
+            "d5",
+            "exd5",
+            "e4",
+            "d3",
+            "Nf6",
+            "dxe4",
+            "Nxe4",
+            "Nf3",
+            "Bc5"
+          ],
+          "plan": "Accept on d5 and immediately challenge Black's advanced e4 wedge with d3. Develop smoothly with Nf3, Qe2 (or Be3), and neutralize Black's active pieces while keeping a healthy structure.",
+          "key_break": "d2-d3 undermining Black's advanced e4 pawn"
+        }
+      ]
     },
     {
       "eco": "A45",
@@ -698,7 +1875,99 @@
         "Play for clear structural imbalances (center control vs. Black's bishop pair).",
         "Keep positions practical and concrete right out of the opening."
       ],
-      "pitfall": "Trading Bxf6 automatically when Black welcomes the open e-file and bishop pair without getting central compensation."
+      "pitfall": "Trading Bxf6 automatically when Black welcomes the open e-file and bishop pair without getting central compensation.",
+      "goal": "Steer 1...Nf6 players out of their Nimzo-Indian, Grünfeld, and King's Indian preparation on move 2. You aim for clear, practical structural imbalances and direct middlegame plans.",
+      "pawn_structure": "Decide early whether to trade Bxf6 (creating doubled f-pawns for Black and a steady light-square blockade) or retreat Bf4/Bh4 to build a flexible e3-c3-d4 or f3-e4 center.",
+      "piece_squares": "Keep your c1 bishop active on g5 or f4, place pawns on dark squares if you trade off the dark-squared bishop, and coordinate Nc3, e3/e4, and Qd2 for quick development.",
+      "level_focus": {
+        "beginner": "Understand the main threat of 2. Bg5 — doubling Black's pawns with Bxf6 — and retreat cleanly to f4 if Black plays 2...Ne4.",
+        "improver": "Learn how to respond to Black's three main replies (2...Ne4, 2...d5, and 2...e6) without falling behind in development.",
+        "club": "Avoid automatic Bxf6 captures when Black gets easy open lines and the bishop pair; instead, time Bxf6 when your center and light-square blockade truly shine.",
+        "advanced": "Master concrete sharp lines like 2...Ne4 3. Bf4 c5 4. f3 and 2...c5 3. d5 Qb6 4. Nc3, turning early asymmetry into sustained practical pressure."
+      },
+      "responses": [
+        {
+          "id": "jump-ne4",
+          "label": "Black plays 2...Ne4",
+          "opponent_move_hint": "Black moves the knight right away to avoid doubled pawns and question your bishop.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "Bg5",
+            "Ne4",
+            "Bf4",
+            "d5",
+            "f3",
+            "Nf6",
+            "Nc3",
+            "c5",
+            "e3",
+            "Nc6"
+          ],
+          "plan": "Drop back to f4 and chase the knight with f3 before building a broad center with Nc3, e3 (or e4), and Qd2. You gain useful central control while Black spends extra moves with the knight.",
+          "key_break": "f2-f3 followed by e3-e4 central expansion"
+        },
+        {
+          "id": "classical-d5",
+          "label": "Black plays 2...d5",
+          "opponent_move_hint": "Black claims the center directly and invites 3. Bxf6.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "Bg5",
+            "d5",
+            "e3",
+            "c5",
+            "Bxf6",
+            "gxf6",
+            "dxc5",
+            "e6",
+            "c4"
+          ],
+          "plan": "Trade on f6 at a favorable moment to fracture Black's structure, then challenge d5 with c4 and develop quickly. Keep the center lively so Black's awkward king feels the draft.",
+          "key_break": "Bxf6 followed by c2-c4 undermining d5"
+        },
+        {
+          "id": "solid-e6",
+          "label": "Black plays 2...e6",
+          "opponent_move_hint": "Black opens the queen to recapture on f6 without doubling pawns.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "Bg5",
+            "e6",
+            "e4",
+            "h6",
+            "Bxf6",
+            "Qxf6",
+            "c3",
+            "d6",
+            "Bd3"
+          ],
+          "plan": "Claim the full e4-d4 pawn center immediately since Black conceded e4. After ...h6 Bxf6 Qxf6, reinforce d4 with c3, develop smoothly, and use your space advantage.",
+          "key_break": "Immediate e2-e4 claiming a full two-pawn center"
+        },
+        {
+          "id": "aggressive-c5",
+          "label": "Black plays 2...c5",
+          "opponent_move_hint": "Black strikes immediately at d4 and often eyes b2 with ...Qb6.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "Bg5",
+            "c5",
+            "d5",
+            "Qb6",
+            "Nc3",
+            "Qxb2",
+            "Bd2",
+            "Qb6",
+            "e4"
+          ],
+          "plan": "Push d5 to gain space and ignore the poisoned b2 pawn with Nc3 and Bd2. If Black grabs b2, you gain massive development and central control with e4, Rb1, and Nf3.",
+          "key_break": "d4-d5 + e2-e4 seizing huge central development"
+        }
+      ]
     },
     {
       "eco": "D05",
@@ -748,7 +2017,86 @@
         "Once e4 lands, your c1 bishop springs to life and your pieces aim directly at Black's castled king.",
         "Minimize early tactical risk while keeping a clear middlegame plan."
       ],
-      "pitfall": "Never achieving the e4 break — without it, your c1 bishop stays trapped behind the e3 pawn."
+      "pitfall": "Never achieving the e4 break — without it, your c1 bishop stays trapped behind the e3 pawn.",
+      "goal": "Set up a compact, low-risk d4-e3-c3 formation that safely castles early and unleashes a timed e3-e4 central break to wake up every piece toward Black's kingside.",
+      "pawn_structure": "Build the classic c3-d4-e3 pawn triangle and keep the center rock solid until your pieces are coiled for e3-e4. After e4, open lines favor your d3 bishop and c1 bishop.",
+      "piece_squares": "Knights belong on f3 and d2 (supporting e4), light-squared bishop aims at h7 from d3, queen often steps to e2, and the f1 rook lands on e1 to back up the e4 push.",
+      "level_focus": {
+        "beginner": "Complete the core Colle blueprint — d4, Nf3, e3, Bd3, c3, Nbd2, and O-O — and then look for the e3-e4 break so your c1 bishop joins the game.",
+        "improver": "Do not play automatically when Black puts the bishop on f5; trade dark-squared/light-squared bishops thoughtfully and still aim for e4 or c4.",
+        "club": "Choose between the classical Colle (c3 + e4) and the Colle-Zukertort (b3 + Bb2 + Ne5) depending on whether Black plays ...c5 or ...g6.",
+        "advanced": "Time the e3-e4 break cleanly with Re1, Qe2, and dxc5 only when Black cannot lock the center or trade off your attacking pieces on favorable terms."
+      },
+      "responses": [
+        {
+          "id": "classical-e6-c5",
+          "label": "Black plays ...e6 & ...c5",
+          "opponent_move_hint": "Black sets up a classical Queen's Gambit Declined counter with ...c5 and ...Nc6.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "Nf3",
+            "Nf6",
+            "e3",
+            "e6",
+            "Bd3",
+            "c5",
+            "c3",
+            "Nc6",
+            "Nbd2",
+            "Bd6",
+            "O-O",
+            "O-O"
+          ],
+          "plan": "Complete castling, play Re1 (or Qe2), and time dxc5 Bxc5 followed by e3-e4. Once e4 lands, your c1 bishop springs into action and your d3 bishop aims straight at h7.",
+          "key_break": "dxc5 followed by e3-e4 unleashing the c1 bishop"
+        },
+        {
+          "id": "active-bf5",
+          "label": "Black plays ...Bf5 before ...e6",
+          "opponent_move_hint": "Black brings the light-squared bishop outside the pawn chain to contest e4.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "Nf3",
+            "Nf6",
+            "e3",
+            "Bf5",
+            "Bd3",
+            "Bxd3",
+            "Qxd3",
+            "e6",
+            "O-O",
+            "c5",
+            "c3",
+            "Nc6"
+          ],
+          "plan": "Challenge the f5 bishop right away with Bd3 so it cannot dominate e4. After ...Bxd3 Qxd3, your queen helps prepare Nbd2 and e3-e4 while keeping a solid structure.",
+          "key_break": "Bd3 neutralizing Black's f5 bishop before pushing e3-e4"
+        },
+        {
+          "id": "fianchetto-g6",
+          "label": "Black fianchettoes (...g6 & ...Bg7)",
+          "opponent_move_hint": "Black avoids ...d5 and aims to counterattack the center from the g7 diagonal.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "Nf3",
+            "g6",
+            "e3",
+            "Bg7",
+            "Bd3",
+            "O-O",
+            "O-O",
+            "d6",
+            "c3",
+            "Nbd7",
+            "e4"
+          ],
+          "plan": "Seize central space immediately with e4 since Black has not staked a pawn on d5. Follow with Re1, Nbd2, and h3 to keep a strong, well-protected center.",
+          "key_break": "Uncontested e3-e4 seizing full central control"
+        }
+      ]
     },
     {
       "eco": "B20",
@@ -815,7 +2163,103 @@
         "Use the half-open c-file for rooks and queenside counterplay.",
         "Create rich imbalances to play for a win with Black rather than settling for symmetry."
       ],
-      "pitfall": "Falling behind in development or leaving your king stuck in the center while White launches a fast kingside attack."
+      "pitfall": "Falling behind in development or leaving your king stuck in the center while White launches a fast kingside attack.",
+      "goal": "Fight asymmetrically from move 1 by trading a flank c-pawn for White's central d-pawn, securing a 2-to-1 central pawn majority, the half-open c-file, and dynamic winning chances with Black.",
+      "pawn_structure": "In the Open Sicilian, keep a resilient d6-e6 (or d6-e5) center while launching queenside play with ...a6, ...b5, and ...Rc8. Against Anti-Sicilians, strike back cleanly with ...d5 or ...e5.",
+      "piece_squares": "Knights belong on f6 and c6 (or d7 in Najdorf setups), rooks pressure the half-open c-file, and the light-squared bishop often activates on b7 or e6 once the king is safe.",
+      "level_focus": {
+        "beginner": "Develop your knights and bishops quickly, castle safely, and remember to use the half-open c-file for your rook rather than pushing flank pawns without development.",
+        "improver": "Have a clear plan against both the Open Sicilian (using ...Rc8, ...b5, and ...d5) and common Anti-Sicilians like the Alapin (2. c3) and Closed (2. Nc3).",
+        "club": "Balance king safety against counterplay: learn when to answer White's kingside storm with a timely ...d5 central break or an exchange sacrifice on c3.",
+        "advanced": "Master concrete move-order nuances across Open Sicilian structures (Najdorf/Classical/Sveshnikov) and punish passive Anti-Sicilians by seizing d4 or equalizing actively with ...d5."
+      },
+      "responses": [
+        {
+          "id": "open-sicilian",
+          "label": "White plays 2. Nf3 & 3. d4 (Open)",
+          "opponent_move_hint": "White opens the center immediately, aiming for rapid development and kingside play.",
+          "san_moves": [
+            "e4",
+            "c5",
+            "Nf3",
+            "d6",
+            "d4",
+            "cxd4",
+            "Nxd4",
+            "Nf6",
+            "Nc3",
+            "a6",
+            "Be2",
+            "e5",
+            "Nb3"
+          ],
+          "plan": "Take control of the center with ...e5 (or ...e6), complete development with ...Be7, ...Be6, and ...O-O, and use the c-file and ...b5 for queenside counterplay.",
+          "key_break": "Central ...d6-d5 break or queenside ...b5 expansion"
+        },
+        {
+          "id": "alapin-c3",
+          "label": "White plays 2. c3 (Alapin)",
+          "opponent_move_hint": "White avoids Open Sicilian theory to build a classical d4+e4 center.",
+          "san_moves": [
+            "e4",
+            "c5",
+            "c3",
+            "d5",
+            "exd5",
+            "Qxd5",
+            "d4",
+            "Nf6",
+            "Nf3",
+            "e6",
+            "Be2",
+            "Nc6"
+          ],
+          "plan": "Counter in the center right away with 2...d5 (or 2...Nf6) so White never gets a free two-pawn center. Develop smoothly around the d4 pawn and keep pressure on White's center.",
+          "key_break": "Immediate 2...d5 breaking White's center before it forms"
+        },
+        {
+          "id": "closed-nc3",
+          "label": "White plays 2. Nc3 (Closed)",
+          "opponent_move_hint": "White keeps the center closed and fianchettoes on g2 for a slow kingside buildup.",
+          "san_moves": [
+            "e4",
+            "c5",
+            "Nc3",
+            "Nc6",
+            "g3",
+            "g6",
+            "Bg2",
+            "Bg7",
+            "d3",
+            "d6",
+            "Be3",
+            "e5"
+          ],
+          "plan": "Fianchetto on g7, clamp down on the d4 square with ...Nc6 and ...e5 (or ...Rb8 and ...b5), and beat White to the punch on the queenside before White's f4 attack gets rolling.",
+          "key_break": "Queenside ...Rb8 + ...b5-b4 expansion"
+        },
+        {
+          "id": "rossolimo-bb5",
+          "label": "White plays 3. Bb5 (Rossolimo)",
+          "opponent_move_hint": "White threatens to double your c-pawns after 2...Nc6.",
+          "san_moves": [
+            "e4",
+            "c5",
+            "Nf3",
+            "Nc6",
+            "Bb5",
+            "g6",
+            "O-O",
+            "Bg7",
+            "Re1",
+            "Nf6",
+            "c3",
+            "O-O"
+          ],
+          "plan": "Fianchetto comfortably with ...g6 and ...Bg7; if White takes on c6, your bishop pair and central control easily compensate for the doubled pawns. Prepare ...d5 to free your position.",
+          "key_break": "Timely ...d7-d5 central counter after ...Bg7 and ...O-O"
+        }
+      ]
     },
     {
       "eco": "B10",
@@ -883,7 +2327,103 @@
         "Maintain a rock-solid pawn structure with fewer weaknesses in the endgame.",
         "Undermine White's space with a timely ...c5 break once your pieces are developed."
       ],
-      "pitfall": "Playing passively without ever striking back with ...c5 or ...f6, letting White suffocate you on the kingside."
+      "pitfall": "Playing passively without ever striking back with ...c5 or ...f6, letting White suffocate you on the kingside.",
+      "goal": "Challenge White's e4 pawn with a sturdy ...c6-...d5 foundation while developing your light-squared bishop outside the pawn chain. You aim for rock-solid structures, active counterbreaks, and favorable endgames.",
+      "pawn_structure": "Maintain a clean pawn skeleton with minimal weaknesses. Against the Advance (3. e5), immediately undermine d4 with ...c5; against Classical and Exchange lines, use ...c5 or ...e5 to free your pieces.",
+      "piece_squares": "Develop the light-squared bishop to f5 (or g4) before playing ...e6, place knights on d7 and e7/f6, tuck the dark-squared bishop on e7 (or d6), and use the c-file for your rooks.",
+      "level_focus": {
+        "beginner": "Play 1...c6 and 2...d5, bring your light-squared bishop out to f5 before pushing ...e6, and castle safely before counterattacking.",
+        "improver": "Never sit passively in the Advance Variation — play ...Bf5, ...e6, and strike immediately with ...c5 to attack the base of White's d4-e5 chain.",
+        "club": "Master the different structures: play for the minority attack on the queenside in the Exchange, neutralize White's kingside space in the Advance, and trade into clean endgames in the Classical.",
+        "advanced": "Navigate sharp Advance lines (3...Bf5 and 3...c5) and Two Knights setups with concrete move orders, converting subtle endgame pawn-structure advantages."
+      },
+      "responses": [
+        {
+          "id": "advance-e5",
+          "label": "White plays 3. e5 (Advance)",
+          "opponent_move_hint": "White grabs kingside space and closes the center immediately.",
+          "san_moves": [
+            "e4",
+            "c6",
+            "d4",
+            "d5",
+            "e5",
+            "Bf5",
+            "Nf3",
+            "e6",
+            "Be2",
+            "c5",
+            "Be3",
+            "cxd4",
+            "Nxd4"
+          ],
+          "plan": "Bring the bishop out to f5, shore up the chain with ...e6, and strike straight at White's d4 base with ...c5. Develop ...Nc6 and ...Nge7 to pressure both d4 and e5.",
+          "key_break": "...c6-c5 undermining White's d4-e5 pawn chain"
+        },
+        {
+          "id": "classical-nc3",
+          "label": "White plays 3. Nc3 (Classical)",
+          "opponent_move_hint": "White defends e4 naturally and invites 3...dxe4 4. Nxe4.",
+          "san_moves": [
+            "e4",
+            "c6",
+            "d4",
+            "d5",
+            "Nc3",
+            "dxe4",
+            "Nxe4",
+            "Bf5",
+            "Ng3",
+            "Bg6",
+            "Nf3",
+            "Nd7"
+          ],
+          "plan": "Capture on e4, activate the bishop via ...Bf5-g6, and play ...Nd7 before ...Ngf6 to avoid doubled f-pawns. Castle safely and prepare ...c5 or ...e5 for complete equality.",
+          "key_break": "Smooth ...c5 or ...e5 break leading to strong endgames"
+        },
+        {
+          "id": "exchange-exd5",
+          "label": "White plays 3. exd5 (Exchange)",
+          "opponent_move_hint": "White clarifies the center early, creating a Carlsbad-style pawn structure.",
+          "san_moves": [
+            "e4",
+            "c6",
+            "d4",
+            "d5",
+            "exd5",
+            "cxd5",
+            "Bd3",
+            "Nc6",
+            "c3",
+            "Nf6",
+            "Bf4",
+            "Bg4"
+          ],
+          "plan": "Develop freely with ...Nc6, ...Nf6, ...Bg4, and ...e6 — your light-squared bishop has no trouble at all. Aim for queenside play on the c-file and a clean minority attack (...b5-b4).",
+          "key_break": "Queenside ...b5-b4 minority attack along the open c-file"
+        },
+        {
+          "id": "two-knights",
+          "label": "White plays 2. Nf3 & 3. Nc3",
+          "opponent_move_hint": "White develops both knights quickly and postpones d4.",
+          "san_moves": [
+            "e4",
+            "c6",
+            "Nf3",
+            "d5",
+            "Nc3",
+            "Bg4",
+            "h3",
+            "Bxf3",
+            "Qxf3",
+            "e6",
+            "d4",
+            "Nf6"
+          ],
+          "plan": "Pin the f3 knight with ...Bg4 and happily trade ...Bxf3 to keep a rock-solid dark-square fortress (...e6, ...Nf6, ...Be7). Counterattack White's center later with ...c5.",
+          "key_break": "Solid dark-square blockade followed by ...c5"
+        }
+      ]
     },
     {
       "eco": "C00",
@@ -952,7 +2492,102 @@
         "Counterattack the base of White's pawn chain immediately with ...c5 (and later ...f6).",
         "Aim for active queenside counterplay and favorable pawn-structure endgames."
       ],
-      "pitfall": "Leaving your c8 light-squared bishop permanently entombed behind e6 — look for ways to trade it (...Ba6) or activate it."
+      "pitfall": "Leaving your c8 light-squared bishop permanently entombed behind e6 — look for ways to trade it (...Ba6) or activate it.",
+      "goal": "Meet 1. e4 with a resilient ...e6-...d5 chain that blunts White's center, then counterattack the base of White's pawn structure with ...c5 and ...f6 for active queenside and central play.",
+      "pawn_structure": "Build the classic ...e6-...d5 chain and immediately target White's d4 square with ...c5 (and later the e5 spearhead with ...f6). Watch out for leaving your c8 bishop hemmed in behind e6.",
+      "piece_squares": "Pressure d4 with ...Nc6 and ...Qb6, reroute the f6 knight via d7-b6 or e7-f5, and activate or trade the c8 bishop via ...Bd7-b5 or ...b6-...Ba6.",
+      "level_focus": {
+        "beginner": "Play 1...e6 and 2...d5, immediately follow with ...c5 whenever White pushes e5, and develop your pieces toward d4 while castling safely.",
+        "improver": "Learn to solve the c8 bishop problem — trade it off via ...Bd7-b5 or ...Ba6, or open lines for it with ...f6 — while keeping relentless pressure on d4.",
+        "club": "Master all four White tries (Advance, Classical/Winawer, Tarrasch, and Exchange), knowing when to capture on d4 and when to maintain central tension.",
+        "advanced": "Balance king safety against dynamic central strikes (...f6, ...c5, ...Nge7-f5), exploiting White's overextended center and steering favorable closed structures into strong endgames."
+      },
+      "responses": [
+        {
+          "id": "advance-e5",
+          "label": "White plays 3. e5 (Advance)",
+          "opponent_move_hint": "White locks the center early to grab space on the kingside.",
+          "san_moves": [
+            "e4",
+            "e6",
+            "d4",
+            "d5",
+            "e5",
+            "c5",
+            "c3",
+            "Nc6",
+            "Nf3",
+            "Qb6",
+            "a3",
+            "c4"
+          ],
+          "plan": "Strike at the base of White's chain immediately with ...c5, ...Nc6, and ...Qb6. When White plays a3, you can lock the queenside with ...c4 and reroute pieces via ...Na5 and ...Bd7, or pile onto d4 with ...Nh6-f5.",
+          "key_break": "...c7-c5 attacking d4 and later ...f7-f6 against e5"
+        },
+        {
+          "id": "classical-nc3",
+          "label": "White plays 3. Nc3 (Classical)",
+          "opponent_move_hint": "White defends e4 naturally and prepares e5 and f4.",
+          "san_moves": [
+            "e4",
+            "e6",
+            "d4",
+            "d5",
+            "Nc3",
+            "Nf6",
+            "e5",
+            "Nfd7",
+            "f4",
+            "c5",
+            "Nf3",
+            "Nc6"
+          ],
+          "plan": "Drop the knight cleanly to d7, counter immediately with ...c5 and ...Nc6, and pile onto d4 with ...Qb6 or ...cxd4. Save ...f6 for once your pieces are ready to blow open the center.",
+          "key_break": "...c5 and ...f6 dismantling White's e5-f4 pawn wedge"
+        },
+        {
+          "id": "tarrasch-nd2",
+          "label": "White plays 3. Nd2 (Tarrasch)",
+          "opponent_move_hint": "White avoids the Winawer pin and keeps c3 available to support d4.",
+          "san_moves": [
+            "e4",
+            "e6",
+            "d4",
+            "d5",
+            "Nd2",
+            "c5",
+            "exd5",
+            "Qxd5",
+            "Ngf3",
+            "cxd4",
+            "Bc4",
+            "Qd6"
+          ],
+          "plan": "Meet 3. Nd2 actively with 3...c5 to avoid getting squeezed. Recapture with ...Qxd5 (or ...exd5), trade off White's d4 pawn, and enjoy easy piece development for all your minor pieces.",
+          "key_break": "Immediate 3...c5 liquidating White's center"
+        },
+        {
+          "id": "exchange-exd5",
+          "label": "White plays 3. exd5 (Exchange)",
+          "opponent_move_hint": "White opens the e-file immediately for a symmetrical, low-tension game.",
+          "san_moves": [
+            "e4",
+            "e6",
+            "d4",
+            "d5",
+            "exd5",
+            "exd5",
+            "Nf3",
+            "Nf6",
+            "Bd3",
+            "Bd6",
+            "O-O",
+            "O-O"
+          ],
+          "plan": "Welcome the free diagonal for your c8 bishop! Develop cleanly with ...Nf6, ...Bd6, ...Bg4, and ...Nc6, then create subtle imbalances with ...c6/...Qc7 or opposite-side castling.",
+          "key_break": "Active development of the c8 bishop and ...c6/...Bg4 pressure"
+        }
+      ]
     },
     {
       "eco": "B01",
@@ -1004,7 +2639,81 @@
         "Develop your light-squared bishop outside the pawn chain (...Bf5 or ...Bg4) before closing with ...e6.",
         "Build a sturdy Caro-Kann-like fortress (...c6, ...e6) with easy piece development."
       ],
-      "pitfall": "Moving the queen repeatedly to unsafe squares and falling far behind in development."
+      "pitfall": "Moving the queen repeatedly to unsafe squares and falling far behind in development.",
+      "goal": "Eliminate White's e4 pawn on move 1 to simplify the center, avoid deep 1...e5 theory, and settle into a resilient Caro-Kann-style fortress with your light-squared bishop developed outside the pawn chain.",
+      "pawn_structure": "Build a rock-solid ...c6 and ...e6 pawn wall once your c8 bishop is active on f5 or g4. Later breaks with ...c5 or ...e5 challenge White's remaining d4 pawn.",
+      "piece_squares": "Retreat the queen safely to a5 (or d6) after Nc3, place the light-squared bishop on f5 or g4 before ...e6, knights on f6 and d7, and castle either short or long safely.",
+      "level_focus": {
+        "beginner": "Retreat your queen to a safe square like a5 right after 3. Nc3, bring your c8 bishop out before playing ...e6, and avoid chasing pawns with your queen.",
+        "improver": "Build the sturdy ...c6-...e6-...Bf5-...Nf6-...Nd7 setup so your queen stays safe and your structure has zero holes.",
+        "club": "Watch for tactical threats on d5 and b7 (such as Bd2 discovering an attack on Qa5), and time ...c5 or ...O-O-O cleanly based on White's setup.",
+        "advanced": "Choose thoughtfully between 3...Qa5, 3...Qd6, and 2...Nf6 lines, using piece coordination and superior endgame pawn structure to neutralize White's early lead in development."
+      },
+      "responses": [
+        {
+          "id": "classical-nc3-qa5",
+          "label": "White plays 3. Nc3 & 4. d4",
+          "opponent_move_hint": "White gains tempo on your queen and builds a classical center.",
+          "san_moves": [
+            "e4",
+            "d5",
+            "exd5",
+            "Qxd5",
+            "Nc3",
+            "Qa5",
+            "d4",
+            "Nf6",
+            "Nf3",
+            "c6",
+            "Bc4",
+            "Bf5"
+          ],
+          "plan": "Tuck the queen on a5, support a retreat path with ...c6, and bring the bishop out to f5 before playing ...e6. Complete development smoothly with ...Nbd7, ...Be7, and ...O-O.",
+          "key_break": "Solid ...c6 + ...Bf5 + ...e6 fortress followed by ...c5"
+        },
+        {
+          "id": "quiet-nf3",
+          "label": "White delays Nc3 with 3. Nf3",
+          "opponent_move_hint": "White develops the kingside knight first instead of kicking your queen immediately.",
+          "san_moves": [
+            "e4",
+            "d5",
+            "exd5",
+            "Qxd5",
+            "Nf3",
+            "Bg4",
+            "Be2",
+            "Nc6",
+            "d4",
+            "O-O-O",
+            "c4",
+            "Qf5"
+          ],
+          "plan": "Take advantage of the extra tempo to pin the f3 knight with ...Bg4, develop ...Nc6, and prepare ...O-O-O for fast counterpressure straight down the d-file against White's d4 pawn.",
+          "key_break": "...Bg4 + ...O-O-O aiming directly at White's d4 pawn"
+        },
+        {
+          "id": "declined-d4",
+          "label": "White plays 2. d4 (Blackmar-Diemer)",
+          "opponent_move_hint": "White avoids 2. exd5 and offers the e4 pawn for fast gambit development.",
+          "san_moves": [
+            "e4",
+            "d5",
+            "d4",
+            "dxe4",
+            "Nc3",
+            "Nf6",
+            "f3",
+            "exf3",
+            "Nxf3",
+            "Bf5",
+            "Bc4",
+            "e6"
+          ],
+          "plan": "Accept the pawn calmly, bring your light-squared bishop out to f5 (or g4) before playing ...e6, and castle short. Avoid greediness — develop your pieces first and your extra pawn will tell.",
+          "key_break": "...Bf5 + ...e6 + ...Be7 consolidating the extra pawn safely"
+        }
+      ]
     },
     {
       "eco": "C42",
@@ -1056,7 +2765,81 @@
         "Steer into clean, structurally sound positions that neutralize aggressive White gambits.",
         "Rely on solid piece coordination and accurate endgame technique."
       ],
-      "pitfall": "Taking 3...Nxe4 before kicking White's knight with 3...d6 — walking straight into a lost queen fork on e2/e8!"
+      "pitfall": "Taking 3...Nxe4 before kicking White's knight with 3...d6 — walking straight into a lost queen fork on e2/e8!",
+      "goal": "Counterattack White's e4 pawn right on move 2 instead of passively defending e5, steering away from Ruy Lopez and Italian attacks into disciplined, structurally sound middlegames and endgames.",
+      "pawn_structure": "Anchor a strong central pawn on d5 while keeping your pawns healthy and compact. Use ...c5 or ...c6 to contest White's d4 square and maintain full symmetry or clean counterplay.",
+      "piece_squares": "Always kick White's knight with 3...d6 before taking on e4; support the centralized e4 knight with ...d5, develop ...Be7 (or ...Bd6), ...Nc6, and ...O-O with harmonious rook play on e8.",
+      "level_focus": {
+        "beginner": "Remember the golden rule: after 3. Nxe5, ALWAYS play 3...d6 first before taking ...Nxe4, otherwise 4. Qe2 traps you into losing your knight or queen.",
+        "improver": "Stabilize your e4 knight with ...d5, develop ...Be7, ...Nc6, and ...O-O quickly, and welcome simplified middlegames where your structure shines.",
+        "club": "Prepare reliable answers to 3. d4 (Steinitz) and 3. Nc3 (Four Knights) alongside 3. Nxe5, keeping exact move orders so White never wins a free tempo.",
+        "advanced": "Master subtle equality and winning tries in the Classical 5. d4 d5 6. Bd3 Nc6 / 6...Bd6 lines, converting slight piece-activity advantages into crisp endgame wins."
+      },
+      "responses": [
+        {
+          "id": "classical-nxe5",
+          "label": "White plays 3. Nxe5 (Classical)",
+          "opponent_move_hint": "White captures e5 immediately, testing your move-order accuracy.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nf6",
+            "Nxe5",
+            "d6",
+            "Nf3",
+            "Nxe4",
+            "d4",
+            "d5",
+            "Bd3",
+            "Nc6"
+          ],
+          "plan": "Push 3...d6 first, regain the pawn with 4...Nxe4, and anchor your knight solidly with 5...d5. Develop ...Nc6, ...Be7, ...Bg4 (or ...Bf5), and ...O-O for a rock-solid position.",
+          "key_break": "...d5 anchoring e4 and ...c5 challenging White's center"
+        },
+        {
+          "id": "steinitz-d4",
+          "label": "White plays 3. d4 (Steinitz)",
+          "opponent_move_hint": "White immediately opens the center to aim for active piece play.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nf6",
+            "d4",
+            "Nxe4",
+            "Bd3",
+            "d5",
+            "Nxe5",
+            "Nd7",
+            "Nxd7",
+            "Bxd7"
+          ],
+          "plan": "Take on e4 cleanly and back up the knight with ...d5. Challenge White's active e5 knight right away with ...Nd7 so you neutralize White's initiative and finish castling smoothly.",
+          "key_break": "...Nd7 trading off White's active e5 outpost"
+        },
+        {
+          "id": "four-knights-nc3",
+          "label": "White plays 3. Nc3 (Three/Four Knights)",
+          "opponent_move_hint": "White defends e4 quietly and avoids early central exchanges.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nf6",
+            "Nc3",
+            "Nc6",
+            "Bb5",
+            "Bb4",
+            "O-O",
+            "O-O",
+            "d3",
+            "d6"
+          ],
+          "plan": "Develop smoothly into the solid Four Knights with ...Nc6, ...Bb4, and ...O-O. Keep your center sturdy with ...d6 and prepare ...Ne7-g6 or ...Bxc3 when appropriate.",
+          "key_break": "...Ne7-g6 or ...d5 neutralizing White's central pressure"
+        }
+      ]
     },
     {
       "eco": "C41",
@@ -1106,7 +2889,81 @@
         "Keep the position compact and wait for White to overextend before counterattacking the center.",
         "Avoid sharp opening traps while reaching playable middlegames."
       ],
-      "pitfall": "Getting cramped by leaving your dark-squared bishop blocked and failing to contest the center."
+      "pitfall": "Getting cramped by leaving your dark-squared bishop blocked and failing to contest the center.",
+      "goal": "Maintain a sturdy e5 central foothold with ...d6 and the flexible Hanham setup (...Nd7, ...Nf6, ...Be7), avoiding sharp opening traps while waiting for the right moment to counterattack.",
+      "pawn_structure": "Keep the e5 pawn firmly anchored behind ...d6 and ...c6 so your position remains compact and tough to crack. Typical breaks are ...exd4 (when White's pieces are misplaced), ...d5, or queenside expansion with ...b5.",
+      "piece_squares": "Knights go to f6 and d7 (supporting e5 and ready to hop to c5), bishops sit on e7 and b7 (or e6), and rooks activate on e8 and c8 after ...O-O.",
+      "level_focus": {
+        "beginner": "Support e5 safely with ...d6, develop ...Nf6, ...Be7, and ...O-O quickly, and watch out for early sacrifices on f7 if you leave pieces undeveloped.",
+        "improver": "Learn the Hanham setup (...d6, ...Nf6, ...Nbd7, ...Be7, ...O-O, ...c6) so you keep your e5 pawn instead of surrendering the center passively with an early ...exd4.",
+        "club": "Use ...c6, ...Qc7, and ...b5 or ...Re8 + ...Bf8 to uncoil smoothly, and punish White's 4. dxe5 accurately without falling for queen-swap endgames.",
+        "advanced": "Choose between solid ...c6/...b5 queenside expansion and timely ...d5 central counterstrikes once White commits pieces awkwardly to the kingside."
+      },
+      "responses": [
+        {
+          "id": "hanham-main",
+          "label": "White plays 3. d4 & 4. Nc3",
+          "opponent_move_hint": "White claims central space and aims for fast classical development.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "d6",
+            "d4",
+            "Nf6",
+            "Nc3",
+            "Nbd7",
+            "Bc4",
+            "Be7",
+            "O-O",
+            "O-O"
+          ],
+          "plan": "Hold e5 firmly with ...Nbd7 and ...Be7 instead of giving up the center early. Castle short, tuck in ...c6, and prepare queenside counterplay with ...b5 or central pressure via ...Re8.",
+          "key_break": "...c6 followed by ...b5 queenside expansion or ...d5"
+        },
+        {
+          "id": "exchange-dxe5",
+          "label": "White trades 4. dxe5",
+          "opponent_move_hint": "White opens the d-file early to test Black's piece coordination.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "d6",
+            "d4",
+            "Nf6",
+            "dxe5",
+            "Nxe4",
+            "Qd5",
+            "Nc5",
+            "Bg5",
+            "Be7"
+          ],
+          "plan": "Meet 4. dxe5 energetically with 4...Nxe4 instead of a passive pawn recapture! Drop the knight cleanly to c5, develop ...Be7 and ...O-O, and target White's exposed queen.",
+          "key_break": "4...Nxe4 counterattacking instead of surrendering the d-file"
+        },
+        {
+          "id": "bishop-bc4",
+          "label": "White plays 3. Bc4",
+          "opponent_move_hint": "White aims immediately at f7 before committing to d4.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "d6",
+            "Bc4",
+            "Be7",
+            "d4",
+            "exd4",
+            "Nxd4",
+            "Nf6",
+            "Nc3",
+            "O-O"
+          ],
+          "plan": "Develop ...Be7 right away to shield f7 and stop Ng5 tricks. After 4. d4, you can either keep tension with ...Nf6 or trade ...exd4 and strike later with ...Re8 and ...c6-...d5.",
+          "key_break": "...Be7 neutralizing f7 threats, then ...Re8 and ...d5"
+        }
+      ]
     },
     {
       "eco": "B07",
@@ -1158,7 +3015,81 @@
         "Use the g7 bishop's diagonal to create dynamic counterplay against d4 and the queenside.",
         "Thrive in unbalanced, tactical middlegames."
       ],
-      "pitfall": "Sitting back too passively while White storms your kingside with Be3, Qd2, Bh6, and h4-h5."
+      "pitfall": "Sitting back too passively while White storms your kingside with Be3, Qd2, Bh6, and h4-h5.",
+      "goal": "Invite White to build an ambitious pawn center while you fianchetto on g7 and castle quickly, then undermine White's overextended center with timely ...c5 or ...e5 counterstrikes.",
+      "pawn_structure": "Keep your kingside fianchetto (...g6, ...Bg7) intact and choose between ...e5 (opening the center/kingside) and ...c5 (undermining d4 and activating the g7 bishop down the long diagonal).",
+      "piece_squares": "Dark-squared bishop rules the a1-h8 diagonal from g7, knights go to f6 and d7/c6 (or a6-c7 to support ...c5), and queen often supports ...b5 or ...e5 from c7 or a5.",
+      "level_focus": {
+        "beginner": "Complete ...d6, ...Nf6, ...g6, ...Bg7, and ...O-O cleanly, then remember to challenge White's center with ...e5 or ...c5 instead of shuffling passively.",
+        "improver": "Recognize White's dangerous Be3 + Qd2 + Bh6 attacking blueprint and counterattack immediately on the queenside with ...c6 and ...b5 or in the center with ...e5.",
+        "club": "Tailor your counterplay to each White system: strike with ...c5 against the Austrian Attack (4. f4), play ...c6/...b5 against the 150 Attack (4. Be3), and ...e5 or ...c6 against the Classical.",
+        "advanced": "Calculate concrete counterattacks against White's e4-e5 and h4-h5 pushes, using tactical motifs along the h8-a1 diagonal to punish premature kingside assaults."
+      },
+      "responses": [
+        {
+          "id": "classical-be2",
+          "label": "White plays 4. Nf3 & 5. Be2 (Classical)",
+          "opponent_move_hint": "White develops solidly and castles kingside with a strong center.",
+          "san_moves": [
+            "e4",
+            "d6",
+            "d4",
+            "Nf6",
+            "Nc3",
+            "g6",
+            "Nf3",
+            "Bg7",
+            "Be2",
+            "O-O",
+            "O-O",
+            "c6"
+          ],
+          "plan": "Castle swiftly and prepare either ...c6 + ...Qc7 + ...e5 or ...Bg4 + ...Nfd7 + ...c5 to chip away at White's central pawns and unleash your g7 bishop.",
+          "key_break": "...e7-e5 or ...c7-c5 activating the g7 bishop"
+        },
+        {
+          "id": "austrian-f4",
+          "label": "White plays 4. f4 (Austrian Attack)",
+          "opponent_move_hint": "White builds a huge three-pawn center to prepare e4-e5.",
+          "san_moves": [
+            "e4",
+            "d6",
+            "d4",
+            "Nf6",
+            "Nc3",
+            "g6",
+            "f4",
+            "Bg7",
+            "Nf3",
+            "O-O",
+            "Bd3",
+            "Na6"
+          ],
+          "plan": "Do not wait for White to crush you with e5; prepare an immediate ...c5 strike (using ...Na6 or ...c5 directly) to challenge d4 and force open the long diagonal for your g7 bishop.",
+          "key_break": "Fast ...c7-c5 break undermining White's broad center"
+        },
+        {
+          "id": "150-attack-be3",
+          "label": "White plays 4. Be3 & 5. Qd2 (150 Attack)",
+          "opponent_move_hint": "White prepares Bh6, O-O-O, and a direct kingside pawn storm.",
+          "san_moves": [
+            "e4",
+            "d6",
+            "d4",
+            "Nf6",
+            "Nc3",
+            "g6",
+            "Be3",
+            "c6",
+            "Qd2",
+            "b5",
+            "f3",
+            "Nbd7"
+          ],
+          "plan": "Delay castling short into White's storm! Launch instant queenside counterplay with ...c6, ...b5, and ...Nbd7-b6 so White's king has nowhere safe to hide.",
+          "key_break": "...c6 and ...b5-b4 counterattack before castling"
+        }
+      ]
     },
     {
       "eco": "B06",
@@ -1206,7 +3137,81 @@
         "Stay hyper-flexible and strike at White's center with ...c5, ...d6, or ...a6-...b5.",
         "Pull White out of rote 1.e4/1.d4 opening patterns."
       ],
-      "pitfall": "Spending too many moves on flank pawns without developing knights or challenging White's central space."
+      "pitfall": "Spending too many moves on flank pawns without developing knights or challenging White's central space.",
+      "goal": "Keep your g7 bishop's diagonal completely unobstructed by delaying ...Nf6, pulling White out of standard opening patterns while preparing sharp flank and central counterattacks.",
+      "pawn_structure": "Combine ...g6 and ...d6 with flexible queenside expansion (...a6, ...b5) or central strikes (...c5, ...e5). Because your f6 square stays empty early, White's e4-e5 push hits air.",
+      "piece_squares": "Place the dark-squared bishop on g7, light-squared bishop on b7 (double fianchetto), knights flexibly on d7 and e7 (or f6 later), and queen on c7 or a5 to pressure c3 and d4.",
+      "level_focus": {
+        "beginner": "Remember that ...g6 and ...Bg7 are only step one — follow up with ...d6, develop your knights, and strike at White's center with ...c5 or ...b5 so you do not get overrun.",
+        "improver": "Use the ...a6 + ...b5 + ...Bb7 blueprint to attack White's e4 pawn and queenside before White's kingside attack gets moving.",
+        "club": "Understand when to develop the kingside knight to e7 (keeping the g7 diagonal open) versus transposing into Pirc or Sicilian structures with ...Nf6 or ...c5.",
+        "advanced": "Exploit move-order flexibility against White's Be3/Qd2, f4, and c4 setups, mixing ...c5, ...b5, and ...Nd7 to create concrete tactical imbalances."
+      },
+      "responses": [
+        {
+          "id": "classical-nf3",
+          "label": "White plays 3. Nc3 & 4. Nf3",
+          "opponent_move_hint": "White builds a classical center and develops smoothly.",
+          "san_moves": [
+            "e4",
+            "g6",
+            "d4",
+            "Bg7",
+            "Nc3",
+            "d6",
+            "Nf3",
+            "a6",
+            "Be2",
+            "b5",
+            "O-O",
+            "Bb7"
+          ],
+          "plan": "Expand quickly on the queenside with ...a6, ...b5, and ...Bb7 so both fianchettoed bishops pressure White's e4 and d4 pawns. Develop ...Nd7 and ...c5 to open the board.",
+          "key_break": "...b5 + ...Bb7 + ...c5 targeting White's center"
+        },
+        {
+          "id": "be3-qd2-attack",
+          "label": "White plays 4. Be3 & 5. Qd2",
+          "opponent_move_hint": "White lines up Bh6 and a fast kingside storm with O-O-O.",
+          "san_moves": [
+            "e4",
+            "g6",
+            "d4",
+            "Bg7",
+            "Nc3",
+            "d6",
+            "Be3",
+            "a6",
+            "Qd2",
+            "b5",
+            "f3",
+            "Nd7"
+          ],
+          "plan": "Beat White to the attack on the queenside with ...a6, ...b5, ...Bb7, and ...c5 while keeping your king flexible in the center until White commits to a wing.",
+          "key_break": "Rapid ...b5-b4 and ...c5 counterattack"
+        },
+        {
+          "id": "austrian-f4",
+          "label": "White plays 4. f4",
+          "opponent_move_hint": "White claims massive central space and prepares e5 or Nf3.",
+          "san_moves": [
+            "e4",
+            "g6",
+            "d4",
+            "Bg7",
+            "Nc3",
+            "d6",
+            "f4",
+            "a6",
+            "Nf3",
+            "b5",
+            "Bd3",
+            "Nd7"
+          ],
+          "plan": "Stay calm against White's broad pawn front: expand with ...a6 and ...b5, develop ...Bb7 and ...Nd7, and strike straight at the d4-e4 base with ...c5.",
+          "key_break": "...c7-c5 cracking open White's overextended center"
+        }
+      ]
     },
     {
       "eco": "B02",
@@ -1256,7 +3261,81 @@
         "Attack the advanced e5/d4 pawns with ...d6, ...c5, and ...Nc6.",
         "Create sharp, asymmetrical battles where memorizing standard 1...e5 theory doesn't help White."
       ],
-      "pitfall": "Letting White consolidate a massive pawn center comfortably without immediately attacking it with ...d6 and ...c5."
+      "pitfall": "Letting White consolidate a massive pawn center comfortably without immediately attacking it with ...d6 and ...c5.",
+      "goal": "Provoke White's central pawns forward with 1...Nf6 so they become overextended targets, then dismantle White's center with ...d6, ...c5, and active minor-piece pressure.",
+      "pawn_structure": "Chip away at White's advanced e5 and d4 pawns right away with ...d6 and later ...c5. After ...dxe5 or ...c5, your pieces gain open lines and strong dark-square outposts.",
+      "piece_squares": "After 2. e5 Nd5, route the knight flexibly to b6 (or trade on c3/f3 when favorable); develop the c8 bishop actively to g4 or f5, fianchetto or place the f8 bishop on e7, and hit e5 with ...Nc6.",
+      "level_focus": {
+        "beginner": "Expect White to push e5 and c4 — retreat your knight safely to d5 and b6, then immediately attack White's big center with ...d6 and ...Nc6 so you do not get squashed.",
+        "improver": "Learn the two key reactions: ...Bg4 + ...e6 against the Modern (4. Nf3) and sharp ...dxe5 + ...Nc6 + ...Bf5 counterplay against the Four Pawns Attack.",
+        "club": "Judge accurately when to open the center with ...dxe5 versus maintaining tension with ...c5 and ...g6, always keeping White's advanced pawns under pressure.",
+        "advanced": "Exploit subtle structural imbalances in the Exchange (5. exd6 cxd6 vs. 5...exd6) and Modern lines, using piece activity and dark-square pressure to neutralize White's space."
+      },
+      "responses": [
+        {
+          "id": "modern-nf3",
+          "label": "White plays 4. Nf3 (Modern)",
+          "opponent_move_hint": "White keeps the center compact and avoids overextending with c4.",
+          "san_moves": [
+            "e4",
+            "Nf6",
+            "e5",
+            "Nd5",
+            "d4",
+            "d6",
+            "Nf3",
+            "Bg4",
+            "Be2",
+            "e6",
+            "O-O",
+            "Be7"
+          ],
+          "plan": "Pin the f3 knight with ...Bg4 to undermine White's d4 and e5 pawns, solidify with ...e6 and ...Be7, castle short, and challenge the center with ...c5 or ...Nc6.",
+          "key_break": "...c7-c5 undermining White's d4-e5 center"
+        },
+        {
+          "id": "four-pawns-attack",
+          "label": "White plays 4. c4 & 5. f4 (Four Pawns)",
+          "opponent_move_hint": "White pushes four pawns forward aggressively to try to drive Black off the board.",
+          "san_moves": [
+            "e4",
+            "Nf6",
+            "e5",
+            "Nd5",
+            "d4",
+            "d6",
+            "c4",
+            "Nb6",
+            "f4",
+            "dxe5",
+            "fxe5",
+            "Nc6"
+          ],
+          "plan": "Strike immediately with ...dxe5 and ...Nc6 (followed by ...Bf5 and ...e6) to attack d4 while White has zero pieces developed. Force White's broad center to crumble under concrete threats.",
+          "key_break": "...dxe5 + ...Nc6 + ...Bf5 assaulting the overextended d4 pawn"
+        },
+        {
+          "id": "exchange-c4",
+          "label": "White plays 4. c4 & 5. exd6 (Exchange)",
+          "opponent_move_hint": "White trades on d6 to claim a lasting space edge without overextending.",
+          "san_moves": [
+            "e4",
+            "Nf6",
+            "e5",
+            "Nd5",
+            "d4",
+            "d6",
+            "c4",
+            "Nb6",
+            "exd6",
+            "cxd6",
+            "Nc3",
+            "g6"
+          ],
+          "plan": "Recapture toward the center with ...cxd6 (for an asymmetrical fight) and fianchetto with ...g6 and ...Bg7 to fire straight down the long diagonal at White's d4 pawn.",
+          "key_break": "...Bg7 + ...Nc6 + ...d5 counterattacking d4"
+        }
+      ]
     },
     {
       "eco": "D10",
@@ -1309,7 +3388,102 @@
         "Keep a tough, rock-solid central structure while developing smoothly (...Bf5 or ...Bg4).",
         "Prepare ...e6 and eventually ...c5 or ...e5 to equalize cleanly."
       ],
-      "pitfall": "Bringing the c8 bishop out to f5 before checking if White's Qb3 hits your undefended b7 pawn."
+      "pitfall": "Bringing the c8 bishop out to f5 before checking if White's Qb3 hits your undefended b7 pawn.",
+      "goal": "Reinforce d5 with 2...c6 so your light-squared bishop develops freely outside the pawn chain while maintaining one of the sturdiest pawn structures against 1. d4.",
+      "pawn_structure": "Keep a compact ...c6-...d5 anchor, capture ...dxc4 when White commits Nc3, and follow with ...e6 once your c8 bishop is active on f5 or g4. Later free your game with ...c5 or ...e5.",
+      "piece_squares": "Light-squared bishop shines on f5 or g4, knights develop to f6 and d7 (or c6 in Exchange lines), dark-squared bishop belongs on e7 or b4, and rooks contest the c- and d-files.",
+      "level_focus": {
+        "beginner": "Support d5 with ...c6 so you can bring your c8 bishop out to f5 before playing ...e6, and check if White's Qb3 attacks b7 before moving that bishop.",
+        "improver": "Learn the core Main Line Slav (...dxc4, ...Bf5, ...e6, ...Bb4/Be7) and how to equalize comfortably against the Exchange Slav (3. cxd5 cxd5).",
+        "club": "Master timing ...dxc4 so White cannot build a free e4 center, and know when to transition into dynamic Semi-Slav (...e6) structures with ...c5.",
+        "advanced": "Handle sharp Anti-Slav tries (4. e3 Bf5 5. Nc3 e6 6. Nh4 and 4. Qc2) with precise move orders, fighting for active piece play and favorable endgame structures."
+      },
+      "responses": [
+        {
+          "id": "main-line-nc3",
+          "label": "White plays 3. Nf3 & 4. Nc3",
+          "opponent_move_hint": "White develops both knights and invites the Classical Slav.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "c6",
+            "Nf3",
+            "Nf6",
+            "Nc3",
+            "dxc4",
+            "a4",
+            "Bf5",
+            "e3",
+            "e6"
+          ],
+          "plan": "Capture ...dxc4 once White commits Nc3, stop White's e4 push with ...Bf5, and solidify with ...e6 and ...Bb4. Complete castling and prepare ...c5 to equalize cleanly.",
+          "key_break": "...Bf5 controlling e4, followed by ...c6-c5"
+        },
+        {
+          "id": "exchange-cxd5",
+          "label": "White plays 3. cxd5 (Exchange Slav)",
+          "opponent_move_hint": "White opens the c-file immediately for a clean, symmetrical battle.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "c6",
+            "cxd5",
+            "cxd5",
+            "Nc3",
+            "Nf6",
+            "Nf3",
+            "Nc6",
+            "Bf4",
+            "Bf5"
+          ],
+          "plan": "Develop briskly with ...Nf6, ...Nc6, ...Bf5, and ...e6 — avoiding blind symmetry once White tries Qb3 (answer with ...Na5 or ...Qb6). Aim for active piece play on the c-file.",
+          "key_break": "Active ...Bf5 + ...Rc8 contesting the open c-file"
+        },
+        {
+          "id": "slow-slav-e3",
+          "label": "White plays 4. e3 (Slow Slav)",
+          "opponent_move_hint": "White sidesteps ...dxc4 tactics by guarding c4 early with e3.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "c6",
+            "Nf3",
+            "Nf6",
+            "e3",
+            "Bf5",
+            "Nc3",
+            "e6",
+            "Nh4",
+            "Bg6"
+          ],
+          "plan": "Develop ...Bf5 immediately before playing ...e6; if White hunts the bishop with Nh4, tuck it back to g6 (so ...hxg6 opens the h-file if White captures). Castle cleanly and break with ...c5.",
+          "key_break": "Preserving structure with ...Bg6 before pushing ...c5"
+        },
+        {
+          "id": "semi-slav-e6",
+          "label": "Dynamic Semi-Slav (4...e6)",
+          "opponent_move_hint": "White builds a classical center against your flexible ...c6-...e6 triangle.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "c6",
+            "Nf3",
+            "Nf6",
+            "Nc3",
+            "e6",
+            "e3",
+            "Nbd7",
+            "Bd3",
+            "dxc4"
+          ],
+          "plan": "Wait until White moves the f1 bishop to d3 before taking ...dxc4 (gaining a tempo!), then expand immediately with ...b5, ...Bb7, and ...c5 to unlock your light-squared bishop.",
+          "key_break": "...dxc4 + ...b5 + ...c5 freeing the c8 bishop"
+        }
+      ]
     },
     {
       "eco": "D30",
@@ -1361,7 +3535,106 @@
         "Castle quickly, develop calmly, and free your game with the key ...c5 or ...e5 pawn breaks.",
         "Solve the c8 bishop gradually via ...b6-...Bb7 or after trading pawns in the center."
       ],
-      "pitfall": "Forgetting to push ...c5 or ...e5 — leaving your c8 bishop passive all game while White squeezes you."
+      "pitfall": "Forgetting to push ...c5 or ...e5 — leaving your c8 bishop passive all game while White squeezes you.",
+      "goal": "Hold a rock-solid anchor on d5 with 2...e6 so White never gets a free central majority, castle rapidly, and then free your game with the signature ...c5 or ...e5 pawn breaks.",
+      "pawn_structure": "Maintain the d5 stronghold until your king is safely castled, then strike back with ...c5 (or ...e5 after ...Nbd7). In Exchange structures (cxd5 exd5), meet White's b4-b5 minority attack with ...c6 and kingside counterplay.",
+      "piece_squares": "Keep your dark-squared bishop on e7 (shielding against Bg5), knights on f6 and d7, king tucked on g8, and solve the c8 bishop via ...b6-...Bb7, ...c6-...Bf5, or central pawn trades.",
+      "level_focus": {
+        "beginner": "Develop ...e6, ...Nf6, ...Be7, and ...O-O swiftly so your king is safe, then remember to push ...c5 or ...b6-...Bb7 so your c8 bishop gets into the game.",
+        "improver": "Learn the key freeing breaks (...c5 and ...e5) and always include ...h6 when White pins on g5 so you can unpin comfortably and avoid back-rank tactics.",
+        "club": "Master the Carlsbad structure after White's cxd5 exd5: reinforce d5 with ...c6, trade off your bad light-squared bishop with ...Bf5, and prepare kingside play or ...Re8-Nf8-e6.",
+        "advanced": "Choose skillfully among the Tartakower (...b6), Lasker (...Ne4), and Ragozin (...Bb4) systems to generate active counterplay rather than defending passively."
+      },
+      "responses": [
+        {
+          "id": "classical-bg5",
+          "label": "White plays 4. Bg5 (Classical)",
+          "opponent_move_hint": "White pins your f6 knight to ramp up pressure on d5.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "e6",
+            "Nc3",
+            "Nf6",
+            "Bg5",
+            "Be7",
+            "e3",
+            "O-O",
+            "Nf3",
+            "h6",
+            "Bh4"
+          ],
+          "plan": "Break the pin comfortably with ...Be7, castle early, and nudge the bishop with ...h6. From there you can free your position with ...b6 + ...Bb7 (Tartakower) or ...Nbd7 + ...c5.",
+          "key_break": "...c7-c5 or ...b6 + ...Bb7 freeing the queenside"
+        },
+        {
+          "id": "exchange-carlsbad",
+          "label": "White plays 4. cxd5 (Exchange)",
+          "opponent_move_hint": "White clarifies the center early to launch a queenside minority attack.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "e6",
+            "Nc3",
+            "Nf6",
+            "cxd5",
+            "exd5",
+            "Bg5",
+            "c6",
+            "e3",
+            "Be7",
+            "Bd3"
+          ],
+          "plan": "Stabilize d5 with ...c6, castle short, and reroute ...Nbd7-f8-e6 (or ...Bf5 to trade off your light-squared bishop). Meet White's b4-b5 advance with active piece play on the kingside and e-file.",
+          "key_break": "...Bf5 trading bad bishops and ...Re8/...Ne4 counterplay"
+        },
+        {
+          "id": "london-bf4",
+          "label": "White plays 5. Bf4 (Harrwitz)",
+          "opponent_move_hint": "White develops the bishop to f4 to clamp down on c7 and e5.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "e6",
+            "Nc3",
+            "Nf6",
+            "Nf3",
+            "Be7",
+            "Bf4",
+            "O-O",
+            "e3",
+            "Nbd7"
+          ],
+          "plan": "Castle swiftly and hit White's center immediately with ...c5 (or ...Nbd7 followed by ...c5). Because White's bishop is on f4 instead of g5, your f6 knight is never pinned.",
+          "key_break": "Fast ...c7-c5 challenging White's d4-c4 center"
+        },
+        {
+          "id": "tartakower-b6",
+          "label": "Tartakower setup (...b6 & ...Bb7)",
+          "opponent_move_hint": "White keeps central tension against your classical QGD shell.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "e6",
+            "Nc3",
+            "Nf6",
+            "Bg5",
+            "Be7",
+            "e3",
+            "O-O",
+            "Nf3",
+            "h6",
+            "Bh4",
+            "b6"
+          ],
+          "plan": "Fianchetto the c8 bishop on b7 where it slices straight across the center, then follow with ...Nbd7 and ...c5. Accept hanging pawns willingly for dynamic piece activity.",
+          "key_break": "...b6 + ...Bb7 + ...c5 unleashing all Black pieces"
+        }
+      ]
     },
     {
       "eco": "D20",
@@ -1413,7 +3686,81 @@
         "Strike back immediately with ...c5 to dissolve White's center and activate every piece cleanly.",
         "Avoid passive cramped QGD positions altogether."
       ],
-      "pitfall": "Trying to cling to the extra c4 pawn with ...b5 — that usually walks into a4 and ruins your queenside."
+      "pitfall": "Trying to cling to the extra c4 pawn with ...b5 — that usually walks into a4 and ruins your queenside.",
+      "goal": "Surrender the center temporarily with 2...dxc4 to gain fast, unobstructed development for every piece, then immediately strike back with ...c5 to dissolve White's center and reach lively, open positions.",
+      "pawn_structure": "Never try to cling greedily to c4 with ...b5; instead let White recover the pawn while you hit d4 with ...c5 and expand on the queenside with ...a6 and ...b5 once developed.",
+      "piece_squares": "Knights develop actively to f6 and c6 (or d7), bishops shine on e7/b4 and b7 after ...a6-...b5, and rooks control the open c- and d-files.",
+      "level_focus": {
+        "beginner": "Do not try to hold the extra c4 pawn with ...b5 — give it back cleanly, develop ...Nf6, ...e6, and ...c5, and castle quickly.",
+        "improver": "Use the ...c5 + ...a6 + ...b5 + ...Bb7 blueprint against White's classical 3. Nf3 + 4. e3 setup to activate your light-squared bishop smoothly.",
+        "club": "Know how to meet the aggressive 3. e4 with 3...Nf6 (or 3...e5) and handle isolated-queen's-pawn middlegames cleanly with active piece pressure on d4.",
+        "advanced": "Navigate sharp 3. e4 e5 and 3. Nf3 a6 lines accurately, converting slight queenside space and bishop activity into clean middlegame and endgame edges."
+      },
+      "responses": [
+        {
+          "id": "classical-nf3-e3",
+          "label": "White plays 3. Nf3 & 4. e3",
+          "opponent_move_hint": "White recovers c4 smoothly and castles fast.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "dxc4",
+            "Nf3",
+            "Nf6",
+            "e3",
+            "e6",
+            "Bxc4",
+            "c5",
+            "O-O",
+            "a6"
+          ],
+          "plan": "Strike immediately with ...c5 to challenge d4, then follow with ...a6, ...b5, and ...Bb7 (or ...Nc6). Your pieces fly out without a single passive square.",
+          "key_break": "...c7-c5 followed by ...a6 and ...b5 queenside expansion"
+        },
+        {
+          "id": "central-e4",
+          "label": "White plays 3. e4 (Central)",
+          "opponent_move_hint": "White grabs a full two-pawn center right away.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "dxc4",
+            "e4",
+            "Nf6",
+            "e5",
+            "Nd5",
+            "Bxc4",
+            "Nb6",
+            "Bb3",
+            "Nc6"
+          ],
+          "plan": "Counterattack White's e4 pawn right away with 3...Nf6 (or 3...e5), then hop to d5 and b6 while hitting d4 with ...Nc6 and ...Bf5. White's broad center becomes an inviting target.",
+          "key_break": "3...Nf6 + ...Nc6 targeting White's d4-e5 center"
+        },
+        {
+          "id": "fast-e3",
+          "label": "White plays 3. e3",
+          "opponent_move_hint": "White recaptures c4 on move 4 without developing Nf3 first.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "c4",
+            "dxc4",
+            "e3",
+            "e5",
+            "Bxc4",
+            "exd4",
+            "exd4",
+            "Nf6",
+            "Nf3",
+            "Bd6"
+          ],
+          "plan": "Punish White's slow move order immediately with 3...e5! Trade on d4 to saddle White with an isolated queen's pawn, then blockade d5 and develop smoothly with ...Nf6, ...Bd6, and ...O-O.",
+          "key_break": "Immediate 3...e5 isolating White's d4 pawn"
+        }
+      ]
     },
     {
       "eco": "E20",
@@ -1465,7 +3812,102 @@
         "Double White's c-pawns when favorable and blockade them as long-term positional targets.",
         "Enjoy fast castling and flexible middlegame plans (...c5, ...d5, or ...b6)."
       ],
-      "pitfall": "Trading ...Bxc3 without a concrete plan to blockade or attack the doubled c-pawns, handing White a free bishop pair."
+      "pitfall": "Trading ...Bxc3 without a concrete plan to blockade or attack the doubled c-pawns, handing White a free bishop pair.",
+      "goal": "Control the central e4 square with pieces (1...Nf6, 2...e6, 3...Bb4 pinning Nc3) rather than early central pawns, earning rapid castling, flexible pawn breaks, and rich strategic imbalances.",
+      "pawn_structure": "Keep your center elastic until White declares a setup; meet 4. e3 with ...d5 and ...c5, or double White's c-pawns (...Bxc3+ bxc3) and blockade c4 with ...c5, ...d6, ...Nc6, and ...b6-...Ba6.",
+      "piece_squares": "Pin Nc3 with ...Bb4, castle fast, aim the c8 bishop at c4 via ...b6-...Ba6 (or ...Bb7), place knights on c6/a5 to attack c4, and use ...d5 or ...c5 to fight for the dark squares.",
+      "level_focus": {
+        "beginner": "Develop ...Nf6, ...e6, ...Bb4, and ...O-O rapidly; only trade ...Bxc3 when White forces you with a3 or when you have a clear plan to target the doubled c-pawns.",
+        "improver": "Learn the classic Huebner blockade against doubled c-pawns (...c5, ...Nc6, ...b6, ...Ba6, ...Na5 attacking c4) and the solid ...d5 + ...c5 plan against 4. e3.",
+        "club": "Prepare clear, coherent setups against all four major White replies — 4. e3 (Rubinstein), 4. Qc2 (Classical), 4. a3 (Sämisch), and 4. Nf3 — without conceding free space.",
+        "advanced": "Balance dynamic piece activity against White's bishop pair, judging precisely when to open the center with ...d5/...c5 versus keeping a dark-square clamp."
+      },
+      "responses": [
+        {
+          "id": "rubinstein-e3",
+          "label": "White plays 4. e3 (Rubinstein)",
+          "opponent_move_hint": "White develops calmly and prepares Bd3, Nf3, and O-O.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "e6",
+            "Nc3",
+            "Bb4",
+            "e3",
+            "O-O",
+            "Bd3",
+            "d5",
+            "Nf3",
+            "c5"
+          ],
+          "plan": "Castle immediately, stake a strong claim in the center with ...d5, and challenge d4 with ...c5. Develop ...Nc6 and ...b6-...Bb7 for an active, harmonious middlegame.",
+          "key_break": "...d5 followed by ...c7-c5 contesting the center"
+        },
+        {
+          "id": "classical-qc2",
+          "label": "White plays 4. Qc2 (Classical)",
+          "opponent_move_hint": "White guards c3 with the queen to avoid doubled pawns.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "e6",
+            "Nc3",
+            "Bb4",
+            "Qc2",
+            "O-O",
+            "a3",
+            "Bxc3+",
+            "Qxc3",
+            "b6"
+          ],
+          "plan": "Castle swiftly; when White asks the question with a3, trade on c3 and immediately fianchetto with ...b6 and ...Bb7 to clamp down on e4 while White spent extra moves with the queen.",
+          "key_break": "...b6 + ...Bb7 + ...d6/...c5 fighting for e4"
+        },
+        {
+          "id": "samisch-a3",
+          "label": "White plays 4. a3 (Sämisch)",
+          "opponent_move_hint": "White immediately demands the bishop pair in exchange for doubled c-pawns.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "e6",
+            "Nc3",
+            "Bb4",
+            "a3",
+            "Bxc3+",
+            "bxc3",
+            "c5",
+            "e3",
+            "Nc6"
+          ],
+          "plan": "Double White's pawns cleanly and immediately lock onto the weak c4 pawn with ...c5, ...Nc6, ...b6, ...Ba6, and ...Na5. Keep the position closed enough that White's bishops cannot breathe.",
+          "key_break": "...c5 + ...Ba6 + ...Na5 blockading and attacking c4"
+        },
+        {
+          "id": "kasparov-nf3",
+          "label": "White plays 4. Nf3",
+          "opponent_move_hint": "White develops naturally and keeps both g3 and Bg5 options open.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "e6",
+            "Nc3",
+            "Bb4",
+            "Nf3",
+            "c5",
+            "g3",
+            "cxd4",
+            "Nxd4",
+            "O-O"
+          ],
+          "plan": "Hit the center right away with ...c5 (or ...b6), trade on d4 when White plays g3, and castle swiftly. Follow with ...d5 or ...Qc7 to pressure White's c4 pawn.",
+          "key_break": "...c7-c5 challenging White's d4-c4 center immediately"
+        }
+      ]
     },
     {
       "eco": "E60",
@@ -1519,7 +3961,106 @@
         "When the center locks (d4-d5), launch a direct kingside pawn storm with ...f5 and ...g5.",
         "Play dynamic, fighting chess where both sides attack on opposite wings."
       ],
-      "pitfall": "Allowing White's queenside breakthrough to arrive first while your kingside ...f5 break stalls."
+      "pitfall": "Allowing White's queenside breakthrough to arrive first while your kingside ...f5 break stalls.",
+      "goal": "Let White construct a broad pawn center while you castle behind a fianchettoed g7 bishop, then counterattack fiercely with ...e5 or ...c5 — launching a direct kingside pawn storm whenever the center locks.",
+      "pawn_structure": "Build around ...g6, ...d6, and ...e5 (or ...c5). When White closes the center with d4-d5, your signature plan is ...Nh5/Ne8 followed by ...f5, ...f4, and ...g5-g4 straight at White's king.",
+      "piece_squares": "Dark-squared bishop anchors g7, knights reroute via ...Nh5 or ...Ne8 to clear the f-pawn, light-squared bishop joins the kingside attack along c8-h3, and the rook powers up behind the f5 push.",
+      "level_focus": {
+        "beginner": "Complete ...Nf6, ...g6, ...Bg7, ...d6, and ...O-O safely, then always remember to strike back with ...e5 or ...c5 so you never get suffocated.",
+        "improver": "Learn the iconic closed-center plan: once White plays d5, move your f6 knight (...Nh5 or ...Ne8), push ...f5, and race your kingside attack against White's queenside c5 push.",
+        "club": "Adapt cleanly to White's different systems — play ...e5 against the Classical, ...c5 against the Sämisch (5. f3) and Four Pawns (5. f4), and flexible ...e5/...c6 against the Fianchetto.",
+        "advanced": "Calculate concrete opposite-wing races (Mar del Plata ...f5-...f4-...g5 vs. White's c5-cxd6), knowing when to sacrifice on h3 or g4 and when to blockade White's queenside with ...a5."
+      },
+      "responses": [
+        {
+          "id": "classical-be2",
+          "label": "White plays 5. Nf3 & 6. Be2 (Classical)",
+          "opponent_move_hint": "White builds a classical center and prepares O-O followed by queenside expansion.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "g6",
+            "Nc3",
+            "Bg7",
+            "e4",
+            "d6",
+            "Nf3",
+            "O-O",
+            "Be2",
+            "e5",
+            "O-O",
+            "Nc6"
+          ],
+          "plan": "Strike with ...e5 and ...Nc6 to force White's d-pawn to decide. Once White locks the center with d5, drop the knight to e7, move the f6 knight, and unleash ...f5 and ...g5 against White's castled king.",
+          "key_break": "...e5 followed by ...f7-f5 kingside pawn storm"
+        },
+        {
+          "id": "samisch-f3",
+          "label": "White plays 5. f3 (Sämisch)",
+          "opponent_move_hint": "White cements e4 with f3 and prepares Be3, Qd2, and a kingside attack.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "g6",
+            "Nc3",
+            "Bg7",
+            "e4",
+            "d6",
+            "f3",
+            "O-O",
+            "Be3",
+            "c5",
+            "d5"
+          ],
+          "plan": "Against the rigid Sämisch, hit d4 with ...c5 (or ...e5) and follow with ...e6 and ...a6-...b5 to tear open White's queenside before White can launch g4 and h4.",
+          "key_break": "...c7-c5 followed by ...e6 and ...b5 queenside counterplay"
+        },
+        {
+          "id": "fianchetto-g3",
+          "label": "White plays g3 & Bg2 (Fianchetto)",
+          "opponent_move_hint": "White avoids e4 early to build a solid positional squeeze.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "g6",
+            "Nf3",
+            "Bg7",
+            "g3",
+            "O-O",
+            "Bg2",
+            "d6",
+            "O-O",
+            "Nbd7"
+          ],
+          "plan": "Keep your structure flexible with ...Nbd7 and ...e5 (or ...c5 and ...Nc6). Contest the central dark squares actively so White's g2 bishop never dominates unchecked.",
+          "key_break": "...e7-e5 or ...c7-c5 fighting for central control"
+        },
+        {
+          "id": "four-pawns-f4",
+          "label": "White plays 5. f4 (Four Pawns)",
+          "opponent_move_hint": "White grabs maximum central space aggressively with four pawns.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "g6",
+            "Nc3",
+            "Bg7",
+            "e4",
+            "d6",
+            "f4",
+            "O-O",
+            "Nf3",
+            "c5",
+            "d5"
+          ],
+          "plan": "Counter White's overextended center immediately with ...c5 and ...e6! Open the e-file and the long dark-squared diagonal while White's king is still stranded in the middle.",
+          "key_break": "...c5 + ...e6 shattering White's overextended center"
+        }
+      ]
     },
     {
       "eco": "D80",
@@ -1577,7 +4118,83 @@
         "Aim for an outside queenside pawn majority in the endgame.",
         "Create sharp, concrete positions where piece activity trumps static pawns."
       ],
-      "pitfall": "Playing timidly and letting White keep the e4+d4 center intact without challenging d4."
+      "pitfall": "Playing timidly and letting White keep the e4+d4 center intact without challenging d4.",
+      "goal": "Concede a massive e4-d4 pawn center to White only to hammer it relentlessly with ...Bg7, ...c5, ...Nc6, and active piece play, aiming for either a collapsed center or a winning queenside pawn majority.",
+      "pawn_structure": "After cxd5 Nxd5 e4 Nxc3 bxc3, you have a 2-to-1 queenside pawn majority (a7-b7 vs. a2). Attack d4 immediately with ...c5 and ...Bg7 so White's center never stabilizes.",
+      "piece_squares": "Your g7 bishop is a laser aimed at d4 and c3; knights develop to c6 (or d7), queen supports pressure from a5 or c7, and rooks belong on c8 and d8.",
+      "level_focus": {
+        "beginner": "Play 3...d5 cleanly, trade on c3 after e4, fianchetto ...Bg7, and strike immediately with ...c5 — never sit back passively against White's big center.",
+        "improver": "Pile every piece onto d4 (...Bg7, ...c5, ...Nc6, ...Bg4) and remember that trades toward an endgame usually favor your outside queenside pawn majority.",
+        "club": "Prepare sharp answers to the Exchange (Nf3 vs. Bc4/Ne2), the Russian System (4. Nf3 Bg7 5. Qb3), and quiet 4. Bf4 lines, keeping constant concrete pressure on d4.",
+        "advanced": "Calculate deep tactical exchanges around d4 and c3, balancing piece sacrifices for open diagonals against technical conversions of the passed a- and b-pawns."
+      },
+      "responses": [
+        {
+          "id": "exchange-nf3",
+          "label": "White plays 4. cxd5 & 5. e4 (Exchange)",
+          "opponent_move_hint": "White builds a classical d4-e4 center and backs it up with Nf3.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "g6",
+            "Nc3",
+            "d5",
+            "cxd5",
+            "Nxd5",
+            "e4",
+            "Nxc3",
+            "bxc3",
+            "Bg7",
+            "Nf3",
+            "c5"
+          ],
+          "plan": "Hit d4 on the very next move with ...c5, then follow with ...Nc6, ...O-O, and ...Bg4 to force White onto the defensive. Every trade on d4 brings your queenside majority closer to shining.",
+          "key_break": "...c7-c5 + ...Nc6 + ...Bg4 overloading White's d4 pawn"
+        },
+        {
+          "id": "russian-qb3",
+          "label": "White plays 4. Nf3 & 5. Qb3 (Russian)",
+          "opponent_move_hint": "White keeps the tension and attacks d5 immediately with the queen.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "g6",
+            "Nc3",
+            "d5",
+            "Nf3",
+            "Bg7",
+            "Qb3",
+            "dxc4",
+            "Qxc4",
+            "O-O"
+          ],
+          "plan": "Capture ...dxc4 right away so White's queen gets exposed on c4, then castle quickly and counterattack with ...a6 + ...b5 or ...Bg4 + ...Nfd7 and ...c5.",
+          "key_break": "...dxc4 followed by ...Bg4 and ...c5 (or ...b5)"
+        },
+        {
+          "id": "quiet-bf4",
+          "label": "White plays 4. Bf4",
+          "opponent_move_hint": "White develops solidly and avoids the sharpest Exchange complications.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "g6",
+            "Nc3",
+            "d5",
+            "Bf4",
+            "Bg7",
+            "e3",
+            "O-O",
+            "Nf3",
+            "c5"
+          ],
+          "plan": "Castle smoothly and strike immediately with ...c5 to open the g7 diagonal and target White's queenside (especially b2 now that the c1 bishop left home).",
+          "key_break": "...c7-c5 + ...Qa5 targeting d4 and the queenside"
+        }
+      ]
     },
     {
       "eco": "A60",
@@ -1631,7 +4248,87 @@
         "Use the half-open e-file and prepare ...b5 to generate fast queenside counterplay.",
         "Turn 1.d4 into a sharp, tactical fight."
       ],
-      "pitfall": "Neglecting the backward d6 pawn or allowing White's e4-e5 central breakthrough unchecked."
+      "pitfall": "Neglecting the backward d6 pawn or allowing White's e4-e5 central breakthrough unchecked.",
+      "goal": "Create an immediate, sharp asymmetrical pawn structure with ...c5 and ...e6, trading into a dynamic queenside pawn majority, a half-open e-file, and a powerful g7 bishop.",
+      "pawn_structure": "Accept a backward d6 pawn in exchange for a 3-on-2 queenside pawn majority and the half-open e-file. Your lifeblood is the ...b7-b5 break (often prepared with ...a6 and ...Rb8) while watching White's e4-e5 push.",
+      "piece_squares": "Dark-squared bishop dominates the a1-h8 diagonal from g7, knights route via ...Nbd7-e5 (or ...Na6-c7 to support ...b5), and rooks belong on e8 and b8.",
+      "level_focus": {
+        "beginner": "Complete ...Bg7, ...O-O, and ...Re8 quickly, guard the d6 pawn carefully, and aim for ...a6 + ...b5 to generate active queenside counterplay.",
+        "improver": "Learn the two classic piece routes: ...Re8 + ...Nbd7-e5 to clamp down on e5, and ...Na6-c7 + ...Rb8 + ...a6 to force through the ...b5 break.",
+        "club": "Watch out for White's e4-e5 central breakthrough in the Taimanov (f4) and Classical lines; keep concrete tactical control over e5 and d6 before expanding on the queenside.",
+        "advanced": "Master pawn sacrifices for dark-square dominance (...b5 cxb5 a6) and precise piece maneuvers (...Bg4, ...Bxf3, ...Ne5) to turn Benoni imbalances into concrete winning chances."
+      },
+      "responses": [
+        {
+          "id": "classical-nf3",
+          "label": "White plays e4, Nf3 & Be2 (Classical)",
+          "opponent_move_hint": "White builds a classical central clamp and prepares O-O and e4-e5.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "c5",
+            "d5",
+            "e6",
+            "Nc3",
+            "exd5",
+            "cxd5",
+            "d6",
+            "e4",
+            "g6",
+            "Nf3",
+            "Bg7"
+          ],
+          "plan": "Castle swiftly, place your rook on e8 to pressure e4, and prepare the ...b5 break via ...a6, ...Rb8, and ...Na6-c7 (or ...Nbd7-e5 to blockade e5).",
+          "key_break": "...a6 + ...b5 queenside expansion supported by ...Bg7"
+        },
+        {
+          "id": "fianchetto-g3",
+          "label": "White plays g3 & Bg2 (Fianchetto)",
+          "opponent_move_hint": "White neutralizes your g7 bishop and keeps e4 back for quiet positional control.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "c5",
+            "d5",
+            "e6",
+            "Nc3",
+            "exd5",
+            "cxd5",
+            "d6",
+            "Nf3",
+            "g6",
+            "g3",
+            "Bg7"
+          ],
+          "plan": "Castle short and coordinate ...Re8, ...Na6-c7, and ...a6 + ...b5. Because White skipped e4, you face less direct e5 pressure and can expand smoothly on the queenside.",
+          "key_break": "...Re8 + ...Na6-c7 forcing through ...b5"
+        },
+        {
+          "id": "taimanov-f4",
+          "label": "White plays e4 & f4 (Taimanov)",
+          "opponent_move_hint": "White launches a fierce central pawn front aimed at an early e4-e5 strike.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "c4",
+            "c5",
+            "d5",
+            "e6",
+            "Nc3",
+            "exd5",
+            "cxd5",
+            "d6",
+            "e4",
+            "g6",
+            "f4",
+            "Bg7"
+          ],
+          "plan": "Stay alert for e4-e5 and Bb5+! Castle immediately, activate ...Re8 to hit e4, and counter vigorously with ...a6 + ...b5 (or ...Bg4) before White's center overwhelms you.",
+          "key_break": "...Re8 + ...b5 counterplay disrupting White's e4-e5 rush"
+        }
+      ]
     },
     {
       "eco": "A80",
@@ -1683,7 +4380,81 @@
         "Build kingside attacking chances (Stonewall or Leningrad setups) right out of the opening.",
         "Steer 1.d4 players into unfamiliar, unbalanced territory."
       ],
-      "pitfall": "Weakening the e1-h4 diagonal and e5 square carelessly before developing and castling."
+      "pitfall": "Weakening the e1-h4 diagonal and e5 square carelessly before developing and castling.",
+      "goal": "Contest the e4 square right on move 1 with 1...f5, steering 1. d4 players into unbalanced, fighting positions with real kingside attacking chances and rich strategic battles.",
+      "pawn_structure": "Choose between the dynamic Leningrad (...g6, ...Bg7, ...d6 aiming for ...e5) and the rock-solid Stonewall (...e6, ...d5, ...c6 clamping e4 while eyeing ...Ne4 and a kingside attack).",
+      "piece_squares": "In the Leningrad, place the bishop on g7, queen on e8, and rook on e8 to push ...e5; in the Stonewall, route the f6 knight to e4, trade off the bad c8 bishop via ...Bd7-e8-h5 or ...b6-...Ba6.",
+      "level_focus": {
+        "beginner": "Develop ...Nf6, castle safely, and guard your e1-h4 diagonal and e5 square carefully — never neglect development just to push kingside pawns.",
+        "improver": "Pick one core structure first (Leningrad with ...g6-...Bg7-...d6-...e5, or Stonewall with ...e6-...d5-...Bd6-...c6) so your pieces always know where to go.",
+        "club": "Address the classic Dutch headaches: neutralize White's g3-Bg2 clamp on e5 in the Leningrad with ...Qe8/...Nc6/...e5, and solve the c8 bishop in the Stonewall with ...Bd7-e8-h5.",
+        "advanced": "Handle anti-Dutch tries like 2. e4 (Staunton Gambit), 2. Bg5, and 2. Nc3 cleanly, balancing e5/e4 control with concrete kingside attacking races."
+      },
+      "responses": [
+        {
+          "id": "fianchetto-g3",
+          "label": "White plays 2. g3 & 3. Bg2 (Fianchetto)",
+          "opponent_move_hint": "White fianchettoes on g2 to control e4 and pressure Black's weakened light squares.",
+          "san_moves": [
+            "d4",
+            "f5",
+            "g3",
+            "Nf6",
+            "Bg2",
+            "g6",
+            "Nf3",
+            "Bg7",
+            "O-O",
+            "O-O",
+            "c4",
+            "d6"
+          ],
+          "plan": "In the Leningrad setup, tuck your king away, develop ...Qe8 and ...Nc6 (or ...c6 + ...Na6), and prepare the signature ...e7-e5 break to open the center and unleash your pieces.",
+          "key_break": "...Qe8 followed by ...e7-e5 seizing central counterplay"
+        },
+        {
+          "id": "stonewall-c4",
+          "label": "White plays 2. c4 vs. Stonewall",
+          "opponent_move_hint": "White builds a classical queenside/central grip with c4 and g3.",
+          "san_moves": [
+            "d4",
+            "f5",
+            "c4",
+            "Nf6",
+            "g3",
+            "e6",
+            "Bg2",
+            "d5",
+            "Nf3",
+            "c6",
+            "O-O",
+            "Bd6"
+          ],
+          "plan": "Anchor the Stonewall triangle (...f5, ...e6, ...d5, ...c6), plant your knight on e4, and activate the c8 bishop via ...Bd7-e8-h5 while building kingside play with ...Nd7 and ...Rf6-h6.",
+          "key_break": "...Ne4 outpost and ...Bd7-e8-h5 kingside buildup"
+        },
+        {
+          "id": "staunton-gambit",
+          "label": "White plays 2. e4 (Staunton Gambit)",
+          "opponent_move_hint": "White sacrifices a pawn immediately to open lines against your kingside.",
+          "san_moves": [
+            "d4",
+            "f5",
+            "e4",
+            "fxe4",
+            "Nc3",
+            "Nf6",
+            "Bg5",
+            "Nc6",
+            "d5",
+            "Ne5",
+            "Qd4",
+            "Nf7"
+          ],
+          "plan": "Accept the pawn calmly and fight back in the center with ...Nf6, ...Nc6, and ...e5 or ...c6. Prioritize rapid development and king safety rather than clinging greedily to e4.",
+          "key_break": "...Nc6 + ...e5 or ...c6 neutralizing White's gambit lead"
+        }
+      ]
     },
     {
       "eco": "C20",
@@ -1707,7 +4478,94 @@
         "Develop knights and bishops toward the center quickly and castle early.",
         "Fight for active piece coordination and open central files."
       ],
-      "pitfall": "Moving the same piece twice or bringing the queen out early instead of completing development and castling."
+      "pitfall": "Moving the same piece twice or bringing the queen out early instead of completing development and castling.",
+      "goal": "Stake an immediate claim in the center on move 1, open diagonals for your queen and light-squared bishop, and steer smoothly into classical open piece play with fast development and early castling.",
+      "pawn_structure": "Use your e4 pawn to control d5 and f5, and pair it with d4 whenever Black allows it. Against asymmetrical defenses (1...c5, 1...e6, 1...c6), adapt cleanly between open central lines and space clamps.",
+      "piece_squares": "Develop knights rapidly to f3 and c3, place bishops on active central diagonals (c4/b5 and e3/g5), castle early, and bring rooks straight to the open e- and d-files.",
+      "level_focus": {
+        "beginner": "Follow opening fundamentals every game: put a pawn in the center, bring knights out before bishops, castle within the first 8 moves, and do not move the same piece twice without a clear reason.",
+        "improver": "Have one reliable blueprint against each of Black's four main replies (1...e5, 1...c5, 1...e6, 1...c6) so you reach familiar middlegames consistently.",
+        "club": "Spot early tactical weaknesses (especially f7, e5, and uncastled kings) and transition smoothly from opening development into concrete central breaks like d4 or f4.",
+        "advanced": "Maintain initiative across open and semi-open structures by coordinating move-order nuances, timely pawn breaks, and accurate transitions into favorable middlegame imbalances."
+      },
+      "responses": [
+        {
+          "id": "symmetrical-e5",
+          "label": "Black replies 1...e5",
+          "opponent_move_hint": "Black matches your central claim directly for an open tactical or classical battle.",
+          "san_moves": [
+            "e4",
+            "e5",
+            "Nf3",
+            "Nc6",
+            "Bc4",
+            "Bc5",
+            "O-O",
+            "Nf6",
+            "d3",
+            "d6"
+          ],
+          "plan": "Develop smoothly with Nf3, Bc4 (or Bb5), and O-O, then back up your center with c3 and d3/d4. Fight for central control and kingside piece coordination.",
+          "key_break": "c2-c3 followed by d3-d4 central expansion"
+        },
+        {
+          "id": "sicilian-c5",
+          "label": "Black replies 1...c5 (Sicilian)",
+          "opponent_move_hint": "Black fights asymmetrically for d4 from the flank.",
+          "san_moves": [
+            "e4",
+            "c5",
+            "Nf3",
+            "d6",
+            "d4",
+            "cxd4",
+            "Nxd4",
+            "Nf6",
+            "Nc3",
+            "e6"
+          ],
+          "plan": "Either open the center immediately with Nf3 and d4 for rapid development and attacking chances, or play c3 (Alapin) for a calm, classical d4-e4 center.",
+          "key_break": "Open d4 center with fast piece development and kingside initiative"
+        },
+        {
+          "id": "french-e6",
+          "label": "Black replies 1...e6 (French)",
+          "opponent_move_hint": "Black prepares a sturdy ...d5 counterattack on move 2.",
+          "san_moves": [
+            "e4",
+            "e6",
+            "d4",
+            "d5",
+            "Nc3",
+            "Nf6",
+            "e5",
+            "Nfd7",
+            "Nf3",
+            "c5"
+          ],
+          "plan": "Claim the full d4-e4 center immediately on move 2, develop Nc3 or Nd2, and decide whether to grab kingside space with e5 or open lines cleanly with exd5.",
+          "key_break": "e4-e5 space clamp with f4 or solid d4 defense"
+        },
+        {
+          "id": "scandinavian-d5",
+          "label": "Black replies 1...d5 (Scandinavian)",
+          "opponent_move_hint": "Black challenges e4 immediately and often brings the queen out early.",
+          "san_moves": [
+            "e4",
+            "d5",
+            "exd5",
+            "Qxd5",
+            "Nc3",
+            "Qa5",
+            "d4",
+            "Nf6",
+            "Nf3",
+            "c6"
+          ],
+          "plan": "Capture on d5 and win a free tempo on Black's queen with Nc3, then seize the center with d4, Nf3, and Bc4. Use your lead in development to keep Black on the back foot.",
+          "key_break": "Nc3 + d4 seizing central space with tempo"
+        }
+      ]
     },
     {
       "eco": "D00",
@@ -1731,7 +4589,94 @@
         "Develop minor pieces smoothly behind a solid center and prepare c4 or e4.",
         "Prioritize long-term pawn structure and piece harmony."
       ],
-      "pitfall": "Blocking in your c-pawn with Nc3 too early before deciding whether to break with c4."
+      "pitfall": "Blocking in your c-pawn with Nc3 too early before deciding whether to break with c4.",
+      "goal": "Establish a well-protected central pawn on d4 to steer the game into structured, strategic middlegames with smooth piece harmony, clear pawn breaks, and solid king safety.",
+      "pawn_structure": "Keep your c-pawn free (avoid blocking it prematurely with Nc3) so you can support d4 with c3 (London/Colle) or challenge Black's center directly with c4 (Queen's Gambit/Catalan).",
+      "piece_squares": "Develop Nf3 early, decide where the c1 bishop belongs (f4/g5 outside the chain or b2/e3 behind it), place knights behind your pawns on c3/d2, and castle short smoothly.",
+      "level_focus": {
+        "beginner": "Protect your d4 pawn cleanly, avoid blocking your c-pawn with Nc3 before deciding on c3 or c4, bring out both knights and bishops, and castle early.",
+        "improver": "Choose a coherent 1. d4 family — such as the Queen's Gambit (2. c4) or London System (2. Bf4) — and learn how to break in the center with c4 or e4.",
+        "club": "Adjust smoothly to Black's main defensive shells (1...d5, 1...Nf6 + ...e6, 1...Nf6 + ...g6, and 1...f5) while preserving structural health and central control.",
+        "advanced": "Use flexible 1. d4 / 2. Nf3 move orders to steer opponents out of their preferred Indian or Slav setups into favorable positional middlegames."
+      },
+      "responses": [
+        {
+          "id": "symmetrical-d5",
+          "label": "Black replies 1...d5",
+          "opponent_move_hint": "Black stakes an equal claim in the center immediately.",
+          "san_moves": [
+            "d4",
+            "d5",
+            "Nf3",
+            "Nf6",
+            "c4",
+            "e6",
+            "Nc3",
+            "Be7",
+            "Bf4",
+            "O-O"
+          ],
+          "plan": "Challenge d5 directly with c4 (or build the London pyramid with Bf4, e3, and c3). Develop smoothly behind your center, activate your c1 bishop, and castle short.",
+          "key_break": "c2-c4 undermining Black's d5 anchor"
+        },
+        {
+          "id": "indian-e6",
+          "label": "Black plays 1...Nf6 & ...e6",
+          "opponent_move_hint": "Black keeps the center flexible for Queen's Gambit Declined, Nimzo, or Queen's Indian lines.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "Nf3",
+            "e6",
+            "c4",
+            "d5",
+            "Nc3",
+            "Be7",
+            "Bf4",
+            "O-O"
+          ],
+          "plan": "Use the flexible 2. Nf3 move order to sidestep early Nimzo-Indian pins while keeping c4, g3 (Catalan), and Bf4 all ready. Claim space cleanly and harmonize your pieces.",
+          "key_break": "c2-c4 and timely e3-e4 central expansion"
+        },
+        {
+          "id": "kings-indian-g6",
+          "label": "Black plays 1...Nf6 & ...g6",
+          "opponent_move_hint": "Black aims for a hypermodern King's Indian or Grünfeld counterattack.",
+          "san_moves": [
+            "d4",
+            "Nf6",
+            "Nf3",
+            "g6",
+            "c4",
+            "Bg7",
+            "Nc3",
+            "d6",
+            "e4",
+            "O-O"
+          ],
+          "plan": "Accept the space Black offers by expanding with c4, Nc3, and e4 (or fianchetto with g3/Bg2 for a rock-solid grip). Castle safely and prepare queenside expansion with c4-c5.",
+          "key_break": "e2-e4 seizing full central space, then c4-c5"
+        },
+        {
+          "id": "dutch-f5",
+          "label": "Black plays 1...f5 (Dutch)",
+          "opponent_move_hint": "Black fights for e4 from the flank and aims for a kingside attack.",
+          "san_moves": [
+            "d4",
+            "f5",
+            "Nf3",
+            "Nf6",
+            "g3",
+            "e6",
+            "Bg2",
+            "Be7",
+            "O-O",
+            "O-O"
+          ],
+          "plan": "Counter Black's kingside ambitions calmly with a kingside fianchetto (g3, Bg2, O-O) and c4. Your g2 bishop controls the light squares and keeps Black's e5/e4 ideas under wraps.",
+          "key_break": "g3 + Bg2 + c4 clamping down on Black's light squares"
+        }
+      ]
     }
   ]
 }

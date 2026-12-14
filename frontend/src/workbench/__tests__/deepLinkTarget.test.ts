@@ -455,4 +455,61 @@ describe("deepLinkTarget (FR-013)", () => {
     expect(fallback.targetPly).toBe(2);
     expect(fallback.reasonCode).toBe("fallback_final");
   });
+
+  it("Spec 007 Rule 0b-tactical: tactical_motif jumps to highest-loss matching tactical motif ply", () => {
+    const game = makeGame(
+      [
+        makePly(1, { side_to_move: "white", win_prob_loss: 8 }),
+        makePly(3, { side_to_move: "white", win_prob_loss: 22 }),
+        makePly(5, { side_to_move: "white", win_prob_loss: 34 }),
+      ],
+      {
+        error_patterns: [
+          {
+            ply_number: 1,
+            pattern_kind: "tactical_motif",
+            pattern_key: "hung_piece",
+            phase: "middlegame",
+            win_prob_loss: 8,
+          },
+          {
+            ply_number: 3,
+            pattern_kind: "tactical_motif",
+            pattern_key: "hung_piece",
+            phase: "middlegame",
+            win_prob_loss: 22,
+          },
+          {
+            ply_number: 5,
+            pattern_kind: "tactical_motif",
+            pattern_key: "back_rank_weakness",
+            phase: "endgame",
+            win_prob_loss: 34,
+          },
+        ],
+      }
+    );
+
+    const hungTarget = resolveDeepLinkTarget(
+      game,
+      makeDrilldown({
+        tactical_motif: "hung_piece",
+        analyzed_only: true,
+      })
+    );
+    expect(hungTarget.targetPly).toBe(3);
+    expect(hungTarget.reasonCode).toBe("tactical_motif");
+    expect(hungTarget.contextHint).toContain("Undefended piece");
+
+    const backRankTarget = resolveDeepLinkTarget(
+      game,
+      makeDrilldown({
+        tactical_motif: "back_rank_weakness",
+        analyzed_only: true,
+      })
+    );
+    expect(backRankTarget.targetPly).toBe(5);
+    expect(backRankTarget.reasonCode).toBe("tactical_motif");
+    expect(backRankTarget.contextHint).toContain("Back-rank");
+  });
 });

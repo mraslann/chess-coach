@@ -17,6 +17,7 @@ import type {
   OverviewResponse,
   OverviewTimeClassFilter,
   OverviewWindowType,
+  PlayerColor,
   TimeClass,
   WindowPartitionSummary,
 } from "../../api/types";
@@ -52,6 +53,8 @@ interface OverviewViewProps {
   onAnalyzeLatest50: () => Promise<void>;
   onResumeAnalysis: () => Promise<void>;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
+  onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
+  onOpenStudyGuide?: (slug: string) => void;
 }
 
 const TIME_CLASS_OPTIONS: { value: OverviewTimeClassFilter; label: string }[] =
@@ -128,6 +131,8 @@ export function OverviewView({
   onAnalyzeLatest50,
   onResumeAnalysis,
   onDrilldown,
+  onOpenOpeningGuide,
+  onOpenStudyGuide,
 }: OverviewViewProps) {
   const [localSectionTab, setLocalSectionTab] =
     useState<OverviewSectionTab>("summary");
@@ -647,6 +652,7 @@ export function OverviewView({
                 openings={data.archive.openings}
                 colorFilter={filters.color}
                 onDrilldown={onDrilldown}
+                onOpenOpeningGuide={onOpenOpeningGuide}
               />
             )}
 
@@ -678,6 +684,7 @@ export function OverviewView({
                 onAnalyzeLatest50={onAnalyzeLatest50}
                 onResumeAnalysis={onResumeAnalysis}
                 onDrilldown={onDrilldown}
+                onOpenStudyGuide={onOpenStudyGuide}
               />
             )}
 
@@ -690,6 +697,7 @@ export function OverviewView({
                   analysisBusy={analysisBusy}
                   onAnalyzeLatest50={onAnalyzeLatest50}
                   onDrilldown={onDrilldown}
+                  onOpenOpeningGuide={onOpenOpeningGuide}
                 />
               ) : (
                 <section aria-label="Coach brief" className="pt-7">

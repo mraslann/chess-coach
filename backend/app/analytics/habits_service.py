@@ -29,6 +29,8 @@ from app.analytics.endgame_playbook import (
     ERROR_NATURE_ORDER,
     REACHABLE_ENDGAME_ORDER,
     STRATEGIC_MOTIF_CATALOG,
+    TACTICAL_MOTIF_CATALOG,
+    TACTICAL_MOTIF_ORDER,
     ReachableEndgameType,
 )
 from app.analytics.overview_service import (
@@ -362,6 +364,13 @@ def compute_habits_from_rows(
             "delayed_development_or_castling",
         ]
         | None = None,
+        tactical_motif: Literal[
+            "missed_or_allowed_mate",
+            "back_rank_weakness",
+            "hung_piece",
+            "fork_or_double_attack",
+        ]
+        | None = None,
         endgame_type: ReachableEndgameType | None = None,
         endgame_conversion_bucket: Literal["winning_unconverted"] | None = None,
         tilt_bucket: Literal["after_2_plus_losses", "non_tilt"] | None = None,
@@ -379,6 +388,7 @@ def compute_habits_from_rows(
             has_player_moves=has_player_moves,
             error_nature=error_nature,
             strategic_motif=strategic_motif,
+            tactical_motif=tactical_motif,
             endgame_type=endgame_type,
             endgame_conversion_bucket=endgame_conversion_bucket,
             tilt_bucket=tilt_bucket,
@@ -433,6 +443,12 @@ def compute_habits_from_rows(
     motif_mistakes: dict[str, int] = defaultdict(int)
     motif_missed_opps: dict[str, int] = defaultdict(int)
 
+    tactical_games_ov: dict[str, set[int]] = defaultdict(set)
+    tactical_games_re: dict[str, set[int]] = defaultdict(set)
+    tactical_games_ba: dict[str, set[int]] = defaultdict(set)
+    tactical_occurrences: dict[str, int] = defaultdict(int)
+    tactical_wp_loss_sum: dict[str, float] = defaultdict(float)
+
     for pat in patterns:
         if pat.game_id not in analyzed_game_ids:
             continue
@@ -457,6 +473,14 @@ def compute_habits_from_rows(
                 motif_games_re[pat.pattern_key].add(pat.game_id)
             else:
                 motif_games_ba[pat.pattern_key].add(pat.game_id)
+        elif pat.pattern_kind == "tactical_motif":
+            tactical_games_ov[pat.pattern_key].add(pat.game_id)
+            tactical_occurrences[pat.pattern_key] += 1
+            tactical_wp_loss_sum[pat.pattern_key] += pat.win_prob_loss
+            if pat.game_id in recent_ids:
+                tactical_games_re[pat.pattern_key].add(pat.game_id)
+            else:
+                tactical_games_ba[pat.pattern_key].add(pat.game_id)
 
     overall_nature_totals = [nature_counts_ov[k] for k in ERROR_NATURE_ORDER]
     total_classified_errors = sum(overall_nature_totals)
@@ -561,6 +585,7 @@ def compute_habits_from_rows(
                 "mistake_count": motif_mistakes[motif_key],
                 "missed_opportunity_count": motif_missed_opps[motif_key],
                 "confidence": _recurring_motif_confidence(d_games),
+                "study_guide_slug": meta.study_guide_slug,
                 "drilldown": make_dd(
                     label=f"{_plural(d_games, 'game')}: {meta.title}",
                     expected_count=d_games,
@@ -575,6 +600,47 @@ def compute_habits_from_rows(
             -float(item["total_win_prob_loss"]),  # type: ignore[arg-type]
             -int(item["distinct_games"]),  # type: ignore[arg-type]
             str(item["motif_key"]),
+        )
+    )
+
+    # Tactical & checkmate pattern breakdown (Spec 007: >= 1 distinct game surfaced honestly)
+    tactical_order_rank = {k: i for i, k in enumerate(TACTICAL_MOTIF_ORDER)}
+    tactical_breakdown_items: list[dict[str, object]] = []
+    for t_key in TACTICAL_MOTIF_ORDER:
+        t_meta = TACTICAL_MOTIF_CATALOG[t_key]
+        t_games = len(tactical_games_ov.get(t_key, set()))
+        if t_games == 0:
+            continue
+        t_occ = tactical_occurrences[t_key]
+        t_total_loss = tactical_wp_loss_sum[t_key]
+        t_avg_loss = t_total_loss / t_occ if t_occ > 0 else 0.0
+        tactical_breakdown_items.append(
+            {
+                "motif_key": t_key,
+                "title": t_meta.title,
+                "description": t_meta.description,
+                "coaching_cue": t_meta.coaching_cue,
+                "distinct_games": t_games,
+                "occurrences": t_occ,
+                "recent_games": len(tactical_games_re.get(t_key, set())),
+                "baseline_games": len(tactical_games_ba.get(t_key, set())),
+                "avg_win_prob_loss": round(t_avg_loss, 1),
+                "total_win_prob_loss": round(t_total_loss, 1),
+                "study_guide_slug": t_meta.study_guide_slug,
+                "drilldown": make_dd(
+                    label=f"{_plural(t_games, 'game')}: {t_meta.title}",
+                    expected_count=t_games,
+                    analyzed_only=True,
+                    tactical_motif=t_key,  # type: ignore[arg-type]
+                ),
+            }
+        )
+
+    tactical_breakdown_items.sort(
+        key=lambda item: (
+            -float(item["total_win_prob_loss"]),  # type: ignore[arg-type]
+            -int(item["distinct_games"]),  # type: ignore[arg-type]
+            tactical_order_rank[str(item["motif_key"])],
         )
     )
 
@@ -665,6 +731,7 @@ def compute_habits_from_rows(
                 "defensive_save_status": def_status,
                 "golden_rules": list(pb.golden_rules),
                 "typical_pitfalls": list(pb.typical_pitfalls),
+                "study_guide_slug": pb.study_guide_slug,
                 "drilldown": make_dd(
                     label=f"{_plural(n_reached, f'{eg_type} endgame')}",
                     expected_count=n_reached,
@@ -869,6 +936,11 @@ def compute_habits_from_rows(
             "analyzed_games": len(overall_analyzed_rows),
             "total_classified_errors": total_classified_errors,
             "items": nature_items,
+        },
+        "tactical_breakdown": {
+            "analyzed_games": len(overall_analyzed_rows),
+            "total_tactical_oversights": nature_counts_ov["one_move_tactical_oversight"],
+            "items": tactical_breakdown_items,
         },
         "strategic_leaks": {
             "analyzed_games": len(overall_analyzed_rows),

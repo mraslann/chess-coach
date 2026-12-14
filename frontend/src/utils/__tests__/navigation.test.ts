@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { GameDrilldownDescriptor } from "../../api/types";
 import {
+  apiCategoryToStudyPhase,
   buildUrlForNavState,
   isSameNavLocation,
   parseNavStateFromLocation,
+  studyPhaseToApiCategory,
   type AppNavState,
 } from "../navigation";
 
@@ -16,6 +18,8 @@ describe("browser history navigation helpers", () => {
       gameId: null,
       mobileView: "list",
       drilldown: null,
+      studyPhase: "all",
+      studyGuide: null,
     });
     expect(buildUrlForNavState(parsed)).toBe("/");
   });
@@ -27,6 +31,8 @@ describe("browser history navigation helpers", () => {
       gameId: null,
       mobileView: "list",
       drilldown: null,
+      studyPhase: "all",
+      studyGuide: null,
     };
     const url = buildUrlForNavState(state);
     expect(url).toBe("/?tab=overview&section=coach");
@@ -57,11 +63,42 @@ describe("browser history navigation helpers", () => {
 
   it("ignores invalid query parameters gracefully", () => {
     const parsed = parseNavStateFromLocation(
-      "?tab=weird&section=unknown&game=abc&view=nope"
+      "?tab=weird&section=unknown&game=abc&view=nope&phase=bogus&guide=INVALID!!"
     );
     expect(parsed.tab).toBe("overview");
     expect(parsed.section).toBe("summary");
     expect(parsed.gameId).toBeNull();
     expect(parsed.mobileView).toBe("list");
+    expect(parsed.studyPhase).toBe("all");
+    expect(parsed.studyGuide).toBeNull();
+  });
+
+  it("round-trips Study tab, phase=tactics <-> tactics_checkmates, and guide slugs", () => {
+    const state: AppNavState = {
+      tab: "study",
+      section: "summary",
+      gameId: null,
+      mobileView: "list",
+      drilldown: null,
+      studyPhase: "tactics",
+      studyGuide: "back-rank-mate",
+    };
+    const url = buildUrlForNavState(state);
+    expect(url).toBe("/?tab=study&phase=tactics&guide=back-rank-mate");
+    const parsed = parseNavStateFromLocation(url.slice(1));
+    expect(parsed).toEqual(state);
+    expect(isSameNavLocation(state, parsed)).toBe(true);
+
+    expect(studyPhaseToApiCategory("tactics")).toBe("tactics_checkmates");
+    expect(apiCategoryToStudyPhase("tactics_checkmates")).toBe("tactics");
+    expect(studyPhaseToApiCategory("all")).toBe("all");
+  });
+
+  it("supports ?tab=study&guide=<slug> cleanly when phase is omitted (P2-2)", () => {
+    const parsed = parseNavStateFromLocation("?tab=study&guide=endgame-rook");
+    expect(parsed.tab).toBe("study");
+    expect(parsed.studyPhase).toBe("all");
+    expect(parsed.studyGuide).toBe("endgame-rook");
+    expect(buildUrlForNavState(parsed)).toBe("/?tab=study&guide=endgame-rook");
   });
 });

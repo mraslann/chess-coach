@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.analytics.endgame_playbook import (
     STRATEGIC_MOTIF_CATALOG,
+    TACTICAL_MOTIF_CATALOG,
     get_endgame_playbook,
 )
 from app.analytics.habits_service import get_player_habits
@@ -24,6 +25,7 @@ from app.coaching.clock_diagnostics import (
 from app.coaching.endgame import classify_game_endgame, classify_position_endgame
 from app.coaching.opening_book import get_opening_book_catalog
 from app.coaching.providers.base import LLMToolDefinition
+from app.coaching.rating_profile import resolve_coaching_level_profile
 from app.coaching.repertoire_modes import build_four_mode_repertoire
 from app.coaching.tablebase import lookup_endgame_tablebase
 from app.config import Settings
@@ -101,6 +103,8 @@ class ToolExecutionContext:
         if habits is not None:
             for en_item in habits.tactical_vs_positional.items:
                 descriptors.append(en_item.drilldown)
+            for tm_item in habits.tactical_breakdown.items:
+                descriptors.append(tm_item.drilldown)
             for sl_item in habits.strategic_leaks.items:
                 descriptors.append(sl_item.drilldown)
             for eg_item in habits.endgame_playbook.items:
@@ -674,8 +678,9 @@ def tool_get_game_context(
             )
 
         strategic_leak_hits: list[dict[str, Any]] = []
+        tactical_motif_hits: list[dict[str, Any]] = []
         for ep in error_patterns:
-            if ep.pattern_kind != "strategic_motif":
+            if ep.pattern_kind not in ("strategic_motif", "tactical_motif"):
                 continue
             p_obj = plies_by_num.get(ep.ply_number)
             pre_fen = (
@@ -694,21 +699,35 @@ def tool_get_game_context(
                 if p_obj is not None
                 else f"Move {(ep.ply_number + 1) // 2}"
             )
-            meta = STRATEGIC_MOTIF_CATALOG.get(ep.pattern_key)
-            strategic_leak_hits.append(
-                {
-                    "ply": ep.ply_number,
-                    "move_label": m_label,
-                    "motif_key": ep.pattern_key,
-                    "title": meta.title if meta else ep.pattern_key,
-                    "win_prob_loss": round(ep.win_prob_loss, 1),
-                    "coaching_cue": meta.coaching_cue if meta else "",
-                }
-            )
+            if ep.pattern_kind == "strategic_motif":
+                meta = STRATEGIC_MOTIF_CATALOG.get(ep.pattern_key)
+                strategic_leak_hits.append(
+                    {
+                        "ply": ep.ply_number,
+                        "move_label": m_label,
+                        "motif_key": ep.pattern_key,
+                        "title": meta.title if meta else ep.pattern_key,
+                        "win_prob_loss": round(ep.win_prob_loss, 1),
+                        "coaching_cue": meta.coaching_cue if meta else "",
+                    }
+                )
+            else:
+                t_meta = TACTICAL_MOTIF_CATALOG.get(ep.pattern_key)
+                tactical_motif_hits.append(
+                    {
+                        "ply": ep.ply_number,
+                        "move_label": m_label,
+                        "motif_key": ep.pattern_key,
+                        "title": t_meta.title if t_meta else ep.pattern_key,
+                        "win_prob_loss": round(ep.win_prob_loss, 1),
+                        "coaching_cue": t_meta.coaching_cue if t_meta else "",
+                    }
+                )
         game_error_patterns_payload = {
             "tactical_oversights": int(tact_cnt or 0),
             "quiet_positional_leaks": int(pos_cnt or 0),
             "deeper_calculation_errors": int(calc_cnt or 0),
+            "tactical_motifs": tactical_motif_hits[:8],
             "strategic_leaks": strategic_leak_hits[:8],
         }
         if endgame_info is not None and endgame_info.reached:
@@ -826,6 +845,8 @@ def tool_query_player_patterns(
         overview = ctx.locked_overview
         repertoire = ctx.locked_repertoire
         habits = ctx.locked_habits
+        with ctx.session_factory() as db:
+            coaching_profile = resolve_coaching_level_profile(db, ctx.user_id)
     else:
         snap_now = utc_now()
         with ctx.session_factory() as db:
@@ -848,11 +869,20 @@ def tool_query_player_patterns(
                 window=window,  # type: ignore[arg-type]
                 computed_at=snap_now,
             )
+            coaching_profile = resolve_coaching_level_profile(db, ctx.user_id)
         repertoire = build_four_mode_repertoire(overview)
         ctx.register_overview(overview, repertoire, habits)
 
     return {
         "ok": True,
+        "coaching_profile": {
+            "coaching_level": coaching_profile.coaching_level,
+            "active_band": coaching_profile.active_band,
+            "detected_band": coaching_profile.detected_band,
+            "detected_rating": coaching_profile.detected_rating,
+            "rating_source": coaching_profile.rating_source,
+            "source_time_class": coaching_profile.source_time_class,
+        },
         "filters": overview.filters.model_dump(mode="json"),
         "partition": {
             "window": overview.partition.window,
@@ -943,6 +973,19 @@ def tool_query_player_patterns(
                     "confidence": item.per_game.confidence,
                 }
                 for item in habits.tactical_vs_positional.items
+            ],
+            "tactical_breakdown": [
+                {
+                    "motif_key": tm.motif_key,
+                    "title": tm.title,
+                    "distinct_games": tm.distinct_games,
+                    "occurrences": tm.occurrences,
+                    "avg_win_prob_loss": tm.avg_win_prob_loss,
+                    "total_win_prob_loss": tm.total_win_prob_loss,
+                    "study_guide_slug": tm.study_guide_slug,
+                    "coaching_cue": tm.coaching_cue,
+                }
+                for tm in habits.tactical_breakdown.items
             ],
             "recurring_strategic_leaks": [
                 {

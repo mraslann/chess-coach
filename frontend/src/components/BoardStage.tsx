@@ -135,6 +135,7 @@ interface BoardStageProps {
   onSaveDefaultDepth: (depth: number) => Promise<void>;
   onBackToList?: () => void;
   onLiveCoachContextChange?: (context: LiveGameCoachContext | null) => void;
+  onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
   emptyReason?: EmptyStageReason;
   className?: string;
 }
@@ -262,6 +263,7 @@ export function BoardStage({
   onSaveDefaultDepth,
   onBackToList,
   onLiveCoachContextChange,
+  onOpenOpeningGuide,
   emptyReason = "unselected",
   className = "",
 }: BoardStageProps) {
@@ -1362,6 +1364,22 @@ export function BoardStage({
                 >
                   {openingTitle}
                 </h1>
+                {onOpenOpeningGuide &&
+                  game.opening_family_key &&
+                  game.opening_family_key !== "unclassified" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenOpeningGuide(
+                          game.opening_family_key!,
+                          game.player_color
+                        )
+                      }
+                      className="shrink-0 text-[12px] font-medium text-[#C89B54] hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      Opening guide
+                    </button>
+                  )}
               </div>
               <p className="mt-0.5 text-xs text-[#8E887E] tabular flex flex-wrap items-baseline gap-x-2">
                 <span>{subtitle}</span>

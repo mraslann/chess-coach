@@ -115,6 +115,7 @@ class GameSummary(BaseModel):
     termination: str
     eco_code: str | None = None
     opening_name: str | None = None
+    opening_family_key: str = "unclassified"
     ply_count: int
     move_count: int
     analysis_status: str
@@ -182,7 +183,7 @@ class GameErrorPatternRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     ply_number: int
-    pattern_kind: Literal["error_nature", "strategic_motif"]
+    pattern_kind: Literal["error_nature", "strategic_motif", "tactical_motif"]
     pattern_key: str
     phase: GamePhase
     win_prob_loss: float
@@ -221,6 +222,11 @@ class GameDetail(GameSummary):
     analysis_target_depth: int | None = None
 
 
+CoachingBandLiteral = Literal["beginner", "improver", "club", "advanced"]
+CoachingLevelSettingLiteral = Literal["auto", "beginner", "improver", "club", "advanced"]
+RatingSourceLiteral = Literal["live_pool", "daily_fallback", "unrated_default"]
+
+
 class AnalysisStatusResponse(BaseModel):
     total_games: int
     analyzed_games: int
@@ -236,12 +242,15 @@ class AnalysisStatusResponse(BaseModel):
     standard_depth: int
     deep_depth: int
     active_game_id: int | None = None
+    coaching_level: CoachingLevelSettingLiteral = "auto"
+    active_coaching_band: CoachingBandLiteral = "improver"
 
 
 class AnalysisSettingsUpdateRequest(BaseModel):
     background_paused: bool | None = None
     default_depth: int | None = Field(default=None, ge=8, le=26)
     default_depth_preset: DepthPreset | None = None
+    coaching_level: CoachingLevelSettingLiteral | None = None
 
 
 class EnqueueGameAnalysisRequest(BaseModel):
@@ -343,6 +352,12 @@ StrategicMotifLiteral = Literal[
     "bad_endgame_transition",
     "delayed_development_or_castling",
 ]
+TacticalMotifLiteral = Literal[
+    "missed_or_allowed_mate",
+    "back_rank_weakness",
+    "hung_piece",
+    "fork_or_double_attack",
+]
 ReachableEndgameTypeLiteral = Literal[
     "Rook",
     "Pawn",
@@ -433,6 +448,7 @@ class GameDrilldownDescriptor(BaseModel):
     time_trouble_only: bool = False
     error_nature: ErrorNatureLiteral | None = None
     strategic_motif: StrategicMotifLiteral | None = None
+    tactical_motif: TacticalMotifLiteral | None = None
     endgame_type: ReachableEndgameTypeLiteral | None = None
     endgame_conversion_bucket: EndgameConversionBucket | None = None
     tilt_bucket: TiltBucket | None = None
@@ -784,6 +800,7 @@ class VerifiedVariationAttachment(BaseModel):
     anchor_ply: int = Field(..., ge=0)
     anchor_variation_uci: list[str] = Field(default_factory=list)
     san_moves: list[str] = Field(default_factory=list)
+    anchor_fen: str | None = None
 
 
 class VerifiedBookLineAttachment(BaseModel):
@@ -894,7 +911,7 @@ class CoachingMessageRead(BaseModel):
 
 class CoachingThreadRead(BaseModel):
     id: int
-    scope: Literal["game", "overview"]
+    scope: Literal["game", "overview", "study"]
     game_id: int | None = None
     slice_key: str | None = None
     title: str
@@ -1046,7 +1063,29 @@ class StrategicLeakItemRead(BaseModel):
     mistake_count: int = 0
     missed_opportunity_count: int = 0
     confidence: EligibleConfidence
+    study_guide_slug: str = "position-evaluation-5-factors"
     drilldown: GameDrilldownDescriptor
+
+
+class TacticalMotifItemRead(BaseModel):
+    motif_key: TacticalMotifLiteral
+    title: str
+    description: str
+    coaching_cue: str
+    distinct_games: int
+    occurrences: int
+    recent_games: int
+    baseline_games: int
+    avg_win_prob_loss: float
+    total_win_prob_loss: float = 0.0
+    study_guide_slug: str
+    drilldown: GameDrilldownDescriptor
+
+
+class TacticalBreakdownRead(BaseModel):
+    analyzed_games: int
+    total_tactical_oversights: int
+    items: list[TacticalMotifItemRead] = Field(default_factory=list)
 
 
 class StrategicLeaksSummaryRead(BaseModel):
@@ -1077,6 +1116,7 @@ class EndgamePlaybookItemRead(BaseModel):
     defensive_save_status: MetricStatus
     golden_rules: list[str]
     typical_pitfalls: list[str]
+    study_guide_slug: str = "endgame-rook"
     drilldown: GameDrilldownDescriptor
     unconverted_drilldown: GameDrilldownDescriptor
 
@@ -1131,6 +1171,198 @@ class OverviewHabitsResponse(BaseModel):
     filters: OverviewFilterSlice
     partition: WindowPartitionSummary
     tactical_vs_positional: ErrorNatureBreakdownRead
+    tactical_breakdown: TacticalBreakdownRead = Field(
+        default_factory=lambda: TacticalBreakdownRead(
+            analyzed_games=0, total_tactical_oversights=0, items=[]
+        )
+    )
     strategic_leaks: StrategicLeaksSummaryRead
     endgame_playbook: EndgamePlaybookRead
     tilt_and_fatigue: TiltAndFatigueRead
+
+
+# ---------------------------------------------------------------------------
+# Spec 007: Interactive Phase Study Guides & Rating-Adaptive Coaching schemas
+# ---------------------------------------------------------------------------
+
+StudyGuideCategoryLiteral = Literal["tactics_checkmates", "middlegame", "endgame"]
+StudyGuideTypeLiteral = Literal["opening", "tactics_checkmates", "middlegame", "endgame"]
+StudyScenarioKindLiteral = Literal["good_plan", "common_mistake", "defense", "technique"]
+
+
+class CoachingLevelProfileRead(BaseModel):
+    coaching_level: CoachingLevelSettingLiteral
+    active_band: CoachingBandLiteral
+    detected_band: CoachingBandLiteral
+    detected_rating: int | None = None
+    rating_source: RatingSourceLiteral
+    source_time_class: SpecificTimeClass | None = None
+    sample_games: int = 0
+    is_override: bool = False
+    band_label: str
+    band_summary: str
+
+
+class LevelFocusMap(BaseModel):
+    beginner: str
+    improver: str
+    club: str
+    advanced: str
+
+
+class StudyScenarioRead(BaseModel):
+    id: str
+    label: str
+    kind: StudyScenarioKindLiteral
+    fen: str
+    orientation: Literal["white", "black"]
+    san_moves: list[str]
+    uci_moves: list[str]
+    explanation: str
+    key_idea: str
+
+
+class StudyGuideSummaryRead(BaseModel):
+    slug: str
+    category: StudyGuideCategoryLiteral
+    title: str
+    subtitle: str
+    recommended_bands: list[CoachingBandLiteral]
+    is_band_match: bool
+    scenario_count: int
+    matching_games_count: int = 0
+    recommendation_reason: str | None = None
+    drilldown: GameDrilldownDescriptor | None = None
+
+
+class StudyRecommendationItemRead(BaseModel):
+    guide_type: StudyGuideTypeLiteral
+    slug: str
+    title: str
+    subtitle: str
+    category: StudyGuideTypeLiteral
+    recommendation_reason: str
+    matching_games_count: int = 0
+    drilldown: GameDrilldownDescriptor | None = None
+
+
+class PhaseStudyGuideRead(BaseModel):
+    slug: str
+    category: StudyGuideCategoryLiteral
+    title: str
+    subtitle: str
+    active_band: CoachingBandLiteral
+    recommended_bands: list[CoachingBandLiteral]
+    goal: str
+    checklist: list[str]
+    pawn_structure: str | None = None
+    pitfall: str
+    level_focus: LevelFocusMap
+    active_level_focus: str
+    matching_games_count: int = 0
+    drilldown: GameDrilldownDescriptor | None = None
+    scenarios: list[StudyScenarioRead]
+
+
+class OpeningResponseLineRead(BaseModel):
+    id: str
+    label: str
+    opponent_move_hint: str
+    san_moves: list[str]
+    uci_moves: list[str]
+    plan: str
+    key_break: str
+
+
+class OpeningCounterLineRead(BaseModel):
+    for_side: Literal["white", "black"]
+    label: str
+    eco: str
+    san_moves: list[str]
+    uci_moves: list[str]
+    idea: str = ""
+
+
+class OpeningSidePlayerStatsRead(BaseModel):
+    total_games: int
+    wins: int
+    draws: int
+    losses: int
+    score_pct: float
+    drilldown: GameDrilldownDescriptor
+
+
+class OpeningPlayerStatsRead(BaseModel):
+    as_white: OpeningSidePlayerStatsRead | None = None
+    as_black: OpeningSidePlayerStatsRead | None = None
+
+
+class OpeningStudyGuideRead(BaseModel):
+    family_key: str
+    name: str
+    eco: str | None = None
+    is_curated: bool
+    fallback_note: str | None = None
+    initiator: Literal["white", "black", "mutual"]
+    recommended_side: Literal["white", "black"]
+    default_orientation: Literal["white", "black"]
+    active_band: CoachingBandLiteral
+    style_tags: list[str] = Field(default_factory=list)
+    description: str
+    goal: str
+    pawn_structure: str
+    piece_squares: str
+    pitfall: str
+    level_focus: LevelFocusMap
+    active_level_focus: str
+    starter_line_san: list[str] = Field(default_factory=list)
+    responses: list[OpeningResponseLineRead] = Field(default_factory=list)
+    counter_lines: list[OpeningCounterLineRead] = Field(default_factory=list)
+    player_stats: OpeningPlayerStatsRead = Field(default_factory=OpeningPlayerStatsRead)
+
+
+class PlayedOpeningStudyItemRead(BaseModel):
+    family_key: str
+    display_name: str
+    eco: str | None = None
+    color: Literal["white", "black"]
+    is_curated: bool
+    total_games: int
+    score_pct: float
+    response_count: int
+    drilldown: GameDrilldownDescriptor
+
+
+class CuratedOpeningLibraryItemRead(BaseModel):
+    family_key: str
+    name: str
+    eco: str
+    initiator: Literal["white", "black", "mutual"]
+    recommended_side: Literal["white", "black"]
+    style_tags: list[str] = Field(default_factory=list)
+    description: str
+    response_count: int
+    played_games_white: int = 0
+    played_games_black: int = 0
+
+
+class StudyHubResponse(BaseModel):
+    profile: CoachingLevelProfileRead
+    analyzed_games: int = 0
+    recommended: list[StudyRecommendationItemRead] = Field(default_factory=list)
+    tactics_checkmates: list[StudyGuideSummaryRead] = Field(default_factory=list)
+    middlegame: list[StudyGuideSummaryRead] = Field(default_factory=list)
+    endgame: list[StudyGuideSummaryRead] = Field(default_factory=list)
+    played_openings: list[PlayedOpeningStudyItemRead] = Field(default_factory=list)
+    curated_openings: list[CuratedOpeningLibraryItemRead] = Field(default_factory=list)
+
+
+class AskStudyCoachRequest(BaseModel):
+    guide_type: StudyGuideTypeLiteral
+    guide_slug: str = Field(..., pattern=r"^[a-z0-9-]{1,96}$")
+    guide_title: str = Field(..., min_length=1, max_length=160)
+    scenario_label: str | None = Field(default=None, max_length=160)
+    root_fen: str | None = Field(default=None, max_length=128)
+    moves_uci: list[str] = Field(default_factory=list, max_length=200)
+    question: str = Field(..., min_length=1, max_length=2000)
+    thread_id: int | None = None

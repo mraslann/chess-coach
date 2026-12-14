@@ -27,6 +27,7 @@ interface HabitsViewProps {
   onAnalyzeLatest50: () => Promise<void>;
   onResumeAnalysis: () => Promise<void>;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
+  onOpenStudyGuide?: (slug: string) => void;
 }
 
 const ERROR_BAR_COLORS: Record<string, string> = {
@@ -265,6 +266,7 @@ export function HabitsView({
   onAnalyzeLatest50,
   onResumeAnalysis,
   onDrilldown,
+  onOpenStudyGuide,
 }: HabitsViewProps) {
   const [expandedPlaybook, setExpandedPlaybook] =
     useState<ReachableEndgameType | null>("Rook");
@@ -307,6 +309,7 @@ export function HabitsView({
   const {
     partition,
     tactical_vs_positional,
+    tactical_breakdown,
     strategic_leaks,
     endgame_playbook,
     tilt_and_fatigue,
@@ -508,6 +511,66 @@ export function HabitsView({
                   </tbody>
                 </table>
               </div>
+
+              {/* Tactical & Checkmate Pattern Breakdown (Spec 007) */}
+              {tactical_breakdown && tactical_breakdown.items.length > 0 && (
+                <div className="mt-6 pt-5 border-t border-[#23201C] space-y-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h4 className="text-[13.5px] font-semibold text-[#D5D0C7]">
+                      Tactical &amp; checkmate breakdown
+                    </h4>
+                    <span className="text-[12px] text-[#78726A] tabular">
+                      {formatNumber(tactical_breakdown.total_tactical_oversights)}{" "}
+                      {tactical_breakdown.total_tactical_oversights === 1
+                        ? "oversight"
+                        : "oversights"}
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-[#1E1C19]">
+                    {tactical_breakdown.items.map((motif) => (
+                      <div key={motif.motif_key} className="py-3 first:pt-0">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-[13px] font-medium text-[#EFECE6]">
+                            {motif.title}
+                          </span>
+                          <span className="text-[12px] text-[#9A948A] tabular">
+                            {formatNumber(motif.distinct_games)}{" "}
+                            {motif.distinct_games === 1 ? "game" : "games"} ·{" "}
+                            {formatNumber(motif.occurrences)}{" "}
+                            {motif.occurrences === 1 ? "time" : "times"}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[12px] text-[#8E887E] leading-relaxed">
+                          {motif.coaching_cue}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] tabular">
+                          <button
+                            type="button"
+                            disabled={motif.drilldown.expected_count === 0}
+                            onClick={() => onDrilldown(motif.drilldown)}
+                            className="text-[#C89B54] hover:underline disabled:opacity-45 disabled:no-underline disabled:cursor-default cursor-pointer"
+                          >
+                            Review {formatNumber(motif.distinct_games)}{" "}
+                            {motif.distinct_games === 1 ? "game" : "games"}
+                          </button>
+                          {onOpenStudyGuide && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenStudyGuide(motif.study_guide_slug)
+                              }
+                              className="text-[#BDB7AD] hover:text-[#EFECE6] hover:underline cursor-pointer"
+                            >
+                              Study guide
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Right 6 cols: Recurring Strategic Leaks (mistakes & blunders only, ranked by total impact) */}
@@ -625,13 +688,26 @@ export function HabitsView({
                               chances
                             </span>
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => onDrilldown(leak.drilldown)}
-                            className="text-[#C89B54] hover:underline cursor-pointer"
-                          >
-                            Review {formatNumber(leak.distinct_games)} games
-                          </button>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => onDrilldown(leak.drilldown)}
+                              className="text-[#C89B54] hover:underline cursor-pointer"
+                            >
+                              Review {formatNumber(leak.distinct_games)} games
+                            </button>
+                            {onOpenStudyGuide && leak.study_guide_slug && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenStudyGuide(leak.study_guide_slug!)
+                                }
+                                className="text-[#BDB7AD] hover:text-[#EFECE6] hover:underline cursor-pointer"
+                              >
+                                Study guide
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -708,6 +784,7 @@ export function HabitsView({
                       setExpandedPlaybook(isOpen ? null : row.endgame_type)
                     }
                     onDrilldown={onDrilldown}
+                    onOpenStudyGuide={onOpenStudyGuide}
                   />
                 );
               })}
@@ -737,21 +814,32 @@ export function HabitsView({
                         : "No games in this slice"}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() =>
-                      setExpandedPlaybook(isOpen ? null : row.endgame_type)
-                    }
-                    className="inline-flex items-center gap-1 text-[12px] text-[#C89B54] hover:text-[#EFECE6] transition-colors cursor-pointer shrink-0 pt-0.5"
-                  >
-                    <span>Rules</span>
-                    {isOpen ? (
-                      <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
+                    {onOpenStudyGuide && row.study_guide_slug && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenStudyGuide(row.study_guide_slug!)}
+                        className="text-[12px] text-[#C89B54] hover:underline cursor-pointer"
+                      >
+                        Study
+                      </button>
                     )}
-                  </button>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() =>
+                        setExpandedPlaybook(isOpen ? null : row.endgame_type)
+                      }
+                      className="inline-flex items-center gap-1 text-[12px] text-[#BDB7AD] hover:text-[#EFECE6] transition-colors cursor-pointer"
+                    >
+                      <span>Rules</span>
+                      {isOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {row.games_reached > 0 && (
@@ -917,11 +1005,13 @@ function EndgamePlaybookRow({
   isOpen,
   onToggle,
   onDrilldown,
+  onOpenStudyGuide,
 }: {
   row: OverviewHabitsResponse["endgame_playbook"]["items"][number];
   isOpen: boolean;
   onToggle: () => void;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
+  onOpenStudyGuide?: (slug: string) => void;
 }) {
   return (
     <>
@@ -1014,19 +1104,30 @@ function EndgamePlaybookRow({
         </td>
 
         <td className="py-3 text-right whitespace-nowrap">
-          <button
-            type="button"
-            aria-expanded={isOpen}
-            onClick={onToggle}
-            className="inline-flex items-center gap-1 text-[12.5px] text-[#C89B54] hover:text-[#EFECE6] transition-colors cursor-pointer"
-          >
-            <span>Rules</span>
-            {isOpen ? (
-              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-            ) : (
-              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+          <div className="inline-flex items-center justify-end gap-3">
+            {onOpenStudyGuide && row.study_guide_slug && (
+              <button
+                type="button"
+                onClick={() => onOpenStudyGuide(row.study_guide_slug!)}
+                className="text-[12.5px] text-[#C89B54] hover:underline cursor-pointer"
+              >
+                Study
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={onToggle}
+              className="inline-flex items-center gap-1 text-[12.5px] text-[#BDB7AD] hover:text-[#EFECE6] transition-colors cursor-pointer"
+            >
+              <span>Rules</span>
+              {isOpen ? (
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </td>
       </tr>
 

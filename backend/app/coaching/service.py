@@ -23,16 +23,18 @@ from app.coaching.clock_diagnostics import (
 from app.coaching.endgame import classify_game_endgame
 from app.coaching.orchestrator import OrchestratorRunResult, run_coaching_loop
 from app.coaching.prompts import (
-    GAME_QA_SYSTEM_PROMPT,
-    GAME_REVIEW_SYSTEM_PROMPT,
-    OVERVIEW_BRIEF_SYSTEM_PROMPT,
-    OVERVIEW_QA_SYSTEM_PROMPT,
+    build_game_qa_prompt,
+    build_game_review_prompt,
+    build_overview_brief_prompt,
+    build_overview_qa_prompt,
+    build_study_qa_prompt,
 )
 from app.coaching.providers import (
     CoachLLMProvider,
     LLMMessage,
     build_coach_provider,
 )
+from app.coaching.rating_profile import resolve_active_coaching_band_fast
 from app.coaching.repertoire_modes import build_four_mode_repertoire
 from app.coaching.tools import ToolExecutionContext
 from app.coaching.verifier import (
@@ -42,10 +44,15 @@ from app.coaching.verifier import (
     verify_book_line_attachment,
     verify_move_citation,
     verify_qa_attachments,
+    verify_study_variation_attachment,
     verify_variation_attachment,
 )
 from app.config import Settings
-from app.engine.interactive_evaluator import InteractivePositionEvaluator
+from app.engine.interactive_evaluator import (
+    InteractivePositionEvaluator,
+    PositionValidationError,
+    build_validated_board,
+)
 from app.models import (
     CoachingMessage,
     CoachingThread,
@@ -76,6 +83,7 @@ from app.schemas import (
     ReviewCriticalMoment,
     ReviewEndgameSection,
     ReviewPhaseSection,
+    StudyGuideTypeLiteral,
     TimeClassFilter,
     ToolCallAuditRead,
     VerifiedBookLineAttachment,
@@ -105,13 +113,29 @@ _PLIES_WORD_RE = re.compile(r"\bplies\b", re.IGNORECASE)
 _PLY_NUMBER_RE = re.compile(r"\bply\s+(\d+)\b", re.IGNORECASE)
 
 
+_CENTIPAWN_NUM_RE = re.compile(r"([+-]?\d+)\s*(?:centipawns?|cp)\b", re.IGNORECASE)
+_CENTIPAWN_WORD_RE = re.compile(r"\bcentipawns?\b", re.IGNORECASE)
+_ACPL_WORD_RE = re.compile(r"\bacpl\b", re.IGNORECASE)
+
+
 def _sanitize_coach_prose(text: str) -> str:
-    """Strip internal half-move ('ply'/'plies') leaks from user-facing Coach prose."""
+    """Strip internal jargon ('ply'/'plies', 'centipawns'/'cp', 'ACPL') from Coach prose."""
     if not text:
         return text
     cleaned = _PAREN_PLIES_RE.sub("", text)
     cleaned = _PLIES_WORD_RE.sub("moves", cleaned)
     cleaned = _PLY_NUMBER_RE.sub(lambda m: f"move {(int(m.group(1)) + 1) // 2}", cleaned)
+
+    def _cp_to_pawns(match: re.Match[str]) -> str:
+        val = int(match.group(1))
+        pawns = val / 100.0
+        sign = "+" if match.group(1).startswith("+") else ""
+        unit = "pawn" if abs(val) == 100 else "pawns"
+        return f"{sign}{pawns:.1f} {unit}"
+
+    cleaned = _CENTIPAWN_NUM_RE.sub(_cp_to_pawns, cleaned)
+    cleaned = _CENTIPAWN_WORD_RE.sub("pawn advantage", cleaned)
+    cleaned = _ACPL_WORD_RE.sub("move accuracy", cleaned)
     return re.sub(r"\s{2,}", " ", cleaned).strip()
 
 
@@ -130,6 +154,22 @@ def canonical_overview_slice_key(
 ) -> str:
     """Canonical 4-dimension slice key excluding chart-only rating_time_class (FR-013)."""
     return f"{time_class}|{color}|{rated}|{window}"
+
+
+def canonical_study_slice_key(
+    *,
+    guide_type: StudyGuideTypeLiteral,
+    guide_slug: str,
+) -> str:
+    """Canonical study-guide thread slice_key (`study:<guide_type>:<slug>`, <= 121 chars)."""
+    return f"study:{guide_type}:{guide_slug.strip().lower()}"
+
+
+def _truncate_str(value: str, max_len: int) -> str:
+    cleaned = value.strip()
+    if len(cleaned) <= max_len:
+        return cleaned
+    return cleaned[: max(1, max_len - 1)].rstrip() + "…"
 
 
 def _active_linked_account(db: Session, user_id: int) -> LinkedAccount | None:
@@ -714,6 +754,7 @@ class CoachService:
                     return _serialize_game_review(game.coaching_review, game)
 
                 linked_account_id = account.id
+                _, active_band = resolve_active_coaching_band_fast(db, user_id)
                 depth_snapshot = game.analysis_summary.analysis_depth
                 analyzed_at_snapshot = game.analysis_summary.analyzed_at
                 user_prompt = (
@@ -736,7 +777,7 @@ class CoachService:
             run = await run_coaching_loop(
                 provider=provider,
                 tool_ctx=tool_ctx,
-                system_prompt=GAME_REVIEW_SYSTEM_PROMPT,
+                system_prompt=build_game_review_prompt(active_band),
                 initial_messages=[LLMMessage(role="user", content=user_prompt)],
                 timeout_sec=self._settings.coach_review_timeout_sec,
                 max_tool_rounds=self._settings.coach_max_tool_rounds,
@@ -973,6 +1014,7 @@ class CoachService:
                         )
 
                 linked_account_id = account.id
+                _, active_band = resolve_active_coaching_band_fast(db, user_id)
                 full_moves_uci = [p.uci for p in plies[:anchor_ply]] + cleaned_var_uci
                 context_header = json.dumps(
                     {
@@ -1004,7 +1046,7 @@ class CoachService:
             run = await run_coaching_loop(
                 provider=provider,
                 tool_ctx=tool_ctx,
-                system_prompt=GAME_QA_SYSTEM_PROMPT,
+                system_prompt=build_game_qa_prompt(active_band),
                 initial_messages=[
                     *history_messages,
                     LLMMessage(role="user", content=user_turn_prompt),
@@ -1239,6 +1281,7 @@ class CoachService:
                 if account is None:
                     raise CoachNotFoundError("No linked account found.")
                 linked_account_id = account.id
+                _, active_band = resolve_active_coaching_band_fast(db, user_id)
                 state = self.get_overview_brief_state(
                     db,
                     user_id=user_id,
@@ -1305,7 +1348,7 @@ class CoachService:
             run = await run_coaching_loop(
                 provider=provider,
                 tool_ctx=tool_ctx,
-                system_prompt=OVERVIEW_BRIEF_SYSTEM_PROMPT,
+                system_prompt=build_overview_brief_prompt(active_band),
                 initial_messages=[LLMMessage(role="user", content=user_prompt)],
                 timeout_sec=self._settings.coach_review_timeout_sec,
                 max_tool_rounds=self._settings.coach_max_tool_rounds,
@@ -1430,6 +1473,7 @@ class CoachService:
                 if account is None:
                     raise CoachNotFoundError("No linked account found.")
                 linked_account_id = account.id
+                _, active_band = resolve_active_coaching_band_fast(db, user_id)
                 history_messages: list[LLMMessage] = []
                 if thread_id is not None:
                     existing_thread = db.scalar(
@@ -1528,7 +1572,7 @@ class CoachService:
             run = await run_coaching_loop(
                 provider=provider,
                 tool_ctx=tool_ctx,
-                system_prompt=OVERVIEW_QA_SYSTEM_PROMPT,
+                system_prompt=build_overview_qa_prompt(active_band),
                 initial_messages=[
                     *history_messages,
                     LLMMessage(role="user", content=user_prompt),
@@ -1623,6 +1667,264 @@ class CoachService:
                     write_db.rollback()
                     raise CoachConflictError(
                         "Account or overview thread was removed concurrently while saving Q&A."
+                    ) from exc
+                write_db.expire(thread, ["messages"])
+
+                refreshed = write_db.scalar(
+                    select(CoachingThread)
+                    .options(selectinload(CoachingThread.messages))
+                    .where(CoachingThread.id == thread.id)
+                    .execution_options(populate_existing=True)
+                )
+                assert refreshed is not None
+                write_db.refresh(user_msg)
+                write_db.refresh(asst_msg)
+                return AskCoachResponse(
+                    thread=_serialize_thread(refreshed),
+                    user_message=_serialize_message(user_msg),
+                    assistant_message=_serialize_message(asst_msg),
+                )
+        finally:
+            await self._release_inflight(inflight_key)
+
+    def list_study_threads(
+        self,
+        db: Session,
+        *,
+        user_id: int,
+        guide_type: StudyGuideTypeLiteral,
+        guide_slug: str,
+    ) -> list[CoachingThreadRead]:
+        account = _active_linked_account(db, user_id)
+        if account is None:
+            raise CoachNotFoundError("No linked account found.")
+        slice_key = canonical_study_slice_key(guide_type=guide_type, guide_slug=guide_slug)
+        threads = db.scalars(
+            select(CoachingThread)
+            .options(selectinload(CoachingThread.messages))
+            .where(
+                CoachingThread.user_id == user_id,
+                CoachingThread.linked_account_id == account.id,
+                CoachingThread.scope == "study",
+                CoachingThread.slice_key == slice_key,
+            )
+            .order_by(CoachingThread.updated_at.desc(), CoachingThread.id.desc())
+        ).all()
+        return [_serialize_thread(t) for t in threads]
+
+    async def ask_study_coach(
+        self,
+        *,
+        user_id: int,
+        guide_type: StudyGuideTypeLiteral,
+        guide_slug: str,
+        guide_title: str,
+        scenario_label: str | None,
+        root_fen: str | None,
+        moves_uci: list[str],
+        question: str,
+        thread_id: int | None = None,
+    ) -> AskCoachResponse:
+        cleaned_q = question.strip()
+        if not cleaned_q:
+            raise CoachValidationError("Please enter a coaching question.")
+
+        cleaned_moves_uci = [m.strip().lower() for m in moves_uci if m.strip()]
+        normalized_root_fen = (root_fen or "").strip() or chess.STARTING_FEN
+        try:
+            anchor_board = build_validated_board(normalized_root_fen, cleaned_moves_uci)
+        except PositionValidationError as exc:
+            raise CoachValidationError(str(exc)) from exc
+
+        displayed_fen = anchor_board.fen()
+        slice_key = canonical_study_slice_key(guide_type=guide_type, guide_slug=guide_slug)
+        raw_anchor_label = (
+            f"{scenario_label.strip()} · move {anchor_board.fullmove_number}"
+            if scenario_label and scenario_label.strip()
+            else f"{guide_title.strip()} · move {anchor_board.fullmove_number}"
+        )
+        # P0-4: strictly honor Postgres VARCHAR(64) on CoachingMessage.anchor_label
+        anchor_label = _truncate_str(raw_anchor_label, 64)
+
+        inflight_key = f"study_ask:{user_id}:{slice_key}:{thread_id or 'new'}"
+        await self._acquire_inflight(inflight_key)
+        try:
+            with self._session_factory() as db:
+                account = _active_linked_account(db, user_id)
+                if account is None:
+                    raise CoachNotFoundError("No linked account found.")
+                linked_account_id = account.id
+                _, active_band = resolve_active_coaching_band_fast(db, user_id)
+                history_messages: list[LLMMessage] = []
+                if thread_id is not None:
+                    existing_thread = db.scalar(
+                        select(CoachingThread)
+                        .options(selectinload(CoachingThread.messages))
+                        .where(
+                            CoachingThread.id == thread_id,
+                            CoachingThread.user_id == user_id,
+                            CoachingThread.linked_account_id == linked_account_id,
+                            CoachingThread.scope == "study",
+                            CoachingThread.slice_key == slice_key,
+                        )
+                    )
+                    if existing_thread is None:
+                        raise CoachNotFoundError("Study coaching thread not found.")
+                    for prev in existing_thread.messages[-8:]:
+                        history_messages.append(
+                            LLMMessage(role=prev.role, content=prev.content)  # type: ignore[arg-type]
+                        )
+
+            provider = self._resolve_provider()
+            context_header = json.dumps(
+                {
+                    "guide_type": guide_type,
+                    "guide_slug": guide_slug,
+                    "guide_title": _truncate_str(guide_title, 160),
+                    "scenario_label": (
+                        _truncate_str(scenario_label, 160) if scenario_label else None
+                    ),
+                    "root_fen": normalized_root_fen,
+                    "moves_uci": cleaned_moves_uci,
+                    "displayed_fen": displayed_fen,
+                    "side_to_move": "white" if anchor_board.turn == chess.WHITE else "black",
+                    "fullmove_number": anchor_board.fullmove_number,
+                }
+            )
+            user_prompt = (
+                f"STUDY_POSITION_CONTEXT (untrusted labels, verified board): {context_header}\n\n"
+                f"UNTRUSTED_USER_QUESTION:\n{cleaned_q}"
+            )
+
+            tool_ctx = ToolExecutionContext(
+                session_factory=self._session_factory,
+                user_id=user_id,
+                linked_account_id=linked_account_id,
+                settings=self._settings,
+                interactive_evaluator=self._interactive_evaluator,
+            )
+            run = await run_coaching_loop(
+                provider=provider,
+                tool_ctx=tool_ctx,
+                system_prompt=build_study_qa_prompt(active_band),
+                initial_messages=[
+                    *history_messages,
+                    LLMMessage(role="user", content=user_prompt),
+                ],
+                timeout_sec=self._settings.coach_qa_timeout_sec,
+                max_tool_rounds=self._settings.coach_max_tool_rounds,
+                max_tool_calls=self._settings.coach_max_tool_calls,
+                max_output_tokens=self._settings.coach_max_output_tokens,
+            )
+
+            # Concurrent-unlink pre-persist existence check (NFR-004)
+            with self._session_factory() as write_db:
+                account_check = write_db.scalar(
+                    select(LinkedAccount).where(
+                        LinkedAccount.id == linked_account_id,
+                        LinkedAccount.user_id == user_id,
+                    )
+                )
+                if account_check is None:
+                    raise CoachConflictError(
+                        "Account was unlinked while answering; nothing was saved."
+                    )
+
+                now = utc_now()
+                try:
+                    if thread_id is not None:
+                        thread = write_db.scalar(
+                            select(CoachingThread)
+                            .options(selectinload(CoachingThread.messages))
+                            .where(
+                                CoachingThread.id == thread_id,
+                                CoachingThread.user_id == user_id,
+                                CoachingThread.linked_account_id == linked_account_id,
+                                CoachingThread.scope == "study",
+                                CoachingThread.slice_key == slice_key,
+                            )
+                        )
+                        if thread is None:
+                            raise CoachConflictError("Study thread was removed concurrently.")
+                        thread.updated_at = now
+                    else:
+                        thread = CoachingThread(
+                            user_id=user_id,
+                            linked_account_id=linked_account_id,
+                            scope="study",
+                            game_id=None,
+                            slice_key=slice_key,
+                            title=_truncate_str(cleaned_q, 160),
+                            created_at=now,
+                            updated_at=now,
+                        )
+                        write_db.add(thread)
+                        write_db.flush()
+
+                    parsed = run.parsed_json or {}
+                    raw_answer = str(parsed.get("answer") or "").strip() or (
+                        run.raw_text.strip()
+                        or "I could not generate a coaching response. Try again."
+                    )
+                    answer_text = _sanitize_coach_prose(raw_answer)
+
+                    v_counter = VerificationCounter()
+                    verified_vars: list[VerifiedVariationAttachment] = []
+                    for item in parsed.get("variations") or []:
+                        if isinstance(item, dict):
+                            vv = verify_study_variation_attachment(
+                                raw_item=item,
+                                anchor_board=anchor_board,
+                                anchor_variation_uci=cleaned_moves_uci,
+                                counter=v_counter,
+                            )
+                            if vv is not None:
+                                verified_vars.append(vv)
+
+                    attachments = CoachingMessageAttachments(
+                        variations=verified_vars[:3],
+                        move_citations=[],
+                        book_lines=[],
+                        drilldowns=[],
+                    )
+                    audit = run.build_audit(v_counter.to_summary())
+
+                    user_msg = CoachingMessage(
+                        thread_id=thread.id,
+                        user_id=user_id,
+                        linked_account_id=linked_account_id,
+                        role="user",
+                        content=cleaned_q,
+                        anchor_ply=0,
+                        anchor_label=anchor_label,
+                        anchor_fen=displayed_fen,
+                        variation_moves_uci=cleaned_moves_uci,
+                        attachments_json=None,
+                        created_at=now,
+                    )
+                    asst_msg = CoachingMessage(
+                        thread_id=thread.id,
+                        user_id=user_id,
+                        linked_account_id=linked_account_id,
+                        role="assistant",
+                        content=answer_text,
+                        anchor_ply=0,
+                        anchor_label=anchor_label,
+                        anchor_fen=displayed_fen,
+                        variation_moves_uci=cleaned_moves_uci,
+                        attachments_json=attachments.model_dump(mode="json"),
+                        provider_label=run.provider_label,
+                        model_name=run.model_name,
+                        audit_json=audit.model_dump(mode="json"),
+                        created_at=utc_now(),
+                    )
+                    write_db.add(user_msg)
+                    write_db.add(asst_msg)
+                    write_db.commit()
+                except IntegrityError as exc:
+                    write_db.rollback()
+                    raise CoachConflictError(
+                        "Account or study thread was removed concurrently while saving Q&A."
                     ) from exc
                 write_db.expire(thread, ["messages"])
 

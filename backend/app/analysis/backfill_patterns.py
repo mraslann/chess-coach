@@ -372,6 +372,10 @@ def backfill_game_patterns_and_endgames(
                     }
                 )
                 for pat in classified.patterns:
+                    # P0-1: skip Spec 007 tactical_motif rows when invoked by earlier migrations
+                    # (0005/0006 with target_version < 3) before 0007 widens the check constraint.
+                    if target_version < 3 and pat.pattern_kind == "tactical_motif":
+                        continue
                     row_payload: dict[str, object] = {
                         "user_id": meta["user_id"],
                         "linked_account_id": meta["linked_account_id"],

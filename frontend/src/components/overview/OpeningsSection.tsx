@@ -16,6 +16,7 @@ interface OpeningsSectionProps {
   openings: OpeningRepertoire;
   colorFilter: OverviewColorFilter;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
+  onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
 }
 
 type OpeningSortMode = "recent" | "volume" | "weakest" | "strongest";
@@ -60,6 +61,7 @@ export function OpeningsSection({
   openings,
   colorFilter,
   onDrilldown,
+  onOpenOpeningGuide,
 }: OpeningsSectionProps) {
   const [selectedSide, setSelectedSide] = useState<PlayerColor>("white");
   const [sortMode, setSortMode] = useState<OpeningSortMode>("recent");
@@ -160,7 +162,10 @@ export function OpeningsSection({
                   Results
                 </th>
                 <th className="py-2 font-normal text-right pr-4">All-time</th>
-                <th className="py-2 font-normal text-right">Recent</th>
+                <th className="py-2 font-normal text-right pr-3">Recent</th>
+                {onOpenOpeningGuide && (
+                  <th className="py-2 font-normal text-right">Study</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1D1B18] text-[13.5px]">
@@ -237,7 +242,7 @@ export function OpeningsSection({
                     <td className="py-3 text-right pr-4 text-[#EFECE6] font-medium tabular">
                       {formatPct(row.overall_score_pct)}
                     </td>
-                    <td className="py-3 text-right tabular text-[13px] whitespace-nowrap">
+                    <td className="py-3 text-right pr-3 tabular text-[13px] whitespace-nowrap">
                       {row.recent_games === 0 ? (
                         <span className="text-[#5E5952]">—</span>
                       ) : hasVerifiedDelta ? (
@@ -268,6 +273,20 @@ export function OpeningsSection({
                         </span>
                       )}
                     </td>
+                    {onOpenOpeningGuide && (
+                      <td className="py-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenOpeningGuide(row.family_key, row.color);
+                          }}
+                          className="text-[12px] text-[#C89B54] hover:underline cursor-pointer"
+                        >
+                          Guide
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}

@@ -3,6 +3,7 @@ import * as Popover from "@radix-ui/react-popover";
 import type {
   AnalysisStatus,
   BatchAnalysisScope,
+  CoachingLevelSetting,
   HealthResponse,
   LinkedAccountSummary,
   SyncMode,
@@ -35,6 +36,7 @@ interface TopStudioBarProps {
   onUpdateAnalysisSettings: (payload: {
     background_paused?: boolean;
     default_depth?: number;
+    coaching_level?: CoachingLevelSetting;
   }) => Promise<void>;
   onEnqueueBatchAnalysis: (scope: BatchAnalysisScope) => Promise<void>;
   onOpenAccountMenu?: () => void;
@@ -181,6 +183,17 @@ export function TopStudioBar({
   const syncDisabled = isSyncing || !userAgentConfigured;
 
   const backgroundPaused = analysisStatus?.background_paused ?? false;
+  const coachingLevel: CoachingLevelSetting =
+    analysisStatus?.coaching_level ?? "auto";
+  const activeCoachingBand = analysisStatus?.active_coaching_band ?? "club";
+  const bandDisplayName =
+    activeCoachingBand === "beginner"
+      ? "Beginner"
+      : activeCoachingBand === "improver"
+        ? "Improver"
+        : activeCoachingBand === "advanced"
+          ? "Advanced"
+          : "Club";
   const analyzedCount = analysisStatus?.analyzed_games ?? 0;
   const totalCount = analysisStatus?.total_games ?? account?.games_count ?? 0;
   const queuedCount = analysisStatus?.queued_games ?? 0;
@@ -206,8 +219,8 @@ export function TopStudioBar({
   return (
     <>
       <header className="sticky top-0 z-30 h-[52px] shrink-0 px-3 sm:px-5 bg-[#161513] border-b border-[#272420] flex items-center justify-between gap-2 sm:gap-3 select-none">
-        {/* Left: Sightline Knight Brand Mark + Two-Tab Nav + Games Rail Toggle (Games tab only) */}
-        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+        {/* Left: Sightline Knight Brand Mark + Three-Tab Nav + Games Rail Toggle (Games tab only) */}
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
           <button
             type="button"
             onClick={onBrandClick}
@@ -220,12 +233,13 @@ export function TopStudioBar({
           {account && (
             <nav
               aria-label="Primary workspace navigation"
-              className="flex items-center h-[52px] pl-2.5 sm:pl-3 border-l border-[#272420] gap-1"
+              className="flex items-center h-[52px] pl-2 sm:pl-3 border-l border-[#272420] gap-0.5 sm:gap-1"
             >
               {(
                 [
                   ["overview", "Overview"],
                   ["games", "Games"],
+                  ["study", "Study"],
                 ] as const
               ).map(([tabKey, label]) => {
                 const isActive = activeTab === tabKey;
@@ -235,7 +249,7 @@ export function TopStudioBar({
                     type="button"
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => onSelectTab(tabKey)}
-                    className={`relative h-full px-2.5 sm:px-3 text-xs font-semibold transition-colors flex items-center ${
+                    className={`relative h-full px-2 sm:px-3 text-xs font-semibold transition-colors flex items-center whitespace-nowrap ${
                       isActive
                         ? "text-[#EFECE6]"
                         : "text-[#8E887E] hover:text-[#D6D1C7]"
@@ -245,7 +259,7 @@ export function TopStudioBar({
                     {isActive && (
                       <span
                         aria-hidden="true"
-                        className="absolute left-2 right-2 bottom-0 h-[2px] bg-[#C89B54]"
+                        className="absolute left-1.5 right-1.5 sm:left-2 sm:right-2 bottom-0 h-[2px] bg-[#C89B54]"
                       />
                     )}
                   </button>
@@ -327,7 +341,7 @@ export function TopStudioBar({
                 <button
                   type="button"
                   aria-label={`Account menu for ${account.display_username}`}
-                  className="h-8 px-2 sm:px-2.5 rounded-[4px] hover:bg-[#211F1B] text-xs font-semibold text-[#D6D1C7] hover:text-[#EFECE6] transition-colors flex items-center gap-1.5 max-w-[116px] sm:max-w-[164px]"
+                  className="h-8 px-1.5 sm:px-2.5 rounded-[4px] hover:bg-[#211F1B] text-xs font-semibold text-[#D6D1C7] hover:text-[#EFECE6] transition-colors flex items-center gap-1 sm:gap-1.5 max-w-[96px] sm:max-w-[164px]"
                 >
                   <span className="truncate">{account.display_username}</span>
                   <svg
@@ -501,6 +515,42 @@ export function TopStudioBar({
                         {analysisError}
                       </p>
                     )}
+                  </div>
+
+                  {/* Quiet Coaching Level preference (Auto from rating or manual band) */}
+                  <div className="p-3 border-b border-[#272420] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="account-coaching-level"
+                        className="text-xs font-bold text-[#EFECE6]"
+                      >
+                        Coaching level
+                      </label>
+                      <span className="text-[11px] text-[#8E887E]">
+                        {coachingLevel === "auto"
+                          ? `Auto · ${bandDisplayName}`
+                          : bandDisplayName}
+                      </span>
+                    </div>
+                    <select
+                      id="account-coaching-level"
+                      aria-label="Coaching level"
+                      disabled={analysisBusy}
+                      value={coachingLevel}
+                      onChange={(e) => {
+                        void onUpdateAnalysisSettings({
+                          coaching_level: e.target
+                            .value as CoachingLevelSetting,
+                        });
+                      }}
+                      className="w-full h-8 px-2.5 rounded-[4px] bg-[#141311] border border-[#2D2924] hover:border-[#3E3932] text-xs text-[#EFECE6] focus:border-[#C89B54] focus:outline-none disabled:opacity-50"
+                    >
+                      <option value="auto">Auto (from rating)</option>
+                      <option value="beginner">Beginner (&lt;900)</option>
+                      <option value="improver">Improver (900–1399)</option>
+                      <option value="club">Club (1400–1799)</option>
+                      <option value="advanced">Advanced (1800+)</option>
+                    </select>
                   </div>
 
                   {/* System status & non-affiliation notice */}
