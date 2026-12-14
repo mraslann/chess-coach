@@ -298,7 +298,7 @@ export function StudyView({
   const showEndgame = activePhase === "all" || activePhase === "endgame";
 
   return (
-    <main className="max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20">
+    <main className="w-full min-w-0 max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20">
       {/* Study Header & Rating-Band Level Selector */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[#23201C]">
         <div className="min-w-0 space-y-1">
