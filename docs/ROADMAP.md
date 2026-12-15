@@ -60,11 +60,17 @@ Each roadmap item corresponds to one Spec Kit feature directory (`specs/NNN-<sho
 - **Exit Criteria:** 201 backend + 36 frontend tests passing, live Postgres 16 `0004 → 0007` & `0006 → 0007 → 0006 → 0007` + `VARCHAR(64)` + `ON DELETE CASCADE` verified, independent Gate 2 review APPROVED (7/7 Constitution Principles), and desktop/mobile (`375px`) Playwright QA clean.
 
 ### Spec 008 — Mistake-Replay Drills, "Quiz Me" Study & Verified Improvement Loop
-- **Status:** Planned (Next)
-- **Scope:** Guided **"Quiz me on my mistakes"** mode inside any analyzed game (hiding engine answers while you find the fix), spaced-repetition drills generated directly from recurring tactical, positional, and endgame weakness positions identified in Specs 003, 006, and 007, interactive play-out drills against Stockfish, and longitudinal tracking measuring whether those error patterns actually decline in subsequent live Chess.com games.
+- **Status:** Complete (Merged — `09a724a`)
+- **Scope:** Zero-key local interactive training loop grounded in Stockfish and the user's own analyzed archive:
+  - **4th Top Studio Bar Tab (`Train`) + Deep Links:** Dedicated `Overview | Games | Study | Train` navigation (`?tab=train&category=...&theme=...`), `?tab=games&game=<id>&ply=<N>` exact-ply return links, and 1-click `"Practice drills"` launchers from `Overview → Habits` and `Study` guides.
+  - **Zero-Spoiler "Quiz Me" Mode in `Games`:** Hides `<EvalBar />`, engine arrows, move badges, charts, future moves, and `FloatingCoachDrawer` game spoilers while stepping through a game's serious mistakes (`>= 10%` win-chance drop). Grades with fair local Stockfish tolerance (`<= 4.0%` solved, `4.0–8.0%` playable with retry or accept, `> 8.0%` missed + forced mate-in-1/2 guards) and visual threat/plan arrows on reveal.
+  - **Adaptive Spaced-Repetition Mistake Drills (`0008_mistake_drills_loop`):** Zero-Stockfish bounded incremental harvesting (live hook in `commit_game_analysis` + `SAVEPOINT`-safe queue batching, provenance-preserving deduplication, `theme_tags` `VARCHAR(512)` multi-theme indexing), single-move and 2-move forced tactical drills, SM-2 intervals (`1d → 3d → 7d → 14d → 30d..90d`), Hint ladder, and drill-anchored `FloatingCoachDrawer` Q&A.
+  - **Optional "Play It Out vs. Engine" Sparring:** Stateless, thread-safe 8–10 move local Stockfish sparring calibrated to the active coaching band (`Match my level | Full strength`) with honest `Converted` / `Held` / `Slipped` outcomes.
+  - **Verified Improvement Loop & Coach Enrichment:** Disjoint pre-drill vs. post-drill live Chess.com outcome tracking across every theme tag (denominator-first 100-game baseline cap, strict `n_before >= 10` & `n_after >= 10` gate, `±2.0%` deadband, `Early` vs. `Verified improvement`, 1-click drill-downs, and compact `training` summary inside `query_player_patterns`).
+- **Exit Criteria:** `221` backend + `44` frontend tests passing, live Postgres 16 `0007 → 0008 → 0007 → 0008` + `ON DELETE CASCADE` verified, independent Gate 2 review APPROVED (7/7 Constitution Principles), and desktop + `375px` mobile Playwright visual QA clean.
 
 ### Spec 009 — Lichess Ingestion Adapter & Multi-Account Support
-- **Status:** Future
+- **Status:** Planned (Next)
 - **Scope:** Lichess NDJSON streaming sync (`clocks`, `evals`, `opening`), unified cross-platform player overview, and OAuth/token settings.
 
 ### Spec 010 — Cloud Deployment Packaging & Mobile PWA
