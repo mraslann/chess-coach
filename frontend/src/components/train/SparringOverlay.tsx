@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { getErrorMessage, isAbortError, stepSparring } from "../../api/client";
 import type {
@@ -9,6 +9,7 @@ import type {
 } from "../../api/types";
 import { loadSoundEnabled, playChessMoveSound } from "../../utils/chessAudio";
 import {
+  applyMove,
   getBoardLegalityState,
   isPromotionMove,
   uciToSquares,
@@ -36,6 +37,8 @@ export interface SparringOverlayProps {
 }
 
 const DEFAULT_MAX_MOVES = 8;
+const SPARRING_KICKOFF_DELAY_MS = 550;
+const SPARRING_MIN_REPLY_BEAT_MS = 850;
 
 export function SparringOverlay({
   drillId = null,
@@ -65,6 +68,15 @@ export function SparringOverlay({
   } | null>(null);
   const [syncVersion, setSyncVersion] = useState(0);
   const [restartNonce, setRestartNonce] = useState(0);
+  const replyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (replyTimerRef.current !== null) {
+        window.clearTimeout(replyTimerRef.current);
+      }
+    };
+  }, []);
 
   const legality = useMemo(
     () => getBoardLegalityState(startingFen, movesUci),
@@ -92,6 +104,7 @@ export function SparringOverlay({
     }
 
     const controller = new AbortController();
+    const startedAt = Date.now();
     setBusy(true);
     stepSparring(
       {
@@ -109,41 +122,52 @@ export function SparringOverlay({
     )
       .then((res) => {
         if (controller.signal.aborted) return;
-        setMovesUci(res.moves_uci_after);
-        setCurrentFen(res.fen_after);
-        if (res.engine_move_uci) {
-          setLastMove(uciToSquares(res.engine_move_uci) ?? undefined);
-          if (loadSoundEnabled()) {
-            playChessMoveSound(res.engine_move_san);
+        const remaining = Math.max(
+          0,
+          SPARRING_KICKOFF_DELAY_MS - (Date.now() - startedAt)
+        );
+        replyTimerRef.current = window.setTimeout(() => {
+          replyTimerRef.current = null;
+          if (controller.signal.aborted) return;
+          setMovesUci(res.moves_uci_after);
+          setCurrentFen(res.fen_after);
+          if (res.engine_move_uci) {
+            setLastMove(uciToSquares(res.engine_move_uci) ?? undefined);
+            if (loadSoundEnabled()) {
+              playChessMoveSound(res.engine_move_san);
+            }
           }
-        }
-        setPlayerMovesPlayed(res.player_moves_played);
-        setStatus(res.status);
-        setOutcomeHeadline(res.outcome_headline);
-        setOutcomeSummary(res.outcome_summary);
-        setWorstSlipMove(res.worst_slip_move_number);
-        if (res.engine_move_san) {
-          setMoveLog([
-            {
-              playerSan: null,
-              engineSan: res.engine_move_san,
-              slipped: false,
-              betterSan: null,
-            },
-          ]);
-        }
+          setPlayerMovesPlayed(res.player_moves_played);
+          setStatus(res.status);
+          setOutcomeHeadline(res.outcome_headline);
+          setOutcomeSummary(res.outcome_summary);
+          setWorstSlipMove(res.worst_slip_move_number);
+          if (res.engine_move_san) {
+            setMoveLog([
+              {
+                playerSan: null,
+                engineSan: res.engine_move_san,
+                slipped: false,
+                betterSan: null,
+              },
+            ]);
+          }
+          setBusy(false);
+        }, remaining);
       })
       .catch((err) => {
         if (isAbortError(err)) return;
         setError(getErrorMessage(err, "Local engine could not reply right now."));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setBusy(false);
-        }
+        setBusy(false);
       });
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (replyTimerRef.current !== null) {
+        window.clearTimeout(replyTimerRef.current);
+        replyTimerRef.current = null;
+      }
+    };
   }, [drillId, startingFen, playerColor, startWpPlayer, difficulty, restartNonce]);
 
   const submitMove = useCallback(
@@ -151,6 +175,25 @@ export function SparringOverlay({
       if (busy || status !== "ongoing") return;
       setBusy(true);
       setError(null);
+
+      // Beat 1: immediately display the player's own move so it never teleports with the engine reply
+      const startedAt = Date.now();
+      const promo = uci.length >= 5 ? (uci[4] as PromotionPiece) : undefined;
+      const afterPlayer = applyMove(
+        startingFen,
+        movesUci,
+        uci.slice(0, 2),
+        uci.slice(2, 4),
+        promo
+      );
+      if (afterPlayer) {
+        setCurrentFen(afterPlayer.fen);
+        setLastMove(uciToSquares(uci) ?? undefined);
+        if (loadSoundEnabled()) {
+          playChessMoveSound(afterPlayer.san);
+        }
+      }
+
       try {
         const res = await stepSparring({
           drill_id: drillId,
@@ -163,33 +206,49 @@ export function SparringOverlay({
           max_player_moves: DEFAULT_MAX_MOVES,
           prior_worst_slip_move: worstSlipMove,
         });
-        setMovesUci(res.moves_uci_after);
-        setCurrentFen(res.fen_after);
-        const lastUci = res.engine_move_uci ?? uci;
-        setLastMove(uciToSquares(lastUci) ?? undefined);
-        if (loadSoundEnabled()) {
-          playChessMoveSound(res.engine_move_san ?? res.player_move_san);
+
+        // Beat 2: wait until at least SPARRING_MIN_REPLY_BEAT_MS has elapsed before playing engine reply
+        const applyReply = () => {
+          setMovesUci(res.moves_uci_after);
+          setCurrentFen(res.fen_after);
+          const lastUci = res.engine_move_uci ?? uci;
+          setLastMove(uciToSquares(lastUci) ?? undefined);
+          if (res.engine_move_san && loadSoundEnabled()) {
+            playChessMoveSound(res.engine_move_san);
+          }
+          setPlayerMovesPlayed(res.player_moves_played);
+          setStatus(res.status);
+          setOutcomeHeadline(res.outcome_headline);
+          setOutcomeSummary(res.outcome_summary);
+          setWorstSlipMove(res.worst_slip_move_number);
+          setMoveLog((prev) => [
+            ...prev,
+            {
+              playerSan: res.player_move_san,
+              engineSan: res.engine_move_san,
+              slipped: res.player_move_slipped,
+              betterSan: res.better_move_san,
+            },
+          ]);
+          setBusy(false);
+        };
+
+        const remaining = res.engine_move_uci
+          ? Math.max(0, SPARRING_MIN_REPLY_BEAT_MS - (Date.now() - startedAt))
+          : 0;
+        if (remaining > 0) {
+          replyTimerRef.current = window.setTimeout(() => {
+            replyTimerRef.current = null;
+            applyReply();
+          }, remaining);
+        } else {
+          applyReply();
         }
-        setPlayerMovesPlayed(res.player_moves_played);
-        setStatus(res.status);
-        setOutcomeHeadline(res.outcome_headline);
-        setOutcomeSummary(res.outcome_summary);
-        setWorstSlipMove(res.worst_slip_move_number);
-        setMoveLog((prev) => [
-          ...prev,
-          {
-            playerSan: res.player_move_san,
-            engineSan: res.engine_move_san,
-            slipped: res.player_move_slipped,
-            betterSan: res.better_move_san,
-          },
-        ]);
       } catch (err) {
         if (!isAbortError(err)) {
           setError(getErrorMessage(err, "Could not evaluate sparring move."));
           setSyncVersion((v) => v + 1);
         }
-      } finally {
         setBusy(false);
       }
     },
@@ -302,23 +361,23 @@ export function SparringOverlay({
         </div>
       </div>
 
-      {/* Right: Controls, Move Log & Outcome */}
-      <div className="bg-[#151412] border border-[#272420] rounded-[6px] p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[16px] font-bold text-[#EFECE6] tracking-[-0.015em]">
+      {/* Right: Unboxed Editorial Sparring Controls, Move Log & Outcome */}
+      <div className="min-w-0 pt-0.5 space-y-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-3 pb-3 border-b border-[#23201C]">
+          <h2 className="text-[16px] font-semibold text-[#EFECE6] tracking-[-0.015em]">
             Play it out vs. engine
           </h2>
           <div
             role="group"
             aria-label="Sparring engine strength"
-            className="inline-flex rounded-[4px] border border-[#2D2924] bg-[#121110] p-0.5 text-[11.5px]"
+            className="inline-flex items-center gap-3 text-[12px]"
           >
             <button
               type="button"
               onClick={() => setDifficulty("match_level")}
-              className={`px-2.5 py-1 rounded-[3px] font-semibold transition-colors cursor-pointer ${
+              className={`transition-colors cursor-pointer ${
                 difficulty === "match_level"
-                  ? "bg-[#2A241A] text-[#C89B54]"
+                  ? "text-[#EFECE6] font-medium underline underline-offset-4 decoration-[#C89B54]"
                   : "text-[#8E887E] hover:text-[#EFECE6]"
               }`}
             >
@@ -327,9 +386,9 @@ export function SparringOverlay({
             <button
               type="button"
               onClick={() => setDifficulty("full")}
-              className={`px-2.5 py-1 rounded-[3px] font-semibold transition-colors cursor-pointer ${
+              className={`transition-colors cursor-pointer ${
                 difficulty === "full"
-                  ? "bg-[#2A241A] text-[#C89B54]"
+                  ? "text-[#EFECE6] font-medium underline underline-offset-4 decoration-[#C89B54]"
                   : "text-[#8E887E] hover:text-[#EFECE6]"
               }`}
             >

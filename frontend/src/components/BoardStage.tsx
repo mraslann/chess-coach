@@ -53,6 +53,7 @@ import {
   isNoteworthyClassification,
 } from "../utils/format";
 import {
+  applyMove,
   getBoardLegalityState,
   isPromotionMove,
   type PromotionPiece,
@@ -325,6 +326,8 @@ export function BoardStage({
   const [quizHintsUsed, setQuizHintsUsed] = useState(0);
   const [quizGrade, setQuizGrade] = useState<MoveGradeResponse | null>(null);
   const [quizPendingPlayableUci, setQuizPendingPlayableUci] = useState<string | null>(null);
+  const [quizAwaitingRetry, setQuizAwaitingRetry] = useState(false);
+  const [quizLastAttemptedUci, setQuizLastAttemptedUci] = useState<string | null>(null);
   const [quizGradingBusy, setQuizGradingBusy] = useState(false);
   const [quizFinished, setQuizFinished] = useState(false);
   const [quizFixedFirstTry, setQuizFixedFirstTry] = useState(0);
@@ -727,11 +730,28 @@ export function BoardStage({
         tone: s.tone,
       }));
     }
-    if (!quizIsResolved && quizHintShown && activeQuizItem.hint_origin_square) {
+    if (quizAwaitingRetry && quizLastAttemptedUci && quizLastAttemptedUci.length >= 4) {
+      return [
+        {
+          from: quizLastAttemptedUci.slice(0, 2),
+          to: quizLastAttemptedUci.slice(2, 4),
+          tone: "threat",
+        },
+      ];
+    }
+    if (!quizIsResolved && !quizAwaitingRetry && quizHintShown && activeQuizItem.hint_origin_square) {
       return [{ from: activeQuizItem.hint_origin_square, tone: "plan" }];
     }
     return [];
-  }, [quizActive, activeQuizItem, quizIsResolved, quizGrade, quizHintShown]);
+  }, [
+    quizActive,
+    activeQuizItem,
+    quizIsResolved,
+    quizGrade,
+    quizHintShown,
+    quizAwaitingRetry,
+    quizLastAttemptedUci,
+  ]);
 
   const loadQuizItemAt = useCallback((items: GameQuizItem[], idx: number) => {
     const target = items[idx] ?? null;
@@ -741,6 +761,8 @@ export function BoardStage({
     setQuizHintsUsed(0);
     setQuizGrade(null);
     setQuizPendingPlayableUci(null);
+    setQuizAwaitingRetry(false);
+    setQuizLastAttemptedUci(null);
     setQuizError(null);
     setQuizSparringOpen(false);
     if (target) {
@@ -785,6 +807,8 @@ export function BoardStage({
     setQuizActive(false);
     setQuizSparringOpen(false);
     setQuizGrade(null);
+    setQuizAwaitingRetry(false);
+    setQuizLastAttemptedUci(null);
     setQuizError(null);
     setPendingPromotion(null);
     setBoardSyncVersion((v) => v + 1);
@@ -798,6 +822,31 @@ export function BoardStage({
       if (!matchedDetail || !activeQuizItem || quizGradingBusy) return;
       setQuizGradingBusy(true);
       setQuizError(null);
+
+      // Show the user's attempted piece on the board immediately so it never snaps back in 15ms
+      let appliedQuizMove: ReturnType<typeof applyMove> = null;
+      if (action === "attempt" && candidateUci && candidateUci.length >= 4) {
+        const promo =
+          candidateUci.length >= 5
+            ? (candidateUci[4] as PromotionPiece)
+            : undefined;
+        appliedQuizMove = applyMove(
+          activeQuizItem.fen_before,
+          [],
+          candidateUci.slice(0, 2),
+          candidateUci.slice(2, 4),
+          promo
+        );
+        if (appliedQuizMove) {
+          setQuizDisplayFen(appliedQuizMove.fen);
+          setQuizDisplayLastMove(uciToSquares(candidateUci) ?? undefined);
+          setQuizLastAttemptedUci(candidateUci);
+          if (loadSoundEnabled()) {
+            playChessMoveSound(appliedQuizMove.san);
+          }
+        }
+      }
+
       try {
         const res = await gradeGameQuiz(matchedDetail.id, {
           ply_number: activeQuizItem.ply_number,
@@ -809,6 +858,7 @@ export function BoardStage({
         setQuizGrade(res);
         if (res.resolved) {
           setQuizPendingPlayableUci(null);
+          setQuizAwaitingRetry(false);
           if (res.verdict === "solved" || res.verdict === "playable") {
             setQuizFixedTotal((n) => n + 1);
             if (
@@ -823,22 +873,27 @@ export function BoardStage({
               prev.includes(quizIndex) ? prev : [...prev, quizIndex]
             );
           }
-          // Keep pre-move FEN so visual arrows match cleanly, or advance on solved?
-          // Keep pre-move FEN so sage fix arrow + crimson blunder arrow are immediately legible.
+          // Show pre-move FEN so sage fix arrow + crimson blunder arrow align with board pieces
           setQuizDisplayFen(activeQuizItem.fen_before);
+          setQuizDisplayLastMove(
+            activeQuizItem.last_move_uci
+              ? (uciToSquares(activeQuizItem.last_move_uci) ?? undefined)
+              : undefined
+          );
           setBoardSyncVersion((v) => v + 1);
         } else if (res.verdict === "playable") {
           setQuizPendingPlayableUci(candidateUci ?? null);
-          setQuizDisplayFen(activeQuizItem.fen_before);
           setBoardSyncVersion((v) => v + 1);
         } else {
+          // 1st miss: hold the player's wrong move on the board until they click "Reset & try again"
           setQuizAttemptNum((n) => n + 1);
-          setQuizDisplayFen(activeQuizItem.fen_before);
+          setQuizAwaitingRetry(true);
           setBoardSyncVersion((v) => v + 1);
         }
       } catch (err) {
         if (!isAbortError(err)) {
           setQuizError(getErrorMessage(err, "Could not grade quiz move."));
+          setQuizDisplayFen(activeQuizItem.fen_before);
           setBoardSyncVersion((v) => v + 1);
         }
       } finally {
@@ -860,7 +915,12 @@ export function BoardStage({
       if (!matchedDetail) return;
 
       if (quizActive && activeQuizItem) {
-        if (quizGradingBusy || quizIsResolved || quizPendingPlayableUci) {
+        if (
+          quizGradingBusy ||
+          quizIsResolved ||
+          quizPendingPlayableUci ||
+          quizAwaitingRetry
+        ) {
           setBoardSyncVersion((v) => v + 1);
           return;
         }
@@ -904,6 +964,7 @@ export function BoardStage({
       quizGradingBusy,
       quizIsResolved,
       quizPendingPlayableUci,
+      quizAwaitingRetry,
       quizDisplayFen,
       submitQuizAction,
       effectiveVariationState,
@@ -1803,6 +1864,7 @@ export function BoardStage({
                         ? quizGradingBusy ||
                           quizIsResolved ||
                           Boolean(quizPendingPlayableUci) ||
+                          quizAwaitingRetry ||
                           quizFinished ||
                           !quizLegality ||
                           quizLegality.isTerminal
@@ -2040,11 +2102,34 @@ export function BoardStage({
                   gradingBusy={quizGradingBusy}
                   gradeError={quizError}
                   hintShown={quizHintShown}
+                  awaitingRetryReset={quizAwaitingRetry}
                   finished={quizFinished}
                   fixedOnFirstTryCount={quizFixedFirstTry}
                   fixedTotalCount={quizFixedTotal}
                   missedIndices={quizMissedIndices}
+                  onResetToTryAgain={() => {
+                    if (!activeQuizItem) return;
+                    setQuizAwaitingRetry(false);
+                    setQuizPendingPlayableUci(null);
+                    setQuizDisplayFen(activeQuizItem.fen_before);
+                    setQuizDisplayLastMove(
+                      activeQuizItem.last_move_uci
+                        ? (uciToSquares(activeQuizItem.last_move_uci) ?? undefined)
+                        : undefined
+                    );
+                    setBoardSyncVersion((v) => v + 1);
+                  }}
                   onRequestHint={() => {
+                    if (quizAwaitingRetry && activeQuizItem) {
+                      setQuizAwaitingRetry(false);
+                      setQuizDisplayFen(activeQuizItem.fen_before);
+                      setQuizDisplayLastMove(
+                        activeQuizItem.last_move_uci
+                          ? (uciToSquares(activeQuizItem.last_move_uci) ?? undefined)
+                          : undefined
+                      );
+                      setBoardSyncVersion((v) => v + 1);
+                    }
                     setQuizHintShown(true);
                     setQuizHintsUsed((h) => Math.min(2, h + 1));
                   }}
@@ -2055,6 +2140,15 @@ export function BoardStage({
                   onRetryPlayable={() => {
                     setQuizGrade(null);
                     setQuizPendingPlayableUci(null);
+                    if (activeQuizItem) {
+                      setQuizDisplayFen(activeQuizItem.fen_before);
+                      setQuizDisplayLastMove(
+                        activeQuizItem.last_move_uci
+                          ? (uciToSquares(activeQuizItem.last_move_uci) ?? undefined)
+                          : undefined
+                      );
+                      setBoardSyncVersion((v) => v + 1);
+                    }
                   }}
                   onNextMistake={() => {
                     if (quizIndex + 1 < quizItems.length) {

@@ -98,21 +98,18 @@ export function VerifiedImpactSection({
           </button>
         </div>
       ) : !impact || (impact.themes.length === 0 && impact.suggested_themes.length === 0) ? (
-        <div className="rounded-[6px] border border-[#23201C] bg-[#151412] p-5 text-[13px] text-[#8E887E]">
+        <p className="text-[13px] text-[#8E887E]">
           Complete your first drill above to start measuring before-and-after performance in subsequent live Chess.com games.
-        </div>
+        </p>
       ) : impact.themes.length === 0 ? (
-        <div className="rounded-[6px] border border-[#272420] bg-[#151412] divide-y divide-[#23201C] tabular">
-          <div className="px-4 py-2.5 text-[12px] text-[#8E887E] bg-[#171614]">
-            Active themes ready to drill — start practicing any theme to track live impact
-          </div>
+        <div className="divide-y divide-[#1E1C19] border-t border-[#23201C] tabular">
           {impact.suggested_themes.map((sug) => (
             <div
               key={sug.theme_key}
-              className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+              className="py-3 flex flex-wrap items-baseline justify-between gap-3"
             >
               <div>
-                <p className="text-[13.5px] font-semibold text-[#EFECE6]">
+                <p className="text-[13.5px] font-medium text-[#EFECE6]">
                   {sug.label}
                 </p>
                 <p className="text-[12px] text-[#8E887E] mt-0.5">
@@ -125,7 +122,7 @@ export function VerifiedImpactSection({
               <button
                 type="button"
                 onClick={() => onDrillTheme(sug.theme_key)}
-                className="text-[12px] font-semibold text-[#C89B54] hover:underline cursor-pointer"
+                className="text-[12.5px] font-medium text-[#C89B54] hover:underline cursor-pointer"
               >
                 Start drilling
               </button>
@@ -134,20 +131,20 @@ export function VerifiedImpactSection({
         </div>
       ) : (
         <>
-          {/* Desktop Editorial Table */}
-          <div className="hidden md:block overflow-x-auto rounded-[6px] border border-[#272420] bg-[#151412]">
+          {/* Desktop Editorial Table (open canvas, hairline rules matching HabitsView) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse tabular">
               <thead>
-                <tr className="text-[12px] font-semibold text-[#8E887E] bg-[#171614] border-b border-[#272420]">
-                  <th className="py-2.5 px-3.5 font-semibold">Theme</th>
-                  <th className="py-2.5 px-3.5 font-semibold">Practice</th>
-                  <th className="py-2.5 px-3.5 font-semibold">Before drilling</th>
-                  <th className="py-2.5 px-3.5 font-semibold">After drilling</th>
-                  <th className="py-2.5 px-3.5 font-semibold">Live status</th>
-                  <th className="py-2.5 px-3.5 font-semibold text-right">Actions</th>
+                <tr className="text-[12px] text-[#78726A] border-b border-[#23201C]">
+                  <th className="py-2 pr-3 font-normal">Theme</th>
+                  <th className="py-2 pr-4 font-normal">Practice</th>
+                  <th className="py-2 pr-4 font-normal">Before drilling</th>
+                  <th className="py-2 pr-4 font-normal">After drilling</th>
+                  <th className="py-2 pr-4 font-normal">Live status</th>
+                  <th className="py-2 font-normal text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#23201C] text-[13px]">
+              <tbody className="divide-y divide-[#1D1B18] text-[13px]">
                 {impact.themes.map((item) => {
                   const collectPct = Math.min(
                     100,

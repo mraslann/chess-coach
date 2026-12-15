@@ -64,7 +64,7 @@ export function TrainView({
 
   const [sessionCards, setSessionCards] = useState<TrainingDrillCard[]>([]);
   const [sessionIndex, setSessionIndex] = useState(0);
-  const [requeuedIds, setRequeuedIds] = useState<Set<number>>(new Set());
+  const [requeueCounts, setRequeueCounts] = useState<Record<number, number>>({});
 
   const [impactData, setImpactData] = useState<TrainingImpactResponse | null>(
     null
@@ -93,7 +93,7 @@ export function TrainView({
         setQueueData(res);
         setSessionCards(res.items);
         setSessionIndex(0);
-        setRequeuedIds(new Set());
+        setRequeueCounts({});
       })
       .catch((err) => {
         if (isAbortError(err)) return;
@@ -157,20 +157,28 @@ export function TrainView({
         };
       });
 
-      // Re-queue failed / revealed card ONCE at the end of current session for reinforcement
-      if (
-        res.schedule?.requeue_in_session &&
-        activeDrill &&
-        !requeuedIds.has(activeDrill.id)
-      ) {
-        setRequeuedIds((prev) => new Set(prev).add(activeDrill.id));
-        setSessionCards((prev) => [
-          ...prev,
-          { ...activeDrill, priority_reason: "Retry from this session" },
-        ]);
+      // Refocus missed / revealed card 2 drills later (NOT buried at the end of a 25-drill queue!)
+      // Allow up to 2 refocus passes per drill per session so missed positions get real reinforcement.
+      if (res.schedule?.requeue_in_session && activeDrill) {
+        const priorRequeues = requeueCounts[activeDrill.id] ?? 0;
+        if (priorRequeues < 2) {
+          setRequeueCounts((prev) => ({
+            ...prev,
+            [activeDrill.id]: priorRequeues + 1,
+          }));
+          setSessionCards((prev) => {
+            const insertAt = Math.min(sessionIndex + 3, prev.length);
+            const next = [...prev];
+            next.splice(insertAt, 0, {
+              ...activeDrill,
+              priority_reason: "Refocus · Missed earlier",
+            });
+            return next;
+          });
+        }
       }
     },
-    [activeDrill, requeuedIds]
+    [activeDrill, requeueCounts, sessionIndex]
   );
 
   const handleNextDrill = useCallback(() => {
@@ -220,95 +228,76 @@ export function TrainView({
 
   return (
     <main className="w-full max-w-[1180px] mx-auto px-3.5 sm:px-7 py-5 sm:py-6 space-y-6">
-      {/* Calm Workbook Header */}
-      <header className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[#23201C]">
+      {/* Quiet Editorial Workbook Header (matching Overview & Study restraint) */}
+      <header className="flex flex-wrap items-baseline justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[#EFECE6]">
+          <h1 className="text-[19px] font-semibold tracking-[-0.02em] text-[#EFECE6]">
             Train from your games
           </h1>
-          <p className="mt-0.5 text-[13px] text-[#8E887E]">
-            Spaced-repetition drills harvested from your analyzed Chess.com mistakes
-            {queueData ? ` · Calibrated to ${queueData.active_band_label}` : ""}
+          <p className="mt-0.5 text-[13px] text-[#8E887E] tabular">
+            {summary
+              ? `${formatNumber(summary.due_count)} due · ${formatNumber(summary.mastered_count)} mastered${
+                  summary.clean_solve_rate_pct !== null
+                    ? ` · ${summary.clean_solve_rate_pct.toFixed(1)}% clean solve rate`
+                    : ""
+                }`
+              : "Spaced-repetition drills from your analyzed Chess.com mistakes"}
+            {queueData ? ` · ${queueData.active_band_label}` : ""}
           </p>
         </div>
 
-        {summary && (
-          <div className="flex flex-wrap items-center gap-5 tabular">
-            <div>
-              <div className="text-[18px] font-bold text-[#C89B54] leading-tight">
-                {formatNumber(summary.due_count)}
-              </div>
-              <div className="text-[11.5px] text-[#8E887E]">Due today</div>
-            </div>
-            <div>
-              <div className="text-[18px] font-bold text-[#68A27E] leading-tight">
-                {formatNumber(summary.mastered_count)}
-              </div>
-              <div className="text-[11.5px] text-[#8E887E]">Mastered</div>
-            </div>
-            <div>
-              <div className="text-[18px] font-bold text-[#EFECE6] leading-tight">
-                {summary.clean_solve_rate_pct !== null
-                  ? `${summary.clean_solve_rate_pct.toFixed(1)}%`
-                  : "—"}
-              </div>
-              <div className="text-[11.5px] text-[#8E887E]">Clean solve rate</div>
-            </div>
-          </div>
-        )}
-      </header>
-
-      {/* Category & Active Theme Filter Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div
-          role="tablist"
-          aria-label="Drill categories"
-          className="flex flex-wrap items-center gap-1.5"
-        >
-          {CATEGORY_TABS.map((tab) => {
-            const isActive = !theme && category === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => onSelectCategory(tab.key)}
-                className={`px-2.5 py-1.5 rounded-[4px] border text-[12px] font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                  isActive
-                    ? "bg-[#211F1B] border-[#C89B54] text-[#EFECE6]"
-                    : "bg-[#151412] border-[#272420] text-[#8E887E] hover:text-[#EFECE6] hover:border-[#3A352E]"
-                }`}
-              >
-                <span>{tab.label}</span>
-                {tab.key === "all" && !theme && category === "all" && summary && (
-                  <span
-                    className={`text-[11px] tabular ${
-                      isActive ? "text-[#C89B54]" : "text-[#68635B]"
-                    }`}
-                  >
-                    {formatNumber(summary.due_count)}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
         {theme && (
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-[4px] bg-[#211C15] border border-[#C89B54]/60 text-[12px]">
-            <span className="text-[#EFECE6] font-semibold">
+          <div className="inline-flex items-center gap-2 text-[12.5px]">
+            <span className="text-[#C89B54] font-medium">
               Theme: {queueData?.active_filter.theme_label ?? theme}
             </span>
             <button
               type="button"
               onClick={() => onSelectTheme(null)}
-              className="text-[#C89B54] hover:underline font-semibold cursor-pointer"
+              className="text-[#8E887E] hover:text-[#EFECE6] hover:underline cursor-pointer"
             >
               Clear
             </button>
           </div>
         )}
+      </header>
+
+      {/* Quiet Underline Category Strip (matching Overview sub-tabs, zero boxy pills) */}
+      <div
+        role="tablist"
+        aria-label="Drill categories"
+        className="flex items-center gap-5 overflow-x-auto border-b border-[#23201C] -mt-2"
+      >
+        {CATEGORY_TABS.map((tab) => {
+          const isActive = !theme && category === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => onSelectCategory(tab.key)}
+              className={`relative pb-2.5 text-[13px] whitespace-nowrap transition-colors inline-flex items-baseline gap-1.5 cursor-pointer ${
+                isActive
+                  ? "text-[#EFECE6] font-medium"
+                  : "text-[#8E887E] hover:text-[#D5D0C7]"
+              }`}
+            >
+              <span>{tab.label}</span>
+              {tab.key === "all" && !theme && category === "all" && summary && (
+                <span className="text-[11.5px] tabular text-[#C89B54]">
+                  {formatNumber(summary.due_count)}
+                </span>
+              )}
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 -bottom-px h-[2px] bg-[#C89B54]"
+                />
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {/* Main Drill Workspace */}

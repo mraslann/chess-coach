@@ -8,10 +8,12 @@ interface GameQuizPanelProps {
   gradingBusy: boolean;
   gradeError: string | null;
   hintShown: boolean;
+  awaitingRetryReset?: boolean;
   finished: boolean;
   fixedOnFirstTryCount: number;
   fixedTotalCount: number;
   missedIndices: number[];
+  onResetToTryAgain?: () => void;
   onRequestHint: () => void;
   onRevealAnswer: () => void;
   onAcceptPlayable: () => void;
@@ -31,10 +33,12 @@ export function GameQuizPanel({
   gradingBusy,
   gradeError,
   hintShown,
+  awaitingRetryReset = false,
   finished,
   fixedOnFirstTryCount,
   fixedTotalCount,
   missedIndices,
+  onResetToTryAgain,
   onRequestHint,
   onRevealAnswer,
   onAcceptPlayable,
@@ -219,38 +223,53 @@ export function GameQuizPanel({
         </div>
       )}
 
-      {/* 1st Miss: Non-spoiler nudge */}
+      {/* 1st Miss: Non-spoiler nudge + held piece so player can evaluate why it fails */}
       {isFirstMiss && grade && (
         <div className="space-y-3">
-          <div className="rounded-[5px] border border-[#422929] bg-[#1E1616] px-3 py-2.5 space-y-1">
-            <p className="text-[12.5px] font-bold text-[#DF8E8E]">
+          <div className="pt-2 border-t border-[#2E2020] space-y-1">
+            <p className="text-[13px] font-semibold text-[#CA6C6C]">
               {grade.feedback_title}
             </p>
             <p className="text-[12.5px] text-[#C7C1B8] leading-relaxed">
               {grade.nudge ?? grade.feedback_body}
             </p>
+            {awaitingRetryReset && (
+              <p className="text-[11.5px] text-[#8E887E]">
+                Your move is held on the board so you can check what it allows.
+              </p>
+            )}
           </div>
           {hintShown && (
-            <div className="rounded-[5px] border border-[#3D3323] bg-[#1D1A15] px-3 py-2 text-[12px] text-[#C89B54]">
+            <p className="text-[12px] text-[#C89B54]">
               Piece highlighted on {item.hint_origin_square}.
-            </div>
+            </p>
           )}
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            {awaitingRetryReset && onResetToTryAgain && (
+              <button
+                type="button"
+                disabled={gradingBusy}
+                onClick={onResetToTryAgain}
+                className="px-3 py-1.5 rounded-[4px] bg-[#C89B54] hover:bg-[#D5A963] text-[#141311] text-[12px] font-semibold cursor-pointer"
+              >
+                Reset &amp; try again
+              </button>
+            )}
             {!hintShown && (
               <button
                 type="button"
                 disabled={gradingBusy}
                 onClick={onRequestHint}
-                className="px-3 py-1.5 rounded-[4px] bg-[#211F1B] hover:bg-[#2A2722] border border-[#322E28] text-[12px] font-semibold text-[#EFECE6] cursor-pointer"
+                className="px-3 py-1.5 rounded-[4px] border border-[#2F2B25] hover:border-[#494339] text-[12px] font-medium text-[#EFECE6] cursor-pointer"
               >
-                Hint (highlight piece)
+                Hint (piece)
               </button>
             )}
             <button
               type="button"
               disabled={gradingBusy}
               onClick={onRevealAnswer}
-              className="px-3 py-1.5 rounded-[4px] bg-[#211F1B] hover:bg-[#2A2722] border border-[#322E28] text-[12px] font-semibold text-[#EFECE6] cursor-pointer"
+              className="text-[12px] font-medium text-[#BDB7AD] hover:text-[#EFECE6] cursor-pointer"
             >
               Reveal answer
             </button>

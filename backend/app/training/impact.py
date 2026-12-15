@@ -507,7 +507,16 @@ def compute_training_impact(
                     study_guide_slug=info.study_guide_slug,
                 )
             )
-    suggested.sort(key=lambda s: (-s.recent_games_affected, -s.drills_available, s.theme_key))
+    # Prioritize concrete tactical/strategic/endgame/opening themes ahead of broad catch-all
+    # error_nature buckets so suggested themes reflect specific, actionable habits.
+    suggested.sort(
+        key=lambda s: (
+            1 if s.theme_key in _ERROR_NATURE_KEYS else 0,
+            -s.recent_games_affected,
+            -s.drills_available,
+            s.theme_key,
+        )
+    )
 
     return TrainingImpactResponse(
         min_games_required=MIN_POST_DRILL_GAMES,
