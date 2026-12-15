@@ -218,9 +218,9 @@ export function TopStudioBar({
 
   return (
     <>
-      <header className="sticky top-0 z-30 h-[52px] shrink-0 px-3 sm:px-5 bg-[#161513] border-b border-[#272420] flex items-center justify-between gap-2 sm:gap-3 select-none">
-        {/* Left: Sightline Knight Brand Mark + Three-Tab Nav + Games Rail Toggle (Games tab only) */}
-        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+      <header className="sticky top-0 z-30 h-[52px] shrink-0 px-2.5 sm:px-5 bg-[#161513] border-b border-[#272420] flex items-center justify-between gap-1.5 sm:gap-3 select-none">
+        {/* Left: Sightline Knight Brand Mark + Four-Tab Nav + Games Rail Toggle (Games tab only) */}
+        <div className="flex items-center gap-1.5 sm:gap-4 min-w-0">
           <button
             type="button"
             onClick={onBrandClick}
@@ -240,6 +240,7 @@ export function TopStudioBar({
                   ["overview", "Overview"],
                   ["games", "Games"],
                   ["study", "Study"],
+                  ["train", "Train"],
                 ] as const
               ).map(([tabKey, label]) => {
                 const isActive = activeTab === tabKey;
@@ -249,7 +250,7 @@ export function TopStudioBar({
                     type="button"
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => onSelectTab(tabKey)}
-                    className={`relative h-full px-2 sm:px-3 text-xs font-semibold transition-colors flex items-center whitespace-nowrap ${
+                    className={`relative h-full px-1.5 sm:px-3 text-xs font-semibold transition-colors flex items-center whitespace-nowrap cursor-pointer ${
                       isActive
                         ? "text-[#EFECE6]"
                         : "text-[#8E887E] hover:text-[#D6D1C7]"
@@ -259,7 +260,7 @@ export function TopStudioBar({
                     {isActive && (
                       <span
                         aria-hidden="true"
-                        className="absolute left-1.5 right-1.5 sm:left-2 sm:right-2 bottom-0 h-[2px] bg-[#C89B54]"
+                        className="absolute left-1 right-1 sm:left-2 sm:right-2 bottom-0 h-[2px] bg-[#C89B54]"
                       />
                     )}
                   </button>
@@ -341,7 +342,7 @@ export function TopStudioBar({
                 <button
                   type="button"
                   aria-label={`Account menu for ${account.display_username}`}
-                  className="h-8 px-1.5 sm:px-2.5 rounded-[4px] hover:bg-[#211F1B] text-xs font-semibold text-[#D6D1C7] hover:text-[#EFECE6] transition-colors flex items-center gap-1 sm:gap-1.5 max-w-[96px] sm:max-w-[164px]"
+                  className="h-8 px-1 sm:px-2.5 rounded-[4px] hover:bg-[#211F1B] text-xs font-semibold text-[#D6D1C7] hover:text-[#EFECE6] transition-colors flex items-center gap-1 sm:gap-1.5 max-w-[78px] sm:max-w-[164px]"
                 >
                   <span className="truncate">{account.display_username}</span>
                   <svg

@@ -23,6 +23,7 @@ import {
   EMPTY_GAME_FILTERS,
   type AnalysisStatus,
   type BatchAnalysisScope,
+  type CoachingBand,
   type CoachingLevelSetting,
   type CoachStatusResponse,
   type DepthPreset,
@@ -38,11 +39,13 @@ import {
   type PlayerColor,
   type SyncMode,
   type SyncRun,
+  type TrainingCategoryFilter,
   type WorkspaceTab,
 } from "./api/types";
 import { BoardStage } from "./components/BoardStage";
 import {
   FloatingCoachDrawer,
+  type LiveDrillCoachContext,
   type LiveGameCoachContext,
 } from "./components/coach/FloatingCoachDrawer";
 import { GameRail } from "./components/GameRail";
@@ -55,6 +58,8 @@ import {
 } from "./components/study/StudyGuideModal";
 import { StudyView } from "./components/study/StudyView";
 import { TopStudioBar } from "./components/TopStudioBar";
+import type { DrillCoachTarget } from "./components/train/DrillBoardStage";
+import { TrainView } from "./components/train/TrainView";
 import { UnlinkAccountDialog } from "./components/UnlinkAccountDialog";
 import {
   countActiveFilters,
@@ -112,6 +117,35 @@ function getSyncBannerMessage(
   return `Sync failed. ${syncRunIssue?.error_message || "Please try syncing again."}`;
 }
 
+function resolveActiveBandInfo(
+  coachingLevel: CoachingLevelSetting | undefined,
+  overviewData: OverviewResponse | null
+): { band: CoachingBand; label: string } {
+  const labels: Record<CoachingBand, string> = {
+    beginner: "Beginner (<900)",
+    improver: "Improver (900–1399)",
+    club: "Club (1400–1799)",
+    advanced: "Advanced (1800+)",
+  };
+  if (
+    coachingLevel === "beginner" ||
+    coachingLevel === "improver" ||
+    coachingLevel === "club" ||
+    coachingLevel === "advanced"
+  ) {
+    return { band: coachingLevel, label: labels[coachingLevel] };
+  }
+  const latestRating =
+    overviewData?.archive.rating_trajectory.current_rating ?? null;
+  if (latestRating === null) {
+    return { band: "club", label: labels.club };
+  }
+  if (latestRating < 900) return { band: "beginner", label: labels.beginner };
+  if (latestRating < 1400) return { band: "improver", label: labels.improver };
+  if (latestRating < 1800) return { band: "club", label: labels.club };
+  return { band: "advanced", label: labels.advanced };
+}
+
 export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -158,6 +192,16 @@ export function App() {
   const [studyGuide, setStudyGuide] = useState<string | null>(
     initialNav.studyGuide ?? null
   );
+  const [trainCategory, setTrainCategory] = useState<TrainingCategoryFilter>(
+    initialNav.trainCategory ?? "all"
+  );
+  const [trainTheme, setTrainTheme] = useState<string | null>(
+    initialNav.trainTheme ?? null
+  );
+  const [trainRefreshNonce, setTrainRefreshNonce] = useState(0);
+  const [gamePly, setGamePly] = useState<number | null>(
+    initialNav.gamePly ?? null
+  );
   const [studyModalTarget, setStudyModalTarget] =
     useState<StudyModalTarget | null>(null);
   const [studyRefreshNonce, setStudyRefreshNonce] = useState(0);
@@ -165,10 +209,16 @@ export function App() {
     useState<LiveStudyCoachContext | null>(null);
   const [modalStudyContext, setModalStudyContext] =
     useState<LiveStudyCoachContext | null>(null);
+  const [liveDrillCoachContext, setLiveDrillCoachContext] =
+    useState<LiveDrillCoachContext | null>(null);
   const [coachDrawerOpen, setCoachDrawerOpen] = useState(false);
   const [studyCoachOpenRequest, setStudyCoachOpenRequest] = useState<{
     nonce: number;
     context: LiveStudyCoachContext;
+  } | null>(null);
+  const [drillCoachOpenRequest, setDrillCoachOpenRequest] = useState<{
+    nonce: number;
+    context: LiveDrillCoachContext;
   } | null>(null);
   const [overviewFilters, setOverviewFilters] = useState<OverviewFilterSlice>(
     DEFAULT_OVERVIEW_FILTERS
@@ -229,6 +279,7 @@ export function App() {
     activeGameId: number | null;
   } | null>(null);
   const selectedGameIdRef = useRef<number | null>(null);
+  const pinnedGameIdRef = useRef<number | null>(initialNav.gameId);
   const selectedDetailIdRef = useRef<number | null>(null);
   const selectedGameStatusRef = useRef<string | null>(null);
   const navStateRef = useRef<AppNavState>(initialNav);
@@ -236,10 +287,13 @@ export function App() {
     tab: activeTab,
     section: overviewSection,
     gameId: selectedGameId,
+    gamePly,
     mobileView,
     drilldown: activeDrilldown,
     studyPhase,
     studyGuide,
+    trainCategory,
+    trainTheme,
   };
 
   const commitNavHistory = useCallback(
@@ -271,13 +325,18 @@ export function App() {
       );
       setActiveTab(restored.tab);
       setOverviewSection(restored.section);
+      pinnedGameIdRef.current = restored.gameId;
       setSelectedGameId(restored.gameId);
+      setGamePly(restored.gamePly ?? null);
       setMobileView(restored.mobileView);
       setActiveDrilldown(restored.drilldown ?? null);
       setStudyPhase(restored.studyPhase ?? "all");
       setStudyGuide(restored.studyGuide ?? null);
+      setTrainCategory(restored.trainCategory ?? "all");
+      setTrainTheme(restored.trainTheme ?? null);
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
+      setDrillCoachOpenRequest(null);
       if (restored.tab === "games" && restored.drilldown) {
         setFilters(EMPTY_GAME_FILTERS);
         setPage(1);
@@ -349,6 +408,7 @@ export function App() {
         if (countChanged) {
           setOverviewRefreshNonce((n) => n + 1);
           setStudyRefreshNonce((n) => n + 1);
+          setTrainRefreshNonce((n) => n + 1);
         }
 
         if (
@@ -638,13 +698,17 @@ export function App() {
       return;
     }
     setSelectedGameId((current) => {
-      if (current !== null && games.some((g) => g.id === current)) {
+      if (
+        current !== null &&
+        (games.some((g) => g.id === current) ||
+          current === pinnedGameIdRef.current)
+      ) {
         return current;
       }
       const fallbackId = games[0].id;
       if (navStateRef.current.tab === "games") {
         commitNavHistory(
-          { ...navStateRef.current, gameId: fallbackId },
+          { ...navStateRef.current, gameId: fallbackId, gamePly: null },
           "replace"
         );
       }
@@ -652,10 +716,14 @@ export function App() {
     });
   }, [account, gamesData, games, commitNavHistory]);
 
-  const selectedGame = useMemo(
-    () => games.find((g) => g.id === selectedGameId) ?? null,
-    [games, selectedGameId]
-  );
+  const selectedGame = useMemo<GameListItem | null>(() => {
+    const fromPage = games.find((g) => g.id === selectedGameId) ?? null;
+    if (fromPage) return fromPage;
+    if (selectedDetail && selectedDetail.id === selectedGameId) {
+      return selectedDetail;
+    }
+    return null;
+  }, [games, selectedGameId, selectedDetail]);
 
   const selectedGameStatus =
     (selectedDetail && selectedDetail.id === selectedGameId
@@ -842,10 +910,16 @@ export function App() {
       setActiveTab("overview");
       setStudyPhase("all");
       setStudyGuide(null);
+      setTrainCategory("all");
+      setTrainTheme(null);
+      setGamePly(null);
+      pinnedGameIdRef.current = null;
       setStudyModalTarget(null);
       setTabStudyContext(null);
       setModalStudyContext(null);
+      setLiveDrillCoachContext(null);
       setStudyCoachOpenRequest(null);
+      setDrillCoachOpenRequest(null);
       setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
       setOverviewData(null);
       setFilters(EMPTY_GAME_FILTERS);
@@ -904,10 +978,16 @@ export function App() {
     setActiveTab("overview");
     setStudyPhase("all");
     setStudyGuide(null);
+    setTrainCategory("all");
+    setTrainTheme(null);
+    setGamePly(null);
+    pinnedGameIdRef.current = null;
     setStudyModalTarget(null);
     setTabStudyContext(null);
     setModalStudyContext(null);
+    setLiveDrillCoachContext(null);
     setStudyCoachOpenRequest(null);
+    setDrillCoachOpenRequest(null);
     setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
     setOverviewData(null);
     setOverviewError(null);
@@ -980,6 +1060,7 @@ export function App() {
         applyAnalysisStatus(next);
         if (payload.coaching_level !== undefined) {
           setStudyRefreshNonce((n) => n + 1);
+          setTrainRefreshNonce((n) => n + 1);
         }
       } catch (err) {
         setAnalysisPopoverError(
@@ -1020,12 +1101,16 @@ export function App() {
   );
 
   const handleFiltersChange = useCallback((next: GameFiltersState) => {
+    pinnedGameIdRef.current = null;
+    setGamePly(null);
     setActiveDrilldown(null);
     setFilters(next);
     setPage(1);
   }, []);
 
   const handleResetFilters = useCallback(() => {
+    pinnedGameIdRef.current = null;
+    setGamePly(null);
     setActiveDrilldown(null);
     setFilters(EMPTY_GAME_FILTERS);
     setPage(1);
@@ -1033,13 +1118,15 @@ export function App() {
 
   const handleClearDrilldown = useCallback(() => {
     hasLoadedGamesRef.current = false;
+    pinnedGameIdRef.current = null;
+    setGamePly(null);
     setGamesData(null);
     setSelectedDetail(null);
     setSelectedGameId(null);
     setActiveDrilldown(null);
     setPage(1);
     commitNavHistory(
-      { ...navStateRef.current, gameId: null, drilldown: null },
+      { ...navStateRef.current, gameId: null, gamePly: null, drilldown: null },
       "replace"
     );
   }, [commitNavHistory]);
@@ -1047,8 +1134,11 @@ export function App() {
   const handleOverviewDrilldown = useCallback(
     (descriptor: GameDrilldownDescriptor) => {
       hasLoadedGamesRef.current = false;
+      pinnedGameIdRef.current = null;
+      setGamePly(null);
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
+      setDrillCoachOpenRequest(null);
       setGamesData(null);
       setSelectedDetail(null);
       setSelectedGameId(null);
@@ -1063,15 +1153,117 @@ export function App() {
           tab: "games",
           section: navStateRef.current.section,
           gameId: null,
+          gamePly: null,
           mobileView: "list",
           drilldown: descriptor,
           studyPhase: navStateRef.current.studyPhase,
           studyGuide: navStateRef.current.studyGuide,
+          trainCategory: navStateRef.current.trainCategory,
+          trainTheme: navStateRef.current.trainTheme,
         },
         "push"
       );
     },
     [commitNavHistory]
+  );
+
+  const handlePracticeTheme = useCallback(
+    (themeKey: string) => {
+      setStudyModalTarget(null);
+      setStudyCoachOpenRequest(null);
+      setDrillCoachOpenRequest(null);
+      setTrainCategory("all");
+      setTrainTheme(themeKey);
+      setActiveTab("train");
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "train",
+          trainCategory: "all",
+          trainTheme: themeKey,
+        },
+        "push"
+      );
+    },
+    [commitNavHistory]
+  );
+
+  const handleSelectTrainCategory = useCallback(
+    (category: TrainingCategoryFilter) => {
+      setTrainCategory(category);
+      setTrainTheme(null);
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "train",
+          trainCategory: category,
+          trainTheme: null,
+        },
+        "push"
+      );
+    },
+    [commitNavHistory]
+  );
+
+  const handleSelectTrainTheme = useCallback(
+    (themeKey: string | null) => {
+      setTrainTheme(themeKey);
+      if (themeKey !== null) {
+        setTrainCategory("all");
+      }
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "train",
+          trainCategory: themeKey !== null ? "all" : navStateRef.current.trainCategory,
+          trainTheme: themeKey,
+        },
+        "push"
+      );
+    },
+    [commitNavHistory]
+  );
+
+  const handleOpenGameAtPly = useCallback(
+    (gameId: number, plyNumber: number) => {
+      pinnedGameIdRef.current = gameId;
+      setStudyModalTarget(null);
+      setStudyCoachOpenRequest(null);
+      setDrillCoachOpenRequest(null);
+      setActiveDrilldown(null);
+      setSelectedGameId(gameId);
+      setGamePly(plyNumber);
+      setMobileView("board");
+      setActiveTab("games");
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "games",
+          gameId,
+          gamePly: plyNumber,
+          drilldown: null,
+          mobileView: "board",
+        },
+        "push"
+      );
+    },
+    [commitNavHistory]
+  );
+
+  const handleAskCoachDrillPosition = useCallback(
+    (target: DrillCoachTarget) => {
+      const context: LiveDrillCoachContext = {
+        gameId: target.gameId,
+        anchorPly: target.plyNumber,
+        anchorLabel: target.anchorLabel,
+      };
+      setLiveDrillCoachContext(context);
+      setDrillCoachOpenRequest({
+        nonce: Date.now() + Math.random(),
+        context,
+      });
+    },
+    []
   );
 
   const handleSelectStudyPhase = useCallback(
@@ -1217,6 +1409,8 @@ export function App() {
   const handleSelectGame = useCallback(
     (game: GameListItem) => {
       const nextMobileView: "list" | "board" = !isDesktop ? "board" : mobileView;
+      pinnedGameIdRef.current = null;
+      setGamePly(null);
       setSelectedGameId(game.id);
       if (!isDesktop) {
         setMobileView("board");
@@ -1226,6 +1420,7 @@ export function App() {
           ...navStateRef.current,
           tab: "games",
           gameId: game.id,
+          gamePly: null,
           mobileView: nextMobileView,
         },
         "push"
@@ -1275,10 +1470,16 @@ export function App() {
       setActiveTab("overview");
       setStudyPhase("all");
       setStudyGuide(null);
+      setTrainCategory("all");
+      setTrainTheme(null);
+      setGamePly(null);
+      pinnedGameIdRef.current = null;
       setStudyModalTarget(null);
       setTabStudyContext(null);
       setModalStudyContext(null);
+      setLiveDrillCoachContext(null);
       setStudyCoachOpenRequest(null);
+      setDrillCoachOpenRequest(null);
       setOverviewSection("summary");
       commitNavHistory(
         {
@@ -1324,6 +1525,11 @@ export function App() {
     gamesData?.total ?? 0
   );
 
+  const activeBandInfo = useMemo(
+    () => resolveActiveBandInfo(analysisStatus?.coaching_level, overviewData),
+    [analysisStatus?.coaching_level, overviewData]
+  );
+
   const effectiveStudyContext = studyModalTarget
     ? modalStudyContext
     : activeTab === "study"
@@ -1333,7 +1539,10 @@ export function App() {
   return (
     <div
       className={`${
-        account && (activeTab === "overview" || activeTab === "study")
+        account &&
+        (activeTab === "overview" ||
+          activeTab === "study" ||
+          activeTab === "train")
           ? "min-h-screen"
           : "h-screen overflow-hidden"
       } flex flex-col bg-[#121110] text-[#EFECE6] text-sm`}
@@ -1483,6 +1692,7 @@ export function App() {
           onDrilldown={handleOverviewDrilldown}
           onOpenOpeningGuide={handleOpenOpeningGuideModal}
           onOpenStudyGuide={handleOpenPhaseGuideModal}
+          onPracticeTheme={handlePracticeTheme}
         />
       ) : activeTab === "study" ? (
         <StudyView
@@ -1499,8 +1709,24 @@ export function App() {
             await handleUpdateAnalysisSettings({ coaching_level: level });
           }}
           onDrilldown={handleOverviewDrilldown}
+          onPracticeTheme={handlePracticeTheme}
           onAskCoachPosition={handleAskCoachStudyPosition}
           onLiveStudyContextChange={setTabStudyContext}
+        />
+      ) : activeTab === "train" ? (
+        <TrainView
+          category={trainCategory}
+          theme={trainTheme}
+          refreshNonce={trainRefreshNonce}
+          analysisBusy={analysisPopoverBusy}
+          onSelectCategory={handleSelectTrainCategory}
+          onSelectTheme={handleSelectTrainTheme}
+          onAnalyzeLatest50={() => handleEnqueueBatchAnalysis("latest_50")}
+          onOpenStudyTab={() => handleSelectWorkspaceTab("study")}
+          onOpenStudyGuide={handleOpenPhaseGuideModal}
+          onOpenGameAtPly={handleOpenGameAtPly}
+          onDrilldown={handleOverviewDrilldown}
+          onAskCoachDrill={handleAskCoachDrillPosition}
         />
       ) : (
         <main className="flex-1 min-h-0 flex overflow-hidden">
@@ -1546,6 +1772,9 @@ export function App() {
             analysisActionLoading={stageAnalyzeBusy}
             analysisActionError={stageAnalyzeError}
             coachStatus={coachStatus}
+            initialPly={gamePly}
+            activeBand={activeBandInfo.band}
+            activeBandLabel={activeBandInfo.label}
             onRetryDetail={handleRetryDetail}
             onRequestAnalyze={handleRequestAnalyze}
             onSaveDefaultDepth={async (depth) => {
@@ -1573,6 +1802,7 @@ export function App() {
           }}
           onOpenInStudyTab={handleOpenModalInStudyTab}
           onDrilldown={handleOverviewDrilldown}
+          onPracticeTheme={handlePracticeTheme}
           onAskCoachPosition={handleAskCoachStudyPosition}
           onLiveStudyContextChange={setModalStudyContext}
         />
@@ -1586,7 +1816,9 @@ export function App() {
           overviewFilters={overviewFilters}
           liveGame={activeTab === "games" ? liveGameCoachContext : null}
           liveStudy={effectiveStudyContext}
+          liveDrill={activeTab === "train" ? liveDrillCoachContext : null}
           studyOpenRequest={studyCoachOpenRequest}
+          drillOpenRequest={drillCoachOpenRequest}
           onOpenChange={setCoachDrawerOpen}
           coachStatus={coachStatus}
           onDrilldown={handleOverviewDrilldown}

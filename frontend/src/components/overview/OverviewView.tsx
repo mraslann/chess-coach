@@ -55,6 +55,7 @@ interface OverviewViewProps {
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
   onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
   onOpenStudyGuide?: (slug: string) => void;
+  onPracticeTheme?: (themeKey: string) => void;
 }
 
 const TIME_CLASS_OPTIONS: { value: OverviewTimeClassFilter; label: string }[] =
@@ -133,6 +134,7 @@ export function OverviewView({
   onDrilldown,
   onOpenOpeningGuide,
   onOpenStudyGuide,
+  onPracticeTheme,
 }: OverviewViewProps) {
   const [localSectionTab, setLocalSectionTab] =
     useState<OverviewSectionTab>("summary");
@@ -685,6 +687,7 @@ export function OverviewView({
                 onResumeAnalysis={onResumeAnalysis}
                 onDrilldown={onDrilldown}
                 onOpenStudyGuide={onOpenStudyGuide}
+                onPracticeTheme={onPracticeTheme}
               />
             )}
 

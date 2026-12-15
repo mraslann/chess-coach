@@ -87,6 +87,7 @@ export interface StudyBoardModel {
   activeLevelFocus: string;
   lines: StudyLineOption[];
   drilldowns: Array<{ label: string; descriptor: GameDrilldownDescriptor }>;
+  practiceThemeKey?: string | null;
 }
 
 export function buildOpeningBoardModel(
@@ -149,6 +150,10 @@ export function buildOpeningBoardModel(
     activeLevelFocus: guide.active_level_focus,
     lines,
     drilldowns,
+    practiceThemeKey:
+      guide.family_key && guide.family_key !== "unclassified"
+        ? `opening:${guide.family_key}`
+        : null,
   };
 }
 
@@ -175,6 +180,14 @@ export function buildPhaseBoardModel(
     });
   }
 
+  const practiceThemeKey =
+    guide.drilldown?.tactical_motif ??
+    guide.drilldown?.strategic_motif ??
+    guide.drilldown?.error_nature ??
+    (guide.drilldown?.endgame_type
+      ? `endgame:${guide.drilldown.endgame_type}`
+      : null);
+
   return {
     guideType: guide.category,
     guideSlug: guide.slug,
@@ -189,6 +202,7 @@ export function buildPhaseBoardModel(
     activeLevelFocus: guide.active_level_focus,
     lines,
     drilldowns,
+    practiceThemeKey,
   };
 }
 
@@ -218,6 +232,7 @@ interface InteractiveStudyBoardProps {
   compact?: boolean;
   coachDrawerOpen: boolean;
   onDrilldown?: (descriptor: GameDrilldownDescriptor) => void;
+  onPracticeTheme?: (themeKey: string) => void;
   onAskCoachPosition?: (context: LiveStudyCoachContext) => void;
   onLiveStudyContextChange?: (context: LiveStudyCoachContext | null) => void;
 }
@@ -352,6 +367,7 @@ export function InteractiveStudyBoard({
   compact = false,
   coachDrawerOpen,
   onDrilldown,
+  onPracticeTheme,
   onAskCoachPosition,
   onLiveStudyContextChange,
 }: InteractiveStudyBoardProps) {
@@ -1327,6 +1343,16 @@ export function InteractiveStudyBoard({
                     ? "Ask coach about this opening"
                     : "Ask coach about this position"}
                 </span>
+              </button>
+            )}
+
+            {onPracticeTheme && model.practiceThemeKey && (
+              <button
+                type="button"
+                onClick={() => onPracticeTheme(model.practiceThemeKey!)}
+                className="px-3 py-1.5 rounded-[5px] border border-[#68A27E]/45 bg-[#68A27E]/10 hover:bg-[#68A27E]/18 text-[12.5px] font-medium text-[#EFECE6] transition-colors cursor-pointer"
+              >
+                Practice from your games
               </button>
             )}
 

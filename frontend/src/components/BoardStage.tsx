@@ -11,9 +11,12 @@ import {
 import {
   evaluatePosition,
   getErrorMessage,
+  getGameQuiz,
+  gradeGameQuiz,
   isAbortError,
 } from "../api/client";
 import type {
+  CoachingBand,
   CoachStatusResponse,
   DepthPreset,
   EvaluatePositionResponse,
@@ -22,6 +25,8 @@ import type {
   GameDrilldownDescriptor,
   GameListItem,
   GamePly,
+  GameQuizItem,
+  MoveGradeResponse,
   PlayerColor,
   TopPvLine,
   VerifiedVariationAttachment,
@@ -90,11 +95,14 @@ import { AnalyzeGamePopover } from "./AnalyzeGamePopover";
 import {
   ChessBoard,
   type ChessBoardMoveBadge,
+  type ChessBoardVisualShape,
 } from "./board/ChessBoard";
 import { PromotionPicker } from "./board/PromotionPicker";
 import type { LiveGameCoachContext } from "./coach/FloatingCoachDrawer";
 import { GameCoachPanel, type CoachSubTab } from "./coach/GameCoachPanel";
 import { EvalBar } from "./EvalBar";
+import { GameQuizPanel } from "./train/GameQuizPanel";
+import { SparringOverlay } from "./train/SparringOverlay";
 import { EngineLinesStrip } from "./workbench/EngineLinesStrip";
 import { PhaseBreakdown } from "./workbench/PhaseBreakdown";
 import { VariationScoresheet } from "./workbench/VariationScoresheet";
@@ -123,6 +131,9 @@ interface BoardStageProps {
   analysisActionLoading: boolean;
   analysisActionError: string | null;
   coachStatus?: CoachStatusResponse | null;
+  initialPly?: number | null;
+  activeBand?: CoachingBand;
+  activeBandLabel?: string;
   onRetryDetail: () => void;
   onRequestAnalyze: (
     gameId: number,
@@ -258,6 +269,9 @@ export function BoardStage({
   analysisActionLoading,
   analysisActionError,
   coachStatus = null,
+  initialPly = null,
+  activeBand = "club",
+  activeBandLabel = "Club (1400–1799)",
   onRetryDetail,
   onRequestAnalyze,
   onSaveDefaultDepth,
@@ -300,6 +314,26 @@ export function BoardStage({
   const [studyTab, setStudyTab] = useState<"moves" | "coach">("moves");
   const [coachSubTab, setCoachSubTab] = useState<CoachSubTab>("review");
 
+  // Spec 008: Spoiler-free "Quiz me" mode inside any analyzed game
+  const [quizActive, setQuizActive] = useState(false);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [quizError, setQuizError] = useState<string | null>(null);
+  const [quizItems, setQuizItems] = useState<GameQuizItem[]>([]);
+  const [quizIndex, setQuizIndex] = useState(0);
+  const [quizAttemptNum, setQuizAttemptNum] = useState(1);
+  const [quizHintShown, setQuizHintShown] = useState(false);
+  const [quizHintsUsed, setQuizHintsUsed] = useState(0);
+  const [quizGrade, setQuizGrade] = useState<MoveGradeResponse | null>(null);
+  const [quizPendingPlayableUci, setQuizPendingPlayableUci] = useState<string | null>(null);
+  const [quizGradingBusy, setQuizGradingBusy] = useState(false);
+  const [quizFinished, setQuizFinished] = useState(false);
+  const [quizFixedFirstTry, setQuizFixedFirstTry] = useState(0);
+  const [quizFixedTotal, setQuizFixedTotal] = useState(0);
+  const [quizMissedIndices, setQuizMissedIndices] = useState<number[]>([]);
+  const [quizSparringOpen, setQuizSparringOpen] = useState(false);
+  const [quizDisplayFen, setQuizDisplayFen] = useState<string | null>(null);
+  const [quizDisplayLastMove, setQuizDisplayLastMove] = useState<[string, string] | undefined>(undefined);
+
   const initializedForGameIdRef = useRef<number | null>(null);
   const scoresheetScrollRef = useRef<HTMLDivElement | null>(null);
   const activeMoveRef = useRef<HTMLButtonElement | null>(null);
@@ -333,20 +367,30 @@ export function BoardStage({
     if (matchedDetail) {
       if (initializedForGameIdRef.current !== gameId) {
         initializedForGameIdRef.current = gameId;
+        const clampedInitialPly =
+          typeof initialPly === "number" && initialPly >= 0
+            ? Math.min(initialPly, matchedDetail.plies.length)
+            : null;
         const deepLink = resolveDeepLinkTarget(matchedDetail, activeDrilldown);
         setVariationState(
           createInitialVariationState(
-            deepLink.targetPly,
+            clampedInitialPly !== null ? clampedInitialPly : deepLink.targetPly,
             matchedDetail.plies.length
           )
         );
-        setContextHint(deepLink.contextHint);
+        setContextHint(
+          clampedInitialPly !== null ? null : deepLink.contextHint
+        );
         setFlipped(false);
         setPendingPromotion(null);
         setLiveEvalCache({});
         setLiveEvaluatingKey(null);
         setLiveEvalError(null);
         setManualEvalTrigger(null);
+        setQuizActive(false);
+        setQuizItems([]);
+        setQuizGrade(null);
+        setQuizSparringOpen(false);
       } else {
         // Same game refreshed in place: preserve variation tree & cursor cleanly
         setVariationState((prev) => {
@@ -370,7 +414,24 @@ export function BoardStage({
     ) {
       initializedForGameIdRef.current = null;
     }
-  }, [gameId, matchedDetail, activeDrilldown]);
+  }, [gameId, matchedDetail, activeDrilldown, initialPly]);
+
+  // Also jump cleanly if initialPly changes while already viewing the same game
+  useEffect(() => {
+    if (
+      matchedDetail &&
+      typeof initialPly === "number" &&
+      initialPly >= 0 &&
+      initializedForGameIdRef.current === matchedDetail.id
+    ) {
+      const clamped = Math.min(initialPly, matchedDetail.plies.length);
+      setQuizActive(false);
+      setQuizSparringOpen(false);
+      setVariationState((prev) =>
+        jumpToMainLinePly(prev, clamped, matchedDetail.plies.length)
+      );
+    }
+  }, [initialPly, matchedDetail]);
 
   // Clear deep-link context hint immediately when drill-down banner is cleared
   useEffect(() => {
@@ -632,9 +693,190 @@ export function BoardStage({
     );
   }, [matchedDetail]);
 
+  const activeQuizItem = quizActive ? (quizItems[quizIndex] ?? null) : null;
+  const quizIsResolved = Boolean(quizGrade?.resolved);
+  const quizIsUnsolved = quizActive && !quizFinished && !quizIsResolved;
+
+  const eligibleQuizMistakeCount = useMemo(() => {
+    if (!matchedDetail || matchedDetail.analysis_status !== "analyzed") {
+      return 0;
+    }
+    return matchedDetail.plies.filter(
+      (p) =>
+        p.side_to_move === matchedDetail.player_color &&
+        (p.classification === "blunder" ||
+          p.classification === "mistake" ||
+          p.classification === "missed_opportunity") &&
+        (p.win_prob_loss ?? 0) >= 10.0 &&
+        Boolean(p.best_move_uci) &&
+        p.best_move_uci !== p.uci
+    ).length;
+  }, [matchedDetail]);
+
+  const quizLegality = useMemo(() => {
+    if (!quizActive || !activeQuizItem) return null;
+    return getBoardLegalityState(quizDisplayFen ?? activeQuizItem.fen_before, []);
+  }, [quizActive, activeQuizItem, quizDisplayFen]);
+
+  const quizVisualShapes = useMemo<ChessBoardVisualShape[]>(() => {
+    if (!quizActive || !activeQuizItem) return [];
+    if (quizIsResolved && quizGrade && quizGrade.visual_shapes.length > 0) {
+      return quizGrade.visual_shapes.map((s) => ({
+        from: s.from_square,
+        to: s.to_square,
+        tone: s.tone,
+      }));
+    }
+    if (!quizIsResolved && quizHintShown && activeQuizItem.hint_origin_square) {
+      return [{ from: activeQuizItem.hint_origin_square, tone: "plan" }];
+    }
+    return [];
+  }, [quizActive, activeQuizItem, quizIsResolved, quizGrade, quizHintShown]);
+
+  const loadQuizItemAt = useCallback((items: GameQuizItem[], idx: number) => {
+    const target = items[idx] ?? null;
+    setQuizIndex(idx);
+    setQuizAttemptNum(1);
+    setQuizHintShown(false);
+    setQuizHintsUsed(0);
+    setQuizGrade(null);
+    setQuizPendingPlayableUci(null);
+    setQuizError(null);
+    setQuizSparringOpen(false);
+    if (target) {
+      setQuizDisplayFen(target.fen_before);
+      setQuizDisplayLastMove(
+        target.last_move_uci
+          ? (uciToSquares(target.last_move_uci) ?? undefined)
+          : undefined
+      );
+      setBoardSyncVersion((v) => v + 1);
+    }
+  }, []);
+
+  const handleStartQuiz = useCallback(async () => {
+    if (!matchedDetail || quizLoading) return;
+    setQuizLoading(true);
+    setQuizError(null);
+    try {
+      const res = await getGameQuiz(matchedDetail.id);
+      if (res.items.length === 0) {
+        setQuizError("No major mistakes found to quiz in this game.");
+        return;
+      }
+      setQuizItems(res.items);
+      setQuizFinished(false);
+      setQuizFixedFirstTry(0);
+      setQuizFixedTotal(0);
+      setQuizMissedIndices([]);
+      setQuizActive(true);
+      setStudyTab("moves");
+      loadQuizItemAt(res.items, 0);
+    } catch (err) {
+      if (!isAbortError(err)) {
+        setQuizError(getErrorMessage(err, "Unable to start Quiz me mode."));
+      }
+    } finally {
+      setQuizLoading(false);
+    }
+  }, [matchedDetail, quizLoading, loadQuizItemAt]);
+
+  const handleExitQuiz = useCallback(() => {
+    setQuizActive(false);
+    setQuizSparringOpen(false);
+    setQuizGrade(null);
+    setQuizError(null);
+    setPendingPromotion(null);
+    setBoardSyncVersion((v) => v + 1);
+  }, []);
+
+  const submitQuizAction = useCallback(
+    async (
+      action: "attempt" | "accept_playable" | "reveal",
+      candidateUci?: string | null
+    ) => {
+      if (!matchedDetail || !activeQuizItem || quizGradingBusy) return;
+      setQuizGradingBusy(true);
+      setQuizError(null);
+      try {
+        const res = await gradeGameQuiz(matchedDetail.id, {
+          ply_number: activeQuizItem.ply_number,
+          action,
+          candidate_uci: candidateUci ?? null,
+          attempt_number: quizAttemptNum,
+          hints_used: quizHintsUsed,
+        });
+        setQuizGrade(res);
+        if (res.resolved) {
+          setQuizPendingPlayableUci(null);
+          if (res.verdict === "solved" || res.verdict === "playable") {
+            setQuizFixedTotal((n) => n + 1);
+            if (
+              res.verdict === "solved" &&
+              quizAttemptNum === 1 &&
+              quizHintsUsed === 0
+            ) {
+              setQuizFixedFirstTry((n) => n + 1);
+            }
+          } else {
+            setQuizMissedIndices((prev) =>
+              prev.includes(quizIndex) ? prev : [...prev, quizIndex]
+            );
+          }
+          // Keep pre-move FEN so visual arrows match cleanly, or advance on solved?
+          // Keep pre-move FEN so sage fix arrow + crimson blunder arrow are immediately legible.
+          setQuizDisplayFen(activeQuizItem.fen_before);
+          setBoardSyncVersion((v) => v + 1);
+        } else if (res.verdict === "playable") {
+          setQuizPendingPlayableUci(candidateUci ?? null);
+          setQuizDisplayFen(activeQuizItem.fen_before);
+          setBoardSyncVersion((v) => v + 1);
+        } else {
+          setQuizAttemptNum((n) => n + 1);
+          setQuizDisplayFen(activeQuizItem.fen_before);
+          setBoardSyncVersion((v) => v + 1);
+        }
+      } catch (err) {
+        if (!isAbortError(err)) {
+          setQuizError(getErrorMessage(err, "Could not grade quiz move."));
+          setBoardSyncVersion((v) => v + 1);
+        }
+      } finally {
+        setQuizGradingBusy(false);
+      }
+    },
+    [
+      matchedDetail,
+      activeQuizItem,
+      quizGradingBusy,
+      quizAttemptNum,
+      quizHintsUsed,
+      quizIndex,
+    ]
+  );
+
   const handleBoardMove = useCallback(
     (from: string, to: string) => {
       if (!matchedDetail) return;
+
+      if (quizActive && activeQuizItem) {
+        if (quizGradingBusy || quizIsResolved || quizPendingPlayableUci) {
+          setBoardSyncVersion((v) => v + 1);
+          return;
+        }
+        const fenNow = quizDisplayFen ?? activeQuizItem.fen_before;
+        if (isPromotionMove(fenNow, [], from, to)) {
+          setPendingPromotion({
+            from,
+            to,
+            color: activeQuizItem.side_to_move,
+          });
+          return;
+        }
+        void submitQuizAction("attempt", `${from}${to}`);
+        return;
+      }
+
       initializedForGameIdRef.current = matchedDetail.id;
       const baseState = effectiveVariationState;
       const moves = getActiveLineMovesUci(baseState, matchedDetail);
@@ -655,20 +897,35 @@ export function BoardStage({
       }
       setVariationState(nextState);
     },
-    [matchedDetail, effectiveVariationState, legality.turnColor]
+    [
+      matchedDetail,
+      quizActive,
+      activeQuizItem,
+      quizGradingBusy,
+      quizIsResolved,
+      quizPendingPlayableUci,
+      quizDisplayFen,
+      submitQuizAction,
+      effectiveVariationState,
+      legality.turnColor,
+    ]
   );
 
   const handleSelectPromotion = useCallback(
     (piece: PromotionPiece) => {
       if (!matchedDetail || !pendingPromotion) return;
-      initializedForGameIdRef.current = matchedDetail.id;
       const { from, to } = pendingPromotion;
       setPendingPromotion(null);
+      if (quizActive && activeQuizItem) {
+        void submitQuizAction("attempt", `${from}${to}${piece}`);
+        return;
+      }
+      initializedForGameIdRef.current = matchedDetail.id;
       setVariationState((prev) =>
         playMoveAtCursor(prev, matchedDetail, from, to, piece)
       );
     },
-    [matchedDetail, pendingPromotion]
+    [matchedDetail, pendingPromotion, quizActive, activeQuizItem, submitQuizAction]
   );
 
   const handleCancelPromotion = useCallback(() => {
@@ -1016,18 +1273,27 @@ export function BoardStage({
 
   useEffect(() => {
     if (!onLiveCoachContextChange) return;
-    if (!game) {
+    // P0-3: Clear FloatingCoachDrawer context while Quiz Me is active on an UNSOLVED item
+    if (!game || quizIsUnsolved) {
       onLiveCoachContextChange(null);
       return;
     }
+    const effectivePly =
+      quizActive && activeQuizItem
+        ? Math.max(0, activeQuizItem.ply_number - 1)
+        : activeMainLinePly;
+    const effectiveAnchorLabel =
+      quizActive && activeQuizItem
+        ? `Quiz · Move ${activeQuizItem.move_number}`
+        : coachAnchorLabel;
     onLiveCoachContextChange({
       game,
       detail: matchedDetail,
-      activeMainLinePly,
-      inVariation,
-      activeVariationBranchUci,
-      anchorLabel: coachAnchorLabel,
-      canAskClockPrompt,
+      activeMainLinePly: effectivePly,
+      inVariation: quizActive ? false : inVariation,
+      activeVariationBranchUci: quizActive ? [] : activeVariationBranchUci,
+      anchorLabel: effectiveAnchorLabel,
+      canAskClockPrompt: quizActive ? false : canAskClockPrompt,
       jumpToPly: (ply: number) => coachJumpRef.current(ply),
       previewVariation: (v: VerifiedVariationAttachment) =>
         coachPreviewVarRef.current(v),
@@ -1035,6 +1301,9 @@ export function BoardStage({
   }, [
     onLiveCoachContextChange,
     game,
+    quizIsUnsolved,
+    quizActive,
+    activeQuizItem,
     matchedDetail,
     activeMainLinePly,
     inVariation,
@@ -1394,19 +1663,66 @@ export function BoardStage({
               </p>
             </div>
 
-            {game.external_url && (
-              <a
-                href={game.external_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="shrink-0 text-xs font-semibold text-[#8E887E] hover:text-[#EFECE6] transition-colors whitespace-nowrap"
-              >
-                Open on Chess.com ↗
-              </a>
-            )}
+            <div className="flex items-center gap-3 shrink-0">
+              {isAnalyzed && !quizActive && (
+                <button
+                  type="button"
+                  disabled={quizLoading || eligibleQuizMistakeCount === 0}
+                  title={
+                    eligibleQuizMistakeCount === 0
+                      ? "No major mistakes found in this game"
+                      : `Quiz yourself on ${eligibleQuizMistakeCount} key ${eligibleQuizMistakeCount === 1 ? "mistake" : "mistakes"} without spoilers`
+                  }
+                  onClick={() => void handleStartQuiz()}
+                  className="px-2.5 py-1 rounded-[4px] border border-[#C89B54]/60 bg-[#211C15] hover:bg-[#2B241A] text-xs font-semibold text-[#EFECE6] disabled:opacity-45 disabled:border-[#272420] disabled:bg-[#171614] disabled:text-[#78726A] disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  {quizLoading ? "Loading quiz…" : "Quiz me"}
+                </button>
+              )}
+              {quizActive && (
+                <button
+                  type="button"
+                  onClick={handleExitQuiz}
+                  className="px-2.5 py-1 rounded-[4px] border border-[#322E28] bg-[#211F1B] hover:bg-[#2A2722] text-xs font-semibold text-[#EFECE6] transition-colors cursor-pointer"
+                >
+                  Exit quiz
+                </button>
+              )}
+              {game.external_url && (
+                <a
+                  href={game.external_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="shrink-0 text-xs font-semibold text-[#8E887E] hover:text-[#EFECE6] transition-colors whitespace-nowrap"
+                >
+                  Open on Chess.com ↗
+                </a>
+              )}
+            </div>
           </div>
 
-          {/* HERO STAGE: EvalBar + 8x8 Interactive Board (Left) | Engine Lines + Scoresheet w/ Variations (Right) */}
+          {/* HERO STAGE: Quiz Sparring OR Normal/Quiz Board + Panel */}
+          {quizActive && quizSparringOpen && quizGrade?.sparring_start_fen && activeQuizItem ? (
+            <div className="pb-7 border-b border-[#23201C]">
+              <SparringOverlay
+                drillId={null}
+                startingFen={quizGrade.sparring_start_fen}
+                playerColor={activeQuizItem.side_to_move}
+                startWpPlayer={quizGrade.sparring_start_wp_player ?? 50.0}
+                activeBand={activeBand}
+                activeBandLabel={activeBandLabel}
+                onExit={() => setQuizSparringOpen(false)}
+                onNextDrill={() => {
+                  setQuizSparringOpen(false);
+                  if (quizIndex + 1 < quizItems.length) {
+                    loadQuizItemAt(quizItems, quizIndex + 1);
+                  } else {
+                    setQuizFinished(true);
+                  }
+                }}
+              />
+            </div>
+          ) : (
           <div className="flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 xl:gap-7 pb-7 border-b border-[#23201C]">
             {/* Left: Hero Board Column (balanced so Evaluation graph peeks comfortably above the fold) */}
             <div
@@ -1414,7 +1730,7 @@ export function BoardStage({
               className="w-full max-w-[492px] lg:flex-1 lg:max-w-[464px] xl:max-w-[488px] shrink-0 flex flex-col"
             >
               {/* Top Player Bar (aligned flush with 8x8 board) */}
-              <div className="pl-[30px] sm:pl-[32px] flex items-center justify-between gap-2 mb-2">
+              <div className={`${quizActive ? "" : "pl-[30px] sm:pl-[32px]"} flex items-center justify-between gap-2 mb-2`}>
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     aria-hidden="true"
@@ -1435,7 +1751,7 @@ export function BoardStage({
                       {topPlayer.rating}
                     </span>
                   )}
-                  {topPlayer.isLinkedPlayer && (
+                  {!quizActive && topPlayer.isLinkedPlayer && (
                     <span className={`text-xs font-bold shrink-0 ${outcomeColor}`}>
                       {formatResultLabel(game.player_result)}
                     </span>
@@ -1446,37 +1762,73 @@ export function BoardStage({
                   data-clock-slot="top"
                   className="text-[13px] font-semibold tabular text-[#A8A298] bg-[#1A1916] border border-[#2B2823] px-2.5 py-0.5 rounded-[3px] shrink-0"
                 >
-                  {inVariation ? "—" : formatClockSeconds(topPlayer.clock)}
+                  {inVariation || quizActive ? "—" : formatClockSeconds(topPlayer.clock)}
                 </span>
               </div>
 
-              {/* Slim Warm Study Room Evaluation Bar + 8x8 Isolated Interactive Chessboard */}
+              {/* Slim Warm Study Room Evaluation Bar (OMITTED completely in Quiz me per P2-2) + 8x8 Board */}
               <div className="flex items-stretch gap-2 w-full">
-                <EvalBar
-                  analyzed={evalSource !== "none"}
-                  orientation={orientation}
-                  winProbWhite={evalWinProbWhite}
-                  evalCp={evalCp}
-                  evalMate={evalMate}
-                  isLive={inVariation || evalSource === "live"}
-                  isEvaluating={isEvaluatingCurrent}
-                />
+                {!quizActive && (
+                  <EvalBar
+                    analyzed={evalSource !== "none"}
+                    orientation={orientation}
+                    winProbWhite={evalWinProbWhite}
+                    evalCp={evalCp}
+                    evalMate={evalMate}
+                    isLive={inVariation || evalSource === "live"}
+                    isEvaluating={isEvaluatingCurrent}
+                  />
+                )}
 
                 <div className="relative flex-1 min-w-0 aspect-square border border-[#342F28] overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.45)]">
                   <ChessBoard
-                    fen={boardSnapshot.fen}
-                    orientation={orientation}
-                    lastMove={boardSnapshot.lastMove}
-                    viewOnly={!matchedDetail || legality.isTerminal}
-                    turnColor={legality.turnColor}
-                    dests={legality.dests}
-                    inCheck={legality.inCheck}
-                    bestMoveArrow={bestMoveArrow}
-                    moveBadge={moveBadge}
+                    fen={
+                      quizActive && activeQuizItem
+                        ? (quizDisplayFen ?? activeQuizItem.fen_before)
+                        : boardSnapshot.fen
+                    }
+                    orientation={
+                      quizActive && activeQuizItem
+                        ? activeQuizItem.side_to_move
+                        : orientation
+                    }
+                    lastMove={
+                      quizActive ? quizDisplayLastMove : boardSnapshot.lastMove
+                    }
+                    viewOnly={
+                      quizActive
+                        ? quizGradingBusy ||
+                          quizIsResolved ||
+                          Boolean(quizPendingPlayableUci) ||
+                          quizFinished ||
+                          !quizLegality ||
+                          quizLegality.isTerminal
+                        : !matchedDetail || legality.isTerminal
+                    }
+                    turnColor={
+                      quizActive && quizLegality
+                        ? quizLegality.turnColor
+                        : legality.turnColor
+                    }
+                    dests={
+                      quizActive && quizLegality
+                        ? quizLegality.dests
+                        : legality.dests
+                    }
+                    inCheck={
+                      quizActive && quizLegality
+                        ? quizLegality.inCheck
+                        : legality.inCheck
+                    }
+                    bestMoveArrow={quizActive ? null : bestMoveArrow}
+                    visualShapes={quizActive ? quizVisualShapes : undefined}
+                    moveBadge={quizActive ? null : moveBadge}
                     gameKey={
-                      matchedDetail
-                        ? `loaded-${matchedDetail.id}`
-                        : `loading-${game.id}`
+                      quizActive && activeQuizItem
+                        ? `quiz-${game.id}-${activeQuizItem.ply_number}`
+                        : matchedDetail
+                          ? `loaded-${matchedDetail.id}`
+                          : `loading-${game.id}`
                     }
                     syncVersion={boardSyncVersion}
                     onMove={handleBoardMove}
@@ -1486,7 +1838,11 @@ export function BoardStage({
                     <PromotionPicker
                       color={pendingPromotion.color}
                       targetSquare={pendingPromotion.to}
-                      orientation={orientation}
+                      orientation={
+                        quizActive && activeQuizItem
+                          ? activeQuizItem.side_to_move
+                          : orientation
+                      }
                       onSelect={handleSelectPromotion}
                       onCancel={handleCancelPromotion}
                     />
@@ -1503,7 +1859,7 @@ export function BoardStage({
               </div>
 
               {/* Bottom Player Bar (aligned flush with 8x8 board) */}
-              <div className="pl-[30px] sm:pl-[32px] flex items-center justify-between gap-2 mt-2">
+              <div className={`${quizActive ? "" : "pl-[30px] sm:pl-[32px]"} flex items-center justify-between gap-2 mt-2`}>
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     aria-hidden="true"
@@ -1524,7 +1880,7 @@ export function BoardStage({
                       {bottomPlayer.rating}
                     </span>
                   )}
-                  {bottomPlayer.isLinkedPlayer && (
+                  {!quizActive && bottomPlayer.isLinkedPlayer && (
                     <span className={`text-xs font-bold shrink-0 ${outcomeColor}`}>
                       {formatResultLabel(game.player_result)}
                     </span>
@@ -1535,11 +1891,12 @@ export function BoardStage({
                   data-clock-slot="bottom"
                   className="text-[13px] font-semibold tabular text-[#EFECE6] bg-[#1A1916] border border-[#342F28] px-2.5 py-0.5 rounded-[3px] shrink-0"
                 >
-                  {inVariation ? "—" : formatClockSeconds(bottomPlayer.clock)}
+                  {inVariation || quizActive ? "—" : formatClockSeconds(bottomPlayer.clock)}
                 </span>
               </div>
 
-              {/* Quiet Board Controls + Critical-Moment Stepper (Flush with 8x8 board) */}
+              {/* Quiet Board Controls + Critical-Moment Stepper (hidden during spoiler-free Quiz me) */}
+              {!quizActive && (
               <div className="pl-[30px] sm:pl-[32px] mt-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div
                   role="group"
@@ -1660,10 +2017,82 @@ export function BoardStage({
                   </button>
                 </div>
               </div>
+              )}
             </div>
 
-            {/* Right: Quiet Moves | Coach Study Panel */}
+            {/* Right: Quiz Me Panel OR Quiet Moves | Coach Study Panel */}
             <div className="w-full max-w-[492px] lg:w-[356px] xl:w-[372px] shrink-0 flex flex-col lg:h-[546px] border-t lg:border-t-0 lg:border-l border-[#24211D] pt-4 lg:pt-0 lg:pl-6">
+              {quizActive ? (
+                <GameQuizPanel
+                  items={quizItems}
+                  currentIndex={quizIndex}
+                  priorPlies={
+                    matchedDetail && activeQuizItem
+                      ? matchedDetail.plies.filter(
+                          (p) => p.ply_number < activeQuizItem.ply_number
+                        )
+                      : []
+                  }
+                  grade={quizGrade}
+                  gradingBusy={quizGradingBusy}
+                  gradeError={quizError}
+                  hintShown={quizHintShown}
+                  finished={quizFinished}
+                  fixedOnFirstTryCount={quizFixedFirstTry}
+                  fixedTotalCount={quizFixedTotal}
+                  missedIndices={quizMissedIndices}
+                  onRequestHint={() => {
+                    setQuizHintShown(true);
+                    setQuizHintsUsed((h) => Math.min(2, h + 1));
+                  }}
+                  onRevealAnswer={() => void submitQuizAction("reveal")}
+                  onAcceptPlayable={() =>
+                    void submitQuizAction("accept_playable", quizPendingPlayableUci)
+                  }
+                  onRetryPlayable={() => {
+                    setQuizGrade(null);
+                    setQuizPendingPlayableUci(null);
+                  }}
+                  onNextMistake={() => {
+                    if (quizIndex + 1 < quizItems.length) {
+                      loadQuizItemAt(quizItems, quizIndex + 1);
+                    } else {
+                      setQuizFinished(true);
+                    }
+                  }}
+                  onRetryMissed={() => {
+                    const retrySet = quizMissedIndices
+                      .map((i) => quizItems[i])
+                      .filter((x): x is GameQuizItem => Boolean(x));
+                    if (retrySet.length === 0) return;
+                    setQuizItems(retrySet);
+                    setQuizMissedIndices([]);
+                    setQuizFixedFirstTry(0);
+                    setQuizFixedTotal(0);
+                    setQuizFinished(false);
+                    loadQuizItemAt(retrySet, 0);
+                  }}
+                  onStartSparring={
+                    quizGrade?.sparring_start_fen
+                      ? () => setQuizSparringOpen(true)
+                      : undefined
+                  }
+                  onAskCoach={
+                    quizIsResolved && activeQuizItem
+                      ? () => {
+                          setQuizActive(false);
+                          setStudyTab("coach");
+                          setCoachSubTab("ask");
+                          handleJumpMainLine(
+                            Math.max(0, activeQuizItem.ply_number - 1)
+                          );
+                        }
+                      : undefined
+                  }
+                  onExitQuiz={handleExitQuiz}
+                />
+              ) : (
+                <>
               {/* Quiet Moves | Coach Tablist (FR-012 & FR-017) */}
               <div className="flex items-center justify-between gap-2 border-b border-[#23201C] mb-2.5 shrink-0">
                 <div
@@ -2133,10 +2562,14 @@ export function BoardStage({
               </div>
                 </>
               )}
+                </>
+              )}
             </div>
           </div>
+          )}
 
-          {/* BELOW THE FOLD: Evaluation & Clock Charts (Left 7 cols) | Accuracy by Phase (Right 5 cols) */}
+          {/* BELOW THE FOLD: Hidden during Quiz me so charts cannot spoil game evaluation */}
+          {!quizActive && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-6">
             <div className="lg:col-span-7 min-w-0">
               <WorkbenchCharts
@@ -2157,6 +2590,7 @@ export function BoardStage({
               />
             </div>
           </div>
+          )}
         </div>
       </div>
     </section>

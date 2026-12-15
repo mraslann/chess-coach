@@ -16,10 +16,13 @@ describe("browser history navigation helpers", () => {
       tab: "overview",
       section: "summary",
       gameId: null,
+      gamePly: null,
       mobileView: "list",
       drilldown: null,
       studyPhase: "all",
       studyGuide: null,
+      trainCategory: "all",
+      trainTheme: null,
     });
     expect(buildUrlForNavState(parsed)).toBe("/");
   });
@@ -29,10 +32,13 @@ describe("browser history navigation helpers", () => {
       tab: "overview",
       section: "coach",
       gameId: null,
+      gamePly: null,
       mobileView: "list",
       drilldown: null,
       studyPhase: "all",
       studyGuide: null,
+      trainCategory: "all",
+      trainTheme: null,
     };
     const url = buildUrlForNavState(state);
     expect(url).toBe("/?tab=overview&section=coach");
@@ -78,10 +84,13 @@ describe("browser history navigation helpers", () => {
       tab: "study",
       section: "summary",
       gameId: null,
+      gamePly: null,
       mobileView: "list",
       drilldown: null,
       studyPhase: "tactics",
       studyGuide: "back-rank-mate",
+      trainCategory: "all",
+      trainTheme: null,
     };
     const url = buildUrlForNavState(state);
     expect(url).toBe("/?tab=study&phase=tactics&guide=back-rank-mate");
@@ -100,5 +109,66 @@ describe("browser history navigation helpers", () => {
     expect(parsed.studyPhase).toBe("all");
     expect(parsed.studyGuide).toBe("endgame-rook");
     expect(buildUrlForNavState(parsed)).toBe("/?tab=study&guide=endgame-rook");
+  });
+
+  it("round-trips Train tab with category and theme deep links", () => {
+    const byCategory: AppNavState = {
+      tab: "train",
+      section: "summary",
+      gameId: null,
+      gamePly: null,
+      mobileView: "list",
+      drilldown: null,
+      studyPhase: "all",
+      studyGuide: null,
+      trainCategory: "endgames",
+      trainTheme: null,
+    };
+    const catUrl = buildUrlForNavState(byCategory);
+    expect(catUrl).toBe("/?tab=train&category=endgames");
+    expect(parseNavStateFromLocation(catUrl.slice(1))).toEqual(byCategory);
+
+    const byTheme: AppNavState = {
+      ...byCategory,
+      trainCategory: "all",
+      trainTheme: "endgame:Rook",
+    };
+    const themeUrl = buildUrlForNavState(byTheme);
+    expect(themeUrl).toBe("/?tab=train&theme=endgame%3ARook");
+    const parsedTheme = parseNavStateFromLocation(themeUrl.slice(1));
+    expect(parsedTheme).toEqual(byTheme);
+    expect(isSameNavLocation(byTheme, parsedTheme)).toBe(true);
+  });
+
+  it("round-trips Games tab exact-ply deep link (?tab=games&game=42&ply=19)", () => {
+    const state: AppNavState = {
+      tab: "games",
+      section: "summary",
+      gameId: 42,
+      gamePly: 19,
+      mobileView: "board",
+      drilldown: null,
+      studyPhase: "all",
+      studyGuide: null,
+      trainCategory: "all",
+      trainTheme: null,
+    };
+    const url = buildUrlForNavState(state);
+    expect(url).toBe("/?tab=games&game=42&ply=19&view=board");
+    const parsed = parseNavStateFromLocation(url.slice(1));
+    expect(parsed.tab).toBe("games");
+    expect(parsed.gameId).toBe(42);
+    expect(parsed.gamePly).toBe(19);
+    expect(isSameNavLocation(state, parsed)).toBe(true);
+  });
+
+  it("ignores invalid Train and ply query parameters safely", () => {
+    const parsed = parseNavStateFromLocation(
+      "?tab=train&category=bogus&theme=bad!!&ply=-5"
+    );
+    expect(parsed.tab).toBe("train");
+    expect(parsed.trainCategory).toBe("all");
+    expect(parsed.trainTheme).toBeNull();
+    expect(parsed.gamePly).toBeNull();
   });
 });

@@ -305,7 +305,7 @@ export const EMPTY_GAME_FILTERS: GameFiltersState = {
 // Spec 003: Player Overview & Overall vs. Recent Trends types
 // ---------------------------------------------------------------------------
 
-export type WorkspaceTab = "overview" | "games" | "study";
+export type WorkspaceTab = "overview" | "games" | "study" | "train";
 export type OverviewTimeClassFilter = "all" | TimeClass;
 export type OverviewColorFilter = "both" | PlayerColor;
 export type OverviewRatedScope = "rated_only" | "all";
@@ -1373,4 +1373,276 @@ export interface AskStudyCoachRequest {
   moves_uci: string[];
   question: string;
   thread_id?: number | null;
+}
+
+// ---------------------------------------------------------------------------
+// Spec 008: Mistake-Replay Drills, "Quiz Me" & Verified Improvement Loop types
+// ---------------------------------------------------------------------------
+
+export type TrainingCategory = "tactics" | "strategic" | "endgames" | "openings";
+export type TrainingCategoryFilter = "all" | TrainingCategory;
+export type TrainingDrillStatus =
+  | "new"
+  | "learning"
+  | "review"
+  | "mastered"
+  | "suspended";
+export type GradeVerdict = "solved" | "playable" | "missed" | "revealed";
+export type GradeAction = "attempt" | "accept_playable" | "reveal";
+export type GradingSource =
+  | "exact_best"
+  | "checkmate"
+  | "stored_multipv"
+  | "live_engine"
+  | "reveal";
+export type SparringDifficulty = "match_level" | "full";
+export type SparringStatus = "ongoing" | "converted" | "held" | "slipped";
+export type ImpactStatus = "ok" | "collecting" | "insufficient_baseline";
+export type ImpactVerdict =
+  | "collecting"
+  | "insufficient_baseline"
+  | "improving"
+  | "steady"
+  | "needs_work";
+export type ImpactMetricKind = "motif_game_rate_pct" | "phase_accuracy_pct";
+
+export interface GameQuizItem {
+  index: number;
+  ply_number: number;
+  move_number: number;
+  fen_before: string;
+  side_to_move: PlayerColor;
+  last_move_uci: string | null;
+  last_move_san: string | null;
+  phase: MovePhase;
+  classification_hint: "blunder" | "mistake" | "missed_opportunity";
+  theme_key: string;
+  theme_label: string;
+  theme_cue: string;
+  hint_origin_square: string;
+}
+
+export interface GameQuizResponse {
+  game_id: number;
+  player_color: PlayerColor;
+  opponent_username: string;
+  opening_name: string | null;
+  total_items: number;
+  items: GameQuizItem[];
+}
+
+export interface GameQuizGradeRequest {
+  ply_number: number;
+  action: GradeAction;
+  candidate_uci?: string | null;
+  attempt_number: number;
+  hints_used: number;
+}
+
+export interface MoveGradeResponse {
+  verdict: GradeVerdict;
+  resolved: boolean;
+  is_exact_best: boolean;
+  repeated_game_blunder: boolean;
+  candidate_uci: string | null;
+  candidate_san: string | null;
+  loss_vs_best_wp: number | null;
+  grading_source: GradingSource;
+  feedback_title: string;
+  feedback_body: string;
+  nudge: string | null;
+  best_move_uci: string | null;
+  best_move_san: string | null;
+  played_game_uci: string | null;
+  played_game_san: string | null;
+  best_line_san: string[];
+  visual_shapes: BoardVisualShape[];
+  sparring_start_fen: string | null;
+  sparring_start_wp_player: number | null;
+}
+
+export interface TrainingSummary {
+  due_count: number;
+  review_due_count: number;
+  new_count: number;
+  learning_count: number;
+  review_count: number;
+  mastered_count: number;
+  practiced_today_count: number;
+  clean_solve_rate_pct: number | null;
+}
+
+export interface TrainingActiveFilter {
+  category: TrainingCategoryFilter;
+  theme: string | null;
+  theme_label: string | null;
+}
+
+export interface TrainingThemeCount {
+  theme_key: string;
+  label: string;
+  category: TrainingCategory;
+  due_count: number;
+  total_count: number;
+}
+
+export interface TrainingDrillCard {
+  id: number;
+  game_id: number;
+  ply_number: number;
+  move_number: number;
+  fen_before: string;
+  side_to_move: PlayerColor;
+  last_move_uci: string | null;
+  last_move_san: string | null;
+  phase: MovePhase;
+  category: TrainingCategory;
+  primary_theme: string;
+  theme_label: string;
+  theme_cue: string;
+  hint_origin_square: string;
+  study_guide_slug: string | null;
+  is_multi_move: boolean;
+  expected_steps: number;
+  status: TrainingDrillStatus;
+  due_at: string;
+  interval_days: number;
+  repetitions: number;
+  attempts_count: number;
+  opponent_username: string;
+  game_played_at: string;
+  opening_name: string | null;
+  priority_reason: string;
+}
+
+export interface TrainingQueueResponse {
+  analyzed_games_count: number;
+  active_band: CoachingBand;
+  active_band_label: string;
+  summary: TrainingSummary;
+  active_filter: TrainingActiveFilter;
+  available_themes: TrainingThemeCount[];
+  items: TrainingDrillCard[];
+}
+
+export interface DrillAttemptRequest {
+  action: GradeAction;
+  candidate_uci?: string | null;
+  step_index: number;
+  attempt_number: number;
+  hints_used: number;
+}
+
+export interface DrillSchedule {
+  status: TrainingDrillStatus;
+  interval_days: number;
+  repetitions: number;
+  due_at: string;
+  requeue_in_session: boolean;
+}
+
+export interface DrillGameContext {
+  game_id: number;
+  ply_number: number;
+  move_number: number;
+  opponent_username: string;
+  game_played_at: string;
+  opening_name: string | null;
+}
+
+export interface DrillAttemptResponse extends MoveGradeResponse {
+  drill_id: number;
+  needs_next_step: boolean;
+  auto_opponent_reply_uci: string | null;
+  auto_opponent_reply_san: string | null;
+  next_step_fen: string | null;
+  next_step_hint_origin_square: string | null;
+  schedule: DrillSchedule | null;
+  game_context: DrillGameContext;
+}
+
+export interface DismissDrillResponse {
+  drill_id: number;
+  status: "suspended";
+}
+
+export interface SparringStepRequest {
+  drill_id?: number | null;
+  starting_fen: string;
+  player_color: PlayerColor;
+  start_wp_player: number;
+  moves_uci: string[];
+  player_move_uci: string | null;
+  difficulty: SparringDifficulty;
+  max_player_moves?: number;
+  prior_worst_slip_move?: number | null;
+}
+
+export interface SparringStepResponse {
+  status: SparringStatus;
+  difficulty: SparringDifficulty;
+  calibrated_band: CoachingBand;
+  player_moves_played: number;
+  max_player_moves: number;
+  player_move_san: string | null;
+  player_move_loss_wp: number | null;
+  player_move_slipped: boolean;
+  better_move_san: string | null;
+  engine_move_uci: string | null;
+  engine_move_san: string | null;
+  moves_uci_after: string[];
+  fen_after: string;
+  eval_cp_white: number | null;
+  eval_mate_white: number | null;
+  win_prob_player: number;
+  is_terminal: boolean;
+  terminal_reason: string | null;
+  outcome_headline: string | null;
+  outcome_summary: string | null;
+  worst_slip_move_number: number | null;
+}
+
+export interface ThemeImpactItem {
+  theme_key: string;
+  label: string;
+  category: TrainingCategory;
+  metric_kind: ImpactMetricKind;
+  higher_is_better: boolean;
+  drills_total: number;
+  drills_practiced: number;
+  drills_mastered: number;
+  attempts_total: number;
+  clean_solve_rate_pct: number | null;
+  first_practiced_at: string;
+  n_before: number;
+  n_after: number;
+  before_value: number | null;
+  after_value: number | null;
+  delta: number | null;
+  status: ImpactStatus;
+  confidence: ConfidenceLevel;
+  verdict: ImpactVerdict;
+  verdict_label: string;
+  status_note: string;
+  study_guide_slug: string | null;
+  drilldown: GameDrilldownDescriptor | null;
+}
+
+export interface SuggestedTrainingTheme {
+  theme_key: string;
+  label: string;
+  category: TrainingCategory;
+  recent_games_affected: number;
+  recent_window_games: number;
+  drills_available: number;
+  study_guide_slug: string | null;
+}
+
+export interface TrainingImpactResponse {
+  min_games_required: number;
+  analyzed_games_total: number;
+  practiced_themes_count: number;
+  mastered_drills_total: number;
+  themes: ThemeImpactItem[];
+  suggested_themes: SuggestedTrainingTheme[];
 }

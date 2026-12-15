@@ -12,6 +12,9 @@ import type {
   CoachingThreadRead,
   CoachStatusResponse,
   DepthPreset,
+  DismissDrillResponse,
+  DrillAttemptRequest,
+  DrillAttemptResponse,
   EnqueueGameAnalysisResponse,
   EvaluatePositionRequest,
   EvaluatePositionResponse,
@@ -20,8 +23,11 @@ import type {
   GameDetail,
   GameDrilldownDescriptor,
   GameFiltersState,
+  GameQuizGradeRequest,
+  GameQuizResponse,
   HealthResponse,
   LinkedAccountSummary,
+  MoveGradeResponse,
   OpeningStudyGuideDetail,
   OverviewCoachBriefRead,
   OverviewCoachBriefStateResponse,
@@ -31,10 +37,15 @@ import type {
   PaginatedGamesResponse,
   PhaseStudyGuideDetail,
   PlayerColor,
+  SparringStepRequest,
+  SparringStepResponse,
   StudyGuideType,
   StudyHubResponse,
   SyncMode,
   SyncRun,
+  TrainingCategoryFilter,
+  TrainingImpactResponse,
+  TrainingQueueResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -685,6 +696,115 @@ export async function askStudyCoach(
       root_fen: payload.root_fen ?? null,
       thread_id: payload.thread_id ?? null,
     }),
+    signal,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Spec 008: Mistake-Replay Drills, "Quiz Me" & Verified Improvement client
+// ---------------------------------------------------------------------------
+
+export async function getGameQuiz(
+  gameId: number,
+  signal?: AbortSignal
+): Promise<GameQuizResponse> {
+  return requestJson<GameQuizResponse>(`/api/games/${gameId}/quiz`, { signal });
+}
+
+export async function gradeGameQuiz(
+  gameId: number,
+  payload: GameQuizGradeRequest,
+  signal?: AbortSignal
+): Promise<MoveGradeResponse> {
+  return requestJson<MoveGradeResponse>(`/api/games/${gameId}/quiz/grade`, {
+    method: "POST",
+    body: JSON.stringify({
+      ...payload,
+      candidate_uci: payload.candidate_uci ?? null,
+    }),
+    signal,
+  });
+}
+
+export async function getTrainingQueue(
+  options: {
+    category?: TrainingCategoryFilter;
+    theme?: string | null;
+    includeUpcoming?: boolean;
+    limit?: number;
+  } = {},
+  signal?: AbortSignal
+): Promise<TrainingQueueResponse> {
+  const params = new URLSearchParams();
+  if (options.category && options.category !== "all") {
+    params.set("category", options.category);
+  }
+  if (options.theme) {
+    params.set("theme", options.theme);
+  }
+  if (options.includeUpcoming) {
+    params.set("include_upcoming", "true");
+  }
+  if (options.limit) {
+    params.set("limit", String(options.limit));
+  }
+  const qs = params.toString();
+  return requestJson<TrainingQueueResponse>(
+    qs ? `/api/training/queue?${qs}` : "/api/training/queue",
+    { signal }
+  );
+}
+
+export async function submitDrillAttempt(
+  drillId: number,
+  payload: DrillAttemptRequest,
+  signal?: AbortSignal
+): Promise<DrillAttemptResponse> {
+  return requestJson<DrillAttemptResponse>(
+    `/api/training/drills/${drillId}/attempt`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        candidate_uci: payload.candidate_uci ?? null,
+      }),
+      signal,
+    }
+  );
+}
+
+export async function dismissDrill(
+  drillId: number,
+  signal?: AbortSignal
+): Promise<DismissDrillResponse> {
+  return requestJson<DismissDrillResponse>(
+    `/api/training/drills/${drillId}/dismiss`,
+    {
+      method: "POST",
+      signal,
+    }
+  );
+}
+
+export async function stepSparring(
+  payload: SparringStepRequest,
+  signal?: AbortSignal
+): Promise<SparringStepResponse> {
+  return requestJson<SparringStepResponse>("/api/training/sparring/step", {
+    method: "POST",
+    body: JSON.stringify({
+      ...payload,
+      drill_id: payload.drill_id ?? null,
+      prior_worst_slip_move: payload.prior_worst_slip_move ?? null,
+    }),
+    signal,
+  });
+}
+
+export async function getTrainingImpact(
+  signal?: AbortSignal
+): Promise<TrainingImpactResponse> {
+  return requestJson<TrainingImpactResponse>("/api/training/impact", {
     signal,
   });
 }
