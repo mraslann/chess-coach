@@ -428,7 +428,7 @@ export function BoardStage({
       setQuizActive(false);
       setQuizSparringOpen(false);
       setVariationState((prev) =>
-        jumpToMainLinePly(prev, clamped, matchedDetail.plies.length)
+        jumpToMainLinePly(prev, matchedDetail.plies.length, clamped)
       );
     }
   }, [initialPly, matchedDetail]);
@@ -1005,7 +1005,7 @@ export function BoardStage({
   // ArrowLeft, ArrowRight, Home, End, F (flip), [ (prev critical), ] (next critical)
   // Strictly ignores Ctrl/Cmd/Alt modifiers, inputs, dialogs, popovers, and PromotionPicker!
   useEffect(() => {
-    if (!isVisible || !matchedDetail || pendingPromotion !== null) {
+    if (!isVisible || !matchedDetail || pendingPromotion !== null || quizActive) {
       return;
     }
 
@@ -1096,6 +1096,7 @@ export function BoardStage({
     isVisible,
     matchedDetail,
     pendingPromotion,
+    quizActive,
     criticalStepper.prevPly,
     criticalStepper.nextPly,
   ]);
@@ -1356,6 +1357,8 @@ export function BoardStage({
       ? "black"
       : "white"
     : game.player_color;
+  const effectiveOrientation: PlayerColor =
+    quizActive && activeQuizItem ? activeQuizItem.side_to_move : orientation;
 
   const clocks =
     matchedDetail && !inVariation
@@ -1376,8 +1379,8 @@ export function BoardStage({
     clock: clocks.blackClock,
     isLinkedPlayer: game.player_color === "black",
   };
-  const topPlayer = orientation === "white" ? blackBar : whiteBar;
-  const bottomPlayer = orientation === "white" ? whiteBar : blackBar;
+  const topPlayer = effectiveOrientation === "white" ? blackBar : whiteBar;
+  const bottomPlayer = effectiveOrientation === "white" ? whiteBar : blackBar;
 
   // Stored candidate lines FROM the currently displayed main-line position B_m (m < N)
   const storedPvsFromCurrent: TopPvLine[] =

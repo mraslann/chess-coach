@@ -8,9 +8,10 @@ from typing import Literal
 
 import chess
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, defer, selectinload
 
+from app.analytics.endgame_playbook import STRATEGIC_MOTIF_CATALOG
 from app.analytics.partitioning import ensure_utc
 from app.api import get_app_settings, get_db_session, get_local_user
 from app.coaching.rating_profile import resolve_coaching_level_profile
@@ -70,12 +71,12 @@ from app.training.sparring import (
     run_sparring_step,
 )
 from app.training.themes import (
-    escape_like,
     parse_theme_tags,
     resolve_ply_themes,
     resolve_theme_info,
-    theme_tag_like_pattern,
 )
+
+_STRATEGIC_MOTIF_KEYS = frozenset(STRATEGIC_MOTIF_CATALOG.keys())
 
 router = APIRouter(tags=["training"])
 
@@ -331,21 +332,24 @@ def get_training_queue(
         or 0
     )
 
-    # Fetch all active (non-suspended) drills joined with Game.opening_name in ONE query (zero N+1)
-    all_rows = db.execute(
-        select(TrainingDrill, Game.opening_name)
-        .join(Game, TrainingDrill.game_id == Game.id)
-        .where(
+    # Project ONLY lightweight scalar columns across all active drills (P1-1: never hydrate
+    # top_pvs_json / best_line_* across 15,000 rows, and eliminate redundant filtered_stmt query)
+    scalar_rows = db.execute(
+        select(
+            TrainingDrill.id,
+            TrainingDrill.game_id,
+            TrainingDrill.status,
+            TrainingDrill.due_at,
+            TrainingDrill.primary_theme,
+            TrainingDrill.theme_tags,
+            TrainingDrill.category,
+            TrainingDrill.win_prob_loss,
+            TrainingDrill.game_played_at,
+        ).where(
             TrainingDrill.user_id == user.id,
             TrainingDrill.status != "suspended",
         )
     ).all()
-
-    all_drills: list[TrainingDrill] = []
-    opening_by_drill_id: dict[int, str | None] = {}
-    for drill, opening_name in all_rows:
-        all_drills.append(drill)
-        opening_by_drill_id[drill.id] = opening_name
 
     # Summary counters across all active drills (P0-6 exact due_count & review_due_count)
     due_count_total = 0
@@ -357,26 +361,46 @@ def get_training_queue(
 
     theme_total_counts: dict[str, int] = defaultdict(int)
     theme_due_counts: dict[str, int] = defaultdict(int)
+    matched_rows: list[object] = []
 
-    for d in all_drills:
-        actionable = is_drill_actionable(d, now)
+    for row in scalar_rows:
+        actionable = is_drill_actionable(row, now)
         if actionable:
             due_count_total += 1
-        if is_drill_review_due(d, now):
+        if is_drill_review_due(row, now):
             review_due_total += 1
-        if d.status == "new":
+        if row.status == "new":
             new_count += 1
-        elif d.status == "learning":
+        elif row.status == "learning":
             learning_count += 1
-        elif d.status == "review":
+        elif row.status == "review":
             review_count += 1
-        elif d.status == "mastered":
+        elif row.status == "mastered":
             mastered_count += 1
 
-        for tkey in parse_theme_tags(d.theme_tags, d.primary_theme):
+        tags = parse_theme_tags(row.theme_tags, row.primary_theme)
+        for tkey in tags:
             theme_total_counts[tkey] += 1
             if actionable:
                 theme_due_counts[tkey] += 1
+
+        # Inclusive multi-theme category & theme filtering right in memory (P0-1, P1-1, P2)
+        if cleaned_theme:
+            if cleaned_theme in tags:
+                matched_rows.append(row)
+        elif category == "all":
+            matched_rows.append(row)
+        elif category == "endgames":
+            if row.category == "endgames" or any(t.startswith("endgame:") for t in tags):
+                matched_rows.append(row)
+        elif category == "openings":
+            if row.category == "openings" or any(t.startswith("opening:") for t in tags):
+                matched_rows.append(row)
+        elif category == "strategic":
+            if row.category == "strategic" or any(t in _STRATEGIC_MOTIF_KEYS for t in tags):
+                matched_rows.append(row)
+        elif category == "tactics" and row.category == "tactics":
+            matched_rows.append(row)
 
     # Recent practice stats from training_attempts
     day_start = ensure_utc(now) - timedelta(hours=24)
@@ -402,41 +426,11 @@ def get_training_queue(
         else None
     )
 
-    # Filter drills matching active category / theme (inclusive multi-theme tags, P0-1 & P1-4)
-    filtered_stmt = select(TrainingDrill.id).where(
-        TrainingDrill.user_id == user.id,
-        TrainingDrill.status != "suspended",
-    )
-    if cleaned_theme:
-        pat = theme_tag_like_pattern(cleaned_theme)
-        filtered_stmt = filtered_stmt.where(TrainingDrill.theme_tags.like(pat, escape="\\"))
-    elif category == "endgames":
-        eg_pat = f"%|{escape_like('endgame:')}%|%"
-        filtered_stmt = filtered_stmt.where(
-            or_(
-                TrainingDrill.category == "endgames",
-                TrainingDrill.theme_tags.like(eg_pat, escape="\\"),
-            )
-        )
-    elif category == "openings":
-        op_pat = f"%|{escape_like('opening:')}%|%"
-        filtered_stmt = filtered_stmt.where(
-            or_(
-                TrainingDrill.category == "openings",
-                TrainingDrill.theme_tags.like(op_pat, escape="\\"),
-            )
-        )
-    elif category in ("tactics", "strategic"):
-        filtered_stmt = filtered_stmt.where(TrainingDrill.category == category)
-
-    matched_ids = set(db.scalars(filtered_stmt).all())
-    matched_drills = [d for d in all_drills if d.id in matched_ids]
-
     # Actionable subset vs. Practice Ahead (`include_upcoming=True`)
     if include_upcoming:
-        queue_pool = matched_drills
+        queue_pool = matched_rows
     else:
-        queue_pool = [d for d in matched_drills if is_drill_actionable(d, now)]
+        queue_pool = [r for r in matched_rows if is_drill_actionable(r, now)]
 
     # Identify last 50 analyzed games & active recent themes for adaptive ranking
     recent_game_ids = set(
@@ -455,20 +449,41 @@ def get_training_queue(
         ).all()
     )
     recent_theme_hits: dict[str, int] = defaultdict(int)
-    for d in all_drills:
-        if d.game_id in recent_game_ids:
-            recent_theme_hits[d.primary_theme] += 1
+    for r in scalar_rows:
+        if r.game_id in recent_game_ids:
+            recent_theme_hits[r.primary_theme] += 1
     active_recent_themes = {k for k, cnt in recent_theme_hits.items() if cnt >= 2}
 
-    ranked = rank_drills_for_queue(
+    ranked_scalars = rank_drills_for_queue(
         queue_pool,
         now=now,
         recent_game_ids=recent_game_ids,
         active_recent_themes=active_recent_themes,
     )[:limit]
+    ranked_ids = [int(r.id) for r in ranked_scalars]
+
+    # Hydrate ONLY the <= 50 winning drill cards joined with Game.opening_name (zero N+1, P1-1)
+    hydrated_by_id: dict[int, tuple[TrainingDrill, str | None]] = {}
+    if ranked_ids:
+        hydrated_rows = db.execute(
+            select(TrainingDrill, Game.opening_name)
+            .options(
+                defer(TrainingDrill.top_pvs_json),
+                defer(TrainingDrill.best_line_san),
+                defer(TrainingDrill.secondary_themes),
+            )
+            .join(Game, TrainingDrill.game_id == Game.id)
+            .where(TrainingDrill.id.in_(ranked_ids))
+        ).all()
+        for drill, opening_name in hydrated_rows:
+            hydrated_by_id[drill.id] = (drill, opening_name)
 
     cards: list[TrainingDrillCardRead] = []
-    for d in ranked:
+    for r in ranked_scalars:
+        pair = hydrated_by_id.get(int(r.id))
+        if pair is None:
+            continue
+        d, opening_name = pair
         display_theme = cleaned_theme if cleaned_theme else d.primary_theme
         t_info = resolve_theme_info(display_theme)
         is_multi = bool(
@@ -500,7 +515,7 @@ def get_training_queue(
                 attempts_count=d.attempts_count,
                 opponent_username=d.opponent_username,
                 game_played_at=d.game_played_at,
-                opening_name=opening_by_drill_id.get(d.id),
+                opening_name=opening_name,
                 priority_reason=priority_reason_for_drill(
                     d,
                     now=now,
@@ -527,8 +542,8 @@ def get_training_queue(
     available_themes.sort(key=lambda t: (-t.due_count, -t.total_count, t.theme_key))
 
     # Scoped due_count for the active filter so caught-up empty state matches `items` cleanly (P0-6)
-    filtered_due_count = sum(1 for d in matched_drills if is_drill_actionable(d, now))
-    filtered_review_due = sum(1 for d in matched_drills if is_drill_review_due(d, now))
+    filtered_due_count = sum(1 for r in matched_rows if is_drill_actionable(r, now))
+    filtered_review_due = sum(1 for r in matched_rows if is_drill_review_due(r, now))
     effective_due_count = (
         filtered_due_count if (cleaned_theme or category != "all") else due_count_total
     )

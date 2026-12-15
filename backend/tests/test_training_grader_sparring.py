@@ -18,6 +18,7 @@ from app.training.grader import (
 )
 from app.training.sparring import (
     SparringClientDisconnectedError,
+    SparringValidationError,
     run_sparring_step,
     select_calibrated_reply,
 )
@@ -365,3 +366,155 @@ async def test_real_stockfish_sparring_and_live_grading_integration(tmp_path: Pa
         assert len(spar.moves_uci_after) == 2
     finally:
         evaluator.close()
+
+
+class _SequenceFakeEvaluator:
+    """Fake evaluator returning scripted responses in sequence (for P0-1 step-2 tests)."""
+
+    def __init__(self, responses: list[tuple[float, int | None, str | None]]) -> None:
+        self._responses = list(responses)
+        self.calls: list[dict[str, Any]] = []
+
+    async def evaluate(
+        self,
+        *,
+        root_fen: str | None,
+        moves_uci: list[str],
+        depth: int | None = None,
+        multipv: int = 3,
+        is_disconnected: Any = None,
+    ) -> EvaluatePositionResponse | None:
+        self.calls.append({"root_fen": root_fen, "moves_uci": list(moves_uci)})
+        wp, mate, term = self._responses.pop(0)
+        board = chess.Board(root_fen) if root_fen else chess.Board()
+        for u in moves_uci:
+            board.push(chess.Move.from_uci(u))
+        return EvaluatePositionResponse(
+            fen=board.fen(),
+            side_to_move="white" if board.turn == chess.WHITE else "black",
+            eval_cp=None if mate is not None else 600,
+            eval_mate=mate,
+            eval_win_prob_white=wp,
+            is_terminal=term is not None or board.is_game_over(),
+            terminal_reason=term,
+            engine_name="SeqFake",
+            depth=depth or 12,
+            top_pvs=[],
+        )
+
+
+@pytest.mark.asyncio
+async def test_step_two_off_pv_mate_in_1_and_mate_in_2_guards() -> None:
+    # 1. Step-2 where best_move_uci is immediate mate (best_res.terminal_reason == "checkmate"):
+    #    converting post-move checkmate -> pre-move mate-in-1 must mark a non-mate move as `missed`.
+    mate1_fen = "4r1k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 26"
+    seq1 = _SequenceFakeEvaluator(
+        [
+            (96.0, None, None),  # candidate g1f1 (keeps huge advantage, not mate)
+            (100.0, 0, "checkmate"),  # best_move e1e8 is checkmate
+        ]
+    )
+    res1 = await grade_candidate_move(
+        fen_before=mate1_fen,
+        side_to_move="white",
+        best_move_uci="e1e8",
+        best_move_san="Rxe8#",
+        best_line_san=["Rxe8#"],
+        played_game_uci="h2h3",
+        played_game_san="h3",
+        refutation_uci=None,
+        eval_mate_before=None,
+        win_prob_white_before=100.0,
+        top_pvs=None,
+        theme_cue="Look at checks.",
+        action="attempt",
+        candidate_uci="g1f1",
+        attempt_number=1,
+        evaluator=seq1,  # type: ignore[arg-type]
+        interactive_depth=12,
+        allow_stored_pv_fast_path=False,
+        is_step_two=True,
+    )
+    assert res1.verdict == "missed"
+    assert res1.resolved is False
+    assert res1.nudge is not None and "checkmate in 1" in res1.nudge.lower()
+
+    # 2. Step-2 where best_move_uci leaves mate-in-1 AFTER it (i.e. pre-move mate-in-2):
+    #    converting post-move eval_mate=+1 -> pre-move effective_mate_before=+2 must grade a
+    #    still-winning non-mate alternative (wp=96.0 >= 92.0) as `playable`, NOT mate-in-1 `missed`!
+    fen2 = "6k1/5ppp/8/8/8/8/4QPPP/4R1K1 w - - 0 30"
+    seq2 = _SequenceFakeEvaluator(
+        [
+            (96.0, None, None),  # candidate e2e3: still winning, not forced mate
+            (100.0, 1, None),  # best_move e2e8+: mate in 1 AFTER best move => mate in 2 BEFORE!
+        ]
+    )
+    res2 = await grade_candidate_move(
+        fen_before=fen2,
+        side_to_move="white",
+        best_move_uci="e2e8",
+        best_move_san="Qe8+",
+        best_line_san=["Qe8+"],
+        played_game_uci="h2h3",
+        played_game_san="h3",
+        refutation_uci=None,
+        eval_mate_before=None,
+        win_prob_white_before=100.0,
+        top_pvs=None,
+        theme_cue="Look at checks.",
+        action="attempt",
+        candidate_uci="e2e3",
+        attempt_number=1,
+        evaluator=seq2,  # type: ignore[arg-type]
+        interactive_depth=12,
+        allow_stored_pv_fast_path=False,
+        is_step_two=True,
+    )
+    assert res2.verdict == "playable"
+    assert res2.resolved is False
+
+
+@pytest.mark.asyncio
+async def test_mate_in_1_omits_sparring_start_and_sparring_rejects_terminal_kickoff() -> None:
+    mate1_fen = "4r1k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 26"
+    fake = _FakeEvaluator()
+    res = await grade_candidate_move(
+        fen_before=mate1_fen,
+        side_to_move="white",
+        best_move_uci="e1e8",
+        best_move_san="Rxe8#",
+        best_line_san=["Rxe8#"],
+        played_game_uci="h2h3",
+        played_game_san="h3",
+        refutation_uci=None,
+        eval_mate_before=1,
+        win_prob_white_before=100.0,
+        top_pvs=[],
+        theme_cue="Look at back-rank checks.",
+        action="attempt",
+        candidate_uci="e1e8",
+        attempt_number=1,
+        evaluator=fake,  # type: ignore[arg-type]
+        interactive_depth=12,
+    )
+    assert res.verdict == "solved"
+    assert res.resolved is True
+    assert res.sparring_start_fen is None
+    assert res.sparring_start_wp_player is None
+
+    # Kicking off sparring on a terminal checkmate FEN must be rejected (P0-2)
+    checkmated_fen = "4R1k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 26"
+    with pytest.raises(SparringValidationError):
+        await run_sparring_step(
+            starting_fen=checkmated_fen,
+            player_color="white",
+            start_wp_player=100.0,
+            moves_uci=[],
+            player_move_uci=None,
+            difficulty="match_level",
+            active_band="club",
+            max_player_moves=8,
+            prior_worst_slip_move=None,
+            evaluator=fake,  # type: ignore[arg-type]
+            interactive_depth=12,
+        )

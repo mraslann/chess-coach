@@ -196,29 +196,12 @@ export function DrillBoardStage({
 
         if (res.resolved) {
           setPendingPlayableUci(null);
-          if (res.candidate_uci && res.verdict === "solved") {
-            const promo =
-              res.candidate_uci.length >= 5
-                ? (res.candidate_uci[4] as PromotionPiece)
-                : undefined;
-            const applied = applyMove(
-              activeFen,
-              [],
-              res.candidate_uci.slice(0, 2),
-              res.candidate_uci.slice(2, 4),
-              promo
-            );
-            if (applied) {
-              setActiveFen(applied.fen);
-              setLastMove(uciToSquares(res.candidate_uci) ?? undefined);
-              if (loadSoundEnabled()) {
-                playChessMoveSound(applied.san);
-              }
-            }
-          } else {
-            // Snap back to pre-move board so reveal arrows align cleanly
-            setSyncVersion((v) => v + 1);
+          // P1-3: keep activeFen on the pre-move position so sage fix arrows & crimson
+          // blunder/refutation arrows align cleanly with the actual pieces on the board.
+          if (res.candidate_san && res.verdict === "solved" && loadSoundEnabled()) {
+            playChessMoveSound(res.candidate_san);
           }
+          setSyncVersion((v) => v + 1);
           onResolved(res);
         } else if (res.verdict === "playable") {
           setPendingPlayableUci(candidateUci ?? null);
@@ -313,7 +296,13 @@ export function DrillBoardStage({
       ) {
         return;
       }
-      if ((e.key === "h" || e.key === "H") && !isResolved && !hintShown) {
+      if (
+        (e.key === "h" || e.key === "H") &&
+        !isResolved &&
+        !hintShown &&
+        !busy &&
+        !animatingReply
+      ) {
         e.preventDefault();
         handleShowHint();
       } else if ((e.key === "Enter" || e.key === " ") && isResolved) {
@@ -323,7 +312,7 @@ export function DrillBoardStage({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sparringMode, isResolved, hintShown, handleShowHint, onNext]);
+  }, [sparringMode, isResolved, hintShown, busy, animatingReply, handleShowHint, onNext]);
 
   // Visual shapes: Level 1 Hint brass ring OR resolved Warm Study Room arrows
   const visualShapes = useMemo<ChessBoardVisualShape[]>(() => {

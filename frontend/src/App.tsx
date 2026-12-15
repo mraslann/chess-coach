@@ -336,6 +336,7 @@ export function App() {
       setTrainTheme(restored.trainTheme ?? null);
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
+      setLiveDrillCoachContext(null);
       setDrillCoachOpenRequest(null);
       if (restored.tab === "games" && restored.drilldown) {
         setFilters(EMPTY_GAME_FILTERS);
@@ -1138,6 +1139,7 @@ export function App() {
       setGamePly(null);
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
+      setLiveDrillCoachContext(null);
       setDrillCoachOpenRequest(null);
       setGamesData(null);
       setSelectedDetail(null);
@@ -1167,11 +1169,16 @@ export function App() {
     [commitNavHistory]
   );
 
+  const clearDrillCoachState = useCallback(() => {
+    setLiveDrillCoachContext(null);
+    setDrillCoachOpenRequest(null);
+  }, []);
+
   const handlePracticeTheme = useCallback(
     (themeKey: string) => {
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
-      setDrillCoachOpenRequest(null);
+      clearDrillCoachState();
       setTrainCategory("all");
       setTrainTheme(themeKey);
       setActiveTab("train");
@@ -1185,11 +1192,12 @@ export function App() {
         "push"
       );
     },
-    [commitNavHistory]
+    [commitNavHistory, clearDrillCoachState]
   );
 
   const handleSelectTrainCategory = useCallback(
     (category: TrainingCategoryFilter) => {
+      clearDrillCoachState();
       setTrainCategory(category);
       setTrainTheme(null);
       commitNavHistory(
@@ -1202,11 +1210,12 @@ export function App() {
         "push"
       );
     },
-    [commitNavHistory]
+    [commitNavHistory, clearDrillCoachState]
   );
 
   const handleSelectTrainTheme = useCallback(
     (themeKey: string | null) => {
+      clearDrillCoachState();
       setTrainTheme(themeKey);
       if (themeKey !== null) {
         setTrainCategory("all");
@@ -1221,7 +1230,7 @@ export function App() {
         "push"
       );
     },
-    [commitNavHistory]
+    [commitNavHistory, clearDrillCoachState]
   );
 
   const handleOpenGameAtPly = useCallback(
@@ -1229,7 +1238,7 @@ export function App() {
       pinnedGameIdRef.current = gameId;
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
-      setDrillCoachOpenRequest(null);
+      clearDrillCoachState();
       setActiveDrilldown(null);
       setSelectedGameId(gameId);
       setGamePly(plyNumber);
@@ -1358,6 +1367,7 @@ export function App() {
       setActiveTab(nextTab);
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
+      clearDrillCoachState();
       commitNavHistory(
         {
           ...navStateRef.current,
@@ -1366,7 +1376,7 @@ export function App() {
         "push"
       );
     },
-    [commitNavHistory]
+    [commitNavHistory, clearDrillCoachState]
   );
 
   const handleSelectOverviewSection = useCallback(
@@ -1727,6 +1737,7 @@ export function App() {
           onOpenGameAtPly={handleOpenGameAtPly}
           onDrilldown={handleOverviewDrilldown}
           onAskCoachDrill={handleAskCoachDrillPosition}
+          onActiveDrillChange={clearDrillCoachState}
         />
       ) : (
         <main className="flex-1 min-h-0 flex overflow-hidden">

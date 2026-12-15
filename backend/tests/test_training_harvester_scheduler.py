@@ -8,7 +8,14 @@ import chess
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.analysis.pipeline import (
+    AnalyzedPlyResult,
+    GameAnalysisOutput,
+    commit_game_analysis,
+)
+from app.analysis.scoring import ScoredPlyInput, aggregate_game_summary
 from app.models import (
+    AnalysisJob,
     Game,
     GameAnalysisSummary,
     GameErrorPattern,
@@ -473,3 +480,161 @@ def test_sm2_schedule_progression_and_actionable_due_count(db_session: Session) 
         active_recent_themes=set(),
     )
     assert [d.id for d in ranked] == [drill.id]
+
+
+def test_commit_game_analysis_reanalysis_reconciles_drills_cleanly(db_session: Session) -> None:
+    """P0-3 regression: re-analyzing a game removes stale untouched drills, suspends practiced
+    stale drills, and inserts new drills cleanly inside the unlink-safety block without autoflush
+    errors."""
+    user, acct = _seed_user_and_account(db_session)
+    now = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
+    g = _seed_analyzed_game(
+        db_session,
+        user_id=user.id,
+        account_id=acct.id,
+        ext_id="reanalyze-1",
+        played_at=now,
+        moves_san=["e4", "e5", "Qh5", "Nc6"],
+        blunder_ply=3,
+        best_move_san="Nf3",
+        wp_before_white=54.0,
+        wp_after_white=30.0,
+    )
+    db_session.commit()
+
+    # Seed two stale pre-existing drills on plies 1 (untouched new) and 5 (practiced learning)
+    stale_untouched = TrainingDrill(
+        user_id=user.id,
+        linked_account_id=acct.id,
+        game_id=g.id,
+        ply_number=1,
+        fen_before=chess.Board().fen(),
+        side_to_move="white",
+        played_uci="e2e4",
+        played_san="e4",
+        best_move_uci="d2d4",
+        best_move_san="d4",
+        win_prob_white_before=52.0,
+        win_prob_loss=15.0,
+        classification="mistake",
+        phase="opening",
+        is_multi_move=False,
+        category="openings",
+        primary_theme="opening:italian-game",
+        secondary_themes=[],
+        theme_tags="|opening:italian-game|",
+        game_played_at=now,
+        opponent_username="Opp",
+        status="new",
+        due_at=now,
+        attempts_count=0,
+    )
+    stale_practiced = TrainingDrill(
+        user_id=user.id,
+        linked_account_id=acct.id,
+        game_id=g.id,
+        ply_number=5,
+        fen_before=chess.Board().fen(),
+        side_to_move="white",
+        played_uci="a2a3",
+        played_san="a3",
+        best_move_uci="g1f3",
+        best_move_san="Nf3",
+        win_prob_white_before=52.0,
+        win_prob_loss=15.0,
+        classification="mistake",
+        phase="middlegame",
+        is_multi_move=False,
+        category="tactics",
+        primary_theme="hung_piece",
+        secondary_themes=[],
+        theme_tags="|hung_piece|",
+        game_played_at=now,
+        opponent_username="Opp",
+        status="learning",
+        due_at=now,
+        attempts_count=2,
+    )
+    job = AnalysisJob(
+        user_id=user.id,
+        game_id=g.id,
+        priority=10,
+        depth_preset="standard",
+        target_depth=12,
+        status="running",
+        attempts=1,
+    )
+    db_session.add_all([stale_untouched, stale_practiced, job])
+    db_session.commit()
+
+    # Build a fresh analysis output where ply 3 is the sole blunder
+    b = chess.Board()
+    analyzed_plies: list[AnalyzedPlyResult] = []
+    scored_inputs: list[ScoredPlyInput] = []
+    for idx, san in enumerate(["e4", "e5", "Qh5", "Nc6"], start=1):
+        side = "white" if b.turn == chess.WHITE else "black"
+        mv = b.parse_san(san)
+        b.push(mv)
+        is_blunder = idx == 3
+        phase = "middlegame" if is_blunder else "opening"
+        cls = "blunder" if is_blunder else "best"
+        wp_white = 30.0 if is_blunder else 54.0
+        wp_loss = 24.0 if is_blunder else 0.0
+        cpl = 240 if is_blunder else 0
+        analyzed_plies.append(
+            AnalyzedPlyResult(
+                ply_number=idx,
+                eval_cp=-220 if is_blunder else 25,
+                eval_mate=None,
+                eval_win_prob_white=wp_white,
+                win_prob_loss=wp_loss,
+                cpl=cpl,
+                best_move_uci="g1f3" if is_blunder else mv.uci(),
+                best_move_san="Nf3" if is_blunder else san,
+                top_pvs=[],
+                phase=phase,  # type: ignore[arg-type]
+                classification=cls,  # type: ignore[arg-type]
+                is_critical=is_blunder,
+                is_time_trouble=False,
+            )
+        )
+        scored_inputs.append(
+            ScoredPlyInput(
+                side_to_move=side,
+                phase=phase,  # type: ignore[arg-type]
+                classification=cls,  # type: ignore[arg-type]
+                eval_cp=-220 if is_blunder else 25,
+                eval_mate=None,
+                eval_win_prob_white=wp_white,
+                win_prob_loss=wp_loss,
+                cpl=cpl,
+                is_critical=is_blunder,
+                is_time_trouble=False,
+            )
+        )
+
+    summary = aggregate_game_summary(
+        player_color="white",
+        time_class="rapid",
+        engine_name="Stockfish 17.1",
+        analysis_depth=12,
+        multipv_count=3,
+        initial_eval_cp=25,
+        initial_eval_mate=None,
+        initial_eval_win_prob_white=54.0,
+        plies=scored_inputs,
+    )
+    output = GameAnalysisOutput(summary=summary, plies=analyzed_plies, patterns=())
+
+    ok = commit_game_analysis(db_session, game_id=g.id, job_id=job.id, output=output)
+    assert ok is True
+
+    drills = db_session.scalars(
+        select(TrainingDrill)
+        .where(TrainingDrill.game_id == g.id)
+        .order_by(TrainingDrill.ply_number)
+    ).all()
+    by_ply = {d.ply_number: d for d in drills}
+    assert 1 not in by_ply  # untouched stale drill removed cleanly
+    assert 3 in by_ply and by_ply[3].status == "new"  # new drill harvested
+    assert 5 in by_ply and by_ply[5].status == "suspended"  # practiced stale drill suspended

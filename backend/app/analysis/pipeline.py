@@ -481,17 +481,6 @@ def commit_game_analysis(
             )
     game.error_patterns = reconciled_patterns
 
-    # Harvest personal mistake drills from in-memory ORM collections (P1-3, zero re-queries)
-    harvest_drills_for_game(
-        db,
-        game,
-        plies=list(game.plies),
-        patterns=list(reconciled_patterns),
-        summary=summary_row,
-        existing_drills=list(game.training_drills),
-        now=now,
-    )
-
     game.analysis_status = "analyzed"
     job.status = "completed"
     job.finished_at = now
@@ -499,6 +488,16 @@ def commit_game_analysis(
     job.error_message = None
 
     try:
+        # Harvest personal mistake drills inside unlink-safety block (P1-3 & P0-3)
+        harvest_drills_for_game(
+            db,
+            game,
+            plies=list(game.plies),
+            patterns=list(reconciled_patterns),
+            summary=summary_row,
+            existing_drills=list(game.training_drills),
+            now=now,
+        )
         db.commit()
     except (IntegrityError, StaleDataError):
         db.rollback()

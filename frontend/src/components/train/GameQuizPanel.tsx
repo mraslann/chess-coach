@@ -105,6 +105,16 @@ export function GameQuizPanel({
     }
   }
 
+  const lastPair = recentPairs[recentPairs.length - 1];
+  const mergeBlackTurnRow =
+    item.side_to_move === "black" &&
+    lastPair !== undefined &&
+    lastPair.moveNum === item.move_number &&
+    lastPair.black === undefined;
+  const completedPairs = mergeBlackTurnRow
+    ? recentPairs.slice(0, -1)
+    : recentPairs;
+
   const isResolved = Boolean(grade?.resolved);
   const isPlayablePending = Boolean(grade && !grade.resolved && grade.verdict === "playable");
   const isFirstMiss = Boolean(grade && !grade.resolved && grade.verdict === "missed");
@@ -131,7 +141,7 @@ export function GameQuizPanel({
 
       {/* Truncated recent context hiding the mistake and all future moves */}
       <div className="rounded-[5px] border border-[#23201C] bg-[#121110] px-3 py-2 space-y-1 text-[12px] tabular">
-        {recentPairs.map((pair) => (
+        {completedPairs.map((pair) => (
           <div key={pair.moveNum} className="grid grid-cols-[28px_1fr_1fr] text-[#C7C1B8]">
             <span className="text-[#68635B]">{pair.moveNum}.</span>
             <span>{pair.white ?? "…"}</span>
@@ -140,12 +150,19 @@ export function GameQuizPanel({
         ))}
         <div className="grid grid-cols-[28px_1fr_1fr]">
           <span className="text-[#68635B]">{item.move_number}.</span>
-          <span className="text-[#C89B54] font-semibold">
-            {item.side_to_move === "white" ? "Your turn…" : "…"}
-          </span>
-          <span className="text-[#68635B]">
-            {item.side_to_move === "black" ? "Your turn…" : "Future moves hidden"}
-          </span>
+          {item.side_to_move === "white" ? (
+            <>
+              <span className="text-[#C89B54] font-semibold">Your turn…</span>
+              <span className="text-[#68635B]">Future moves hidden</span>
+            </>
+          ) : (
+            <>
+              <span className="text-[#C7C1B8]">
+                {mergeBlackTurnRow ? (lastPair?.white ?? "…") : "…"}
+              </span>
+              <span className="text-[#C89B54] font-semibold">Your turn…</span>
+            </>
+          )}
         </div>
       </div>
 

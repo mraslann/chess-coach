@@ -246,9 +246,11 @@ TOOL_DEFINITIONS: list[LLMToolDefinition] = [
         description=(
             "Query deterministic Player Overview aggregates (Recent vs. Prior Baseline), "
             "sample sizes (n), confidence guards, KeySignals, phase/conversion/clock metrics, "
-            "disjoint 4-mode Opening Repertoire diagnostics, AND Spec 006 Habits diagnostics "
+            "disjoint 4-mode Opening Repertoire diagnostics, Spec 006 Habits diagnostics "
             "(tactical vs. positional error split, recurrence-guarded recurring strategic leaks, "
-            "Endgame Playbook breakdown by type, and sample-guarded Tilt & Session Fatigue)."
+            "Endgame Playbook breakdown by type, and sample-guarded Tilt & Session Fatigue), "
+            "AND Spec 008 `training` summary (due drills, mastered count, and sample-guarded "
+            "before-vs-after Verified Improvement status per practiced theme)."
         ),
         parameters={
             "type": "object",

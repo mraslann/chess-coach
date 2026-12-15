@@ -205,7 +205,7 @@ def resolve_ply_themes(
 
     # 4. Opening family when in opening phase
     if phase == "opening" and opening_family_key and opening_family_key != UNCLASSIFIED_KEY:
-        ordered_themes.append(f"opening:{opening_family_key}")
+        ordered_themes.append(f"opening:{opening_family_key}"[:96])
 
     # 5. Error-nature fallback / secondary tag
     for en in (
@@ -225,7 +225,7 @@ def resolve_ply_themes(
             )
         elif phase == "opening":
             fallback = (
-                f"opening:{opening_family_key}"
+                f"opening:{opening_family_key}"[:96]
                 if opening_family_key and opening_family_key != UNCLASSIFIED_KEY
                 else "one_move_tactical_oversight"
             )

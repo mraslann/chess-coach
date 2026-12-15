@@ -10,7 +10,7 @@ import chess
 
 from app.analysis.scoring import mover_had_forced_mate, win_prob_for_side
 from app.coaching.step_visualizer import build_step_visuals
-from app.engine.interactive_evaluator import InteractivePositionEvaluator
+from app.engine.interactive_evaluator import InteractivePositionEvaluator, detect_terminal_reason
 from app.schemas import BoardVisualShapeRead, GradeVerdictLiteral, GradingSourceLiteral
 
 SOLVED_WP_TOLERANCE = 4.0
@@ -107,16 +107,18 @@ def _build_sparring_start(
     board_before: chess.Board,
     move_uci: str,
     wp_mover: float,
-) -> tuple[str | None, float]:
+) -> tuple[str | None, float | None]:
     sandbox = board_before.copy(stack=False)
     try:
         mv = chess.Move.from_uci(move_uci)
         if mv in sandbox.legal_moves:
             sandbox.push(mv)
+            if detect_terminal_reason(sandbox) is not None or sandbox.is_game_over():
+                return None, None
             return sandbox.fen(), round(max(0.0, min(100.0, wp_mover)), 1)
     except ValueError:
         pass
-    return None, round(max(0.0, min(100.0, wp_mover)), 1)
+    return None, None
 
 
 def _lookup_stored_pv_move(
@@ -368,10 +370,13 @@ async def grade_candidate_move(
                         "Client disconnected during step-2 baseline grading."
                     )
                 best_wp_mover = win_prob_for_side(best_res.eval_win_prob_white, side_to_move)
-                if best_res.eval_mate is not None and mover_had_forced_mate(
+                if best_res.terminal_reason == "checkmate":
+                    effective_mate_before = 1 if side_to_move == "white" else -1
+                elif best_res.eval_mate is not None and mover_had_forced_mate(
                     best_res.eval_mate, side_to_move
                 ):
-                    effective_mate_before = best_res.eval_mate
+                    mag = abs(best_res.eval_mate) + 1
+                    effective_mate_before = mag if side_to_move == "white" else -mag
 
             loss_vs_best = max(0.0, best_wp_mover - cand_wp_mover)
 

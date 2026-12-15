@@ -62,7 +62,8 @@ class _AnalyzedGameScalar:
 
 
 def _format_short_date(dt: datetime) -> str:
-    return ensure_utc(dt).strftime("%b %-d")
+    d = ensure_utc(dt)
+    return f"{d.strftime('%b')} {d.day}"
 
 
 def _build_theme_drilldown(theme_key: str, expected_count: int) -> GameDrilldownDescriptor | None:
@@ -224,27 +225,56 @@ def _is_trackable_theme(theme_key: str) -> bool:
     )
 
 
+def _fetch_scalar_drills_and_attempts(
+    db: Session,
+    user_id: int,
+) -> tuple[list[Any], list[Any]]:
+    """Project ONLY scalar columns from training_drills & training_attempts (P1-1 5k-game scale)."""
+    drills = list(
+        db.execute(
+            select(
+                TrainingDrill.status,
+                TrainingDrill.due_at,
+                TrainingDrill.attempts_count,
+                TrainingDrill.theme_tags,
+                TrainingDrill.primary_theme,
+            ).where(
+                TrainingDrill.user_id == user_id,
+                TrainingDrill.status != "suspended",
+            )
+        ).all()
+    )
+    drill_attempts = list(
+        db.execute(
+            select(
+                TrainingAttempt.attempted_at,
+                TrainingAttempt.verdict,
+                TrainingAttempt.hints_used,
+                TrainingAttempt.theme_tags,
+                TrainingAttempt.primary_theme,
+            ).where(
+                TrainingAttempt.user_id == user_id,
+                TrainingAttempt.mode == "drill",
+            )
+        ).all()
+    )
+    return drills, drill_attempts
+
+
 def compute_training_impact(
     db: Session,
     *,
     user_id: int,
+    prefetched_drills: list[Any] | None = None,
+    prefetched_attempts: list[Any] | None = None,
 ) -> TrainingImpactResponse:
-    """Compute Verified Improvement Loop across all practiced themes (FR-009, P0-1, P0-4, P1-4)."""
+    """Compute Verified Improvement Loop across all practiced themes (FR-009, P0-1, P0-4, P1-1)."""
     games, pattern_games = _fetch_analyzed_games_and_patterns(db, user_id)
 
-    drills = db.scalars(
-        select(TrainingDrill).where(
-            TrainingDrill.user_id == user_id,
-            TrainingDrill.status != "suspended",
-        )
-    ).all()
-
-    drill_attempts = db.scalars(
-        select(TrainingAttempt).where(
-            TrainingAttempt.user_id == user_id,
-            TrainingAttempt.mode == "drill",
-        )
-    ).all()
+    if prefetched_drills is None or prefetched_attempts is None:
+        drills, drill_attempts = _fetch_scalar_drills_and_attempts(db, user_id)
+    else:
+        drills, drill_attempts = prefetched_drills, prefetched_attempts
 
     # Multi-theme credit across EVERY canonical tag in theme_tags (P0-1)
     drills_total_by_theme: dict[str, int] = defaultdict(int)
@@ -497,12 +527,7 @@ def build_coach_training_summary(
 ) -> dict[str, Any]:
     """Compact deterministic training summary exposed inside `query_player_patterns` (FR-010)."""
     now_utc = ensure_utc(now or utc_now())
-    drills = db.scalars(
-        select(TrainingDrill).where(
-            TrainingDrill.user_id == user_id,
-            TrainingDrill.status != "suspended",
-        )
-    ).all()
+    drills, drill_attempts = _fetch_scalar_drills_and_attempts(db, user_id)
 
     due_count = sum(1 for d in drills if is_drill_actionable(d, now_utc))
     review_due_count = sum(1 for d in drills if is_drill_review_due(d, now_utc))
@@ -510,17 +535,16 @@ def build_coach_training_summary(
     mastered_drills_count = sum(1 for d in drills if d.status == "mastered")
 
     seven_days_ago = now_utc - timedelta(days=7)
-    recent_attempts_7d = len(
-        db.scalars(
-            select(TrainingAttempt.id).where(
-                TrainingAttempt.user_id == user_id,
-                TrainingAttempt.mode == "drill",
-                TrainingAttempt.attempted_at >= seven_days_ago,
-            )
-        ).all()
+    recent_attempts_7d = sum(
+        1 for att in drill_attempts if ensure_utc(att.attempted_at) >= seven_days_ago
     )
 
-    impact = compute_training_impact(db, user_id=user_id)
+    impact = compute_training_impact(
+        db,
+        user_id=user_id,
+        prefetched_drills=drills,
+        prefetched_attempts=drill_attempts,
+    )
     return {
         "due_drills_count": due_count,
         "review_due_count": review_due_count,

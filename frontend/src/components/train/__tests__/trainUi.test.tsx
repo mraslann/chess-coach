@@ -2,13 +2,17 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type {
+  GamePly,
   GameQuizItem,
   LinkedAccountSummary,
   MoveGradeResponse,
+  TrainingDrillCard,
   TrainingImpactResponse,
 } from "../../../api/types";
 import { TopStudioBar } from "../../TopStudioBar";
+import { DrillBoardStage } from "../DrillBoardStage";
 import { GameQuizPanel } from "../GameQuizPanel";
+import { TrainView } from "../TrainView";
 import { VerifiedImpactSection } from "../VerifiedImpactSection";
 
 const MOCK_ACCOUNT: LinkedAccountSummary = {
@@ -310,5 +314,143 @@ describe("Spec 008 UI components", () => {
     expect(html).toContain("n=18");
     expect(html).not.toContain("ACPL");
     expect(html).not.toContain("pp");
+  });
+
+  it("merges Black-to-move into a single row with brass highlight strictly on Black (P1-4)", () => {
+    const blackItem: GameQuizItem = {
+      ...MOCK_QUIZ_ITEM,
+      ply_number: 28,
+      move_number: 14,
+      side_to_move: "black",
+    };
+    const priorPlies: GamePly[] = [
+      {
+        ply_number: 25,
+        side_to_move: "white",
+        uci: "e4e5",
+        san: "e5",
+        fen: blackItem.fen_before,
+        clock_remaining_sec: null,
+        time_spent_sec: null,
+      },
+      {
+        ply_number: 26,
+        side_to_move: "black",
+        uci: "f6d7",
+        san: "Nd7",
+        fen: blackItem.fen_before,
+        clock_remaining_sec: null,
+        time_spent_sec: null,
+      },
+      {
+        ply_number: 27,
+        side_to_move: "white",
+        uci: "f2f4",
+        san: "f4",
+        fen: blackItem.fen_before,
+        clock_remaining_sec: null,
+        time_spent_sec: null,
+      },
+    ];
+    const html = renderToStaticMarkup(
+      createElement(GameQuizPanel, {
+        items: [blackItem],
+        currentIndex: 0,
+        priorPlies,
+        grade: null,
+        gradingBusy: false,
+        gradeError: null,
+        hintShown: false,
+        finished: false,
+        fixedOnFirstTryCount: 0,
+        fixedTotalCount: 0,
+        missedIndices: [],
+        onRequestHint: () => {},
+        onRevealAnswer: () => {},
+        onAcceptPlayable: () => {},
+        onRetryPlayable: () => {},
+        onNextMistake: () => {},
+        onRetryMissed: () => {},
+        onExitQuiz: () => {},
+      })
+    );
+    // Move 14 cell (>14.<) must appear ONCE (merged "14. f4 Your turn…"), never duplicated!
+    const move14Matches = html.match(/>14\.</g) ?? [];
+    expect(move14Matches.length).toBe(1);
+    expect(html).toContain(">f4<");
+    expect(html).toContain('text-[#C89B54] font-semibold">Your turn…');
+    expect(html).not.toContain("Future moves hidden");
+  });
+
+  it("renders DrillBoardStage and TrainView core states cleanly without forbidden jargon", () => {
+    const mockDrill: TrainingDrillCard = {
+      id: 77,
+      game_id: 12,
+      ply_number: 49,
+      move_number: 25,
+      fen_before: "3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 25",
+      side_to_move: "white",
+      last_move_uci: "d6d8",
+      last_move_san: "Rd8",
+      phase: "middlegame",
+      category: "tactics",
+      primary_theme: "missed_or_allowed_mate",
+      theme_label: "Missed or allowed mate",
+      theme_cue: "Scan checks and back-rank weaknesses first.",
+      hint_origin_square: "e2",
+      study_guide_slug: "back-rank-mate",
+      is_multi_move: true,
+      expected_steps: 2,
+      status: "new",
+      due_at: "2026-12-15T00:00:00Z",
+      interval_days: 0,
+      repetitions: 0,
+      attempts_count: 0,
+      opponent_username: "RivalClub",
+      game_played_at: "2026-12-10T00:00:00Z",
+      opening_name: "Italian Game",
+      priority_reason: "Active recent habit",
+    };
+
+    const drillHtml = renderToStaticMarkup(
+      createElement(DrillBoardStage, {
+        drill: mockDrill,
+        queuePositionLabel: "Drill 1 of 4",
+        activeBand: "club",
+        activeBandLabel: "Club (1400–1799)",
+        onResolved: () => {},
+        onNext: () => {},
+        onSkip: () => {},
+        onDismissed: () => {},
+        onOpenInGames: () => {},
+        onAskCoach: () => {},
+      })
+    );
+    expect(drillHtml).toContain("Drill 1 of 4");
+    expect(drillHtml).toContain("Missed or allowed mate");
+    expect(drillHtml).toContain("Find a stronger move for White");
+    expect(drillHtml).toContain("Hint (piece)");
+    expect(drillHtml).toContain("Reveal answer");
+    expect(drillHtml).not.toContain("Game Review");
+
+    const trainHtml = renderToStaticMarkup(
+      createElement(TrainView, {
+        category: "endgames",
+        theme: null,
+        refreshNonce: 0,
+        analysisBusy: false,
+        onSelectCategory: () => {},
+        onSelectTheme: () => {},
+        onAnalyzeLatest50: async () => {},
+        onOpenStudyTab: () => {},
+        onOpenStudyGuide: () => {},
+        onOpenGameAtPly: () => {},
+        onDrilldown: () => {},
+        onAskCoachDrill: () => {},
+      })
+    );
+    expect(trainHtml).toContain("Train from your games");
+    expect(trainHtml).toContain("All due");
+    expect(trainHtml).toContain("Endgames");
   });
 });

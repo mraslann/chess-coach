@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.analysis.patterns import SEVERE_ERROR_CLASSIFICATIONS
 from app.analysis.scoring import mover_had_forced_mate, win_prob_for_side
+from app.analytics.endgame_playbook import STRATEGIC_MOTIF_CATALOG
 from app.analytics.openings import UNCLASSIFIED_KEY
 from app.analytics.partitioning import ensure_utc
 from app.models import (
@@ -447,7 +448,10 @@ def harvest_drills_for_game(
     for ply_num, old_drill in list(existing_by_ply.items()):
         if ply_num not in kept_plies:
             if old_drill.status == "new" and int(old_drill.attempts_count or 0) == 0:
-                db.delete(old_drill)
+                if existing_drills is not None and old_drill in game.training_drills:
+                    game.training_drills.remove(old_drill)
+                else:
+                    db.delete(old_drill)
             elif old_drill.status != "suspended":
                 old_drill.status = "suspended"
                 old_drill.updated_at = now_utc
@@ -455,17 +459,18 @@ def harvest_drills_for_game(
     opponent_username = game.black_username if game.player_color == "white" else game.white_username
     played_at_utc = ensure_utc(game.played_at)
 
-    # Check existing active (fen_before, best_move_uci) keys for dedup (P0-5)
+    # Check existing active (fen_before, best_move_uci) keys for dedup (P0-5, P0-3 no_autoflush)
     if known_active_fen_best is None:
         candidate_fens = [c.fen_before for c in ranked if c.ply_number not in existing_by_ply]
         if candidate_fens:
-            existing_pairs = db.execute(
-                select(TrainingDrill.fen_before, TrainingDrill.best_move_uci).where(
-                    TrainingDrill.user_id == game.user_id,
-                    TrainingDrill.status != "suspended",
-                    TrainingDrill.fen_before.in_(candidate_fens),
-                )
-            ).all()
+            with db.no_autoflush:
+                existing_pairs = db.execute(
+                    select(TrainingDrill.fen_before, TrainingDrill.best_move_uci).where(
+                        TrainingDrill.user_id == game.user_id,
+                        TrainingDrill.status != "suspended",
+                        TrainingDrill.fen_before.in_(candidate_fens),
+                    )
+                ).all()
             active_fen_best: set[tuple[str, str]] = {
                 (str(r.fen_before), str(r.best_move_uci)) for r in existing_pairs
             }
@@ -655,8 +660,15 @@ def _count_existing_matching_drills(
                 TrainingDrill.theme_tags.like(op_pat, escape="\\"),
             )
         )
-    elif category in ("tactics", "strategic"):
-        stmt = stmt.where(TrainingDrill.category == category)
+    elif category == "strategic":
+        strat_clauses = [TrainingDrill.category == "strategic"]
+        for skey in STRATEGIC_MOTIF_CATALOG:
+            strat_clauses.append(
+                TrainingDrill.theme_tags.like(theme_tag_like_pattern(skey), escape="\\")
+            )
+        stmt = stmt.where(or_(*strat_clauses))
+    elif category == "tactics":
+        stmt = stmt.where(TrainingDrill.category == "tactics")
 
     return len(db.scalars(stmt.limit(MIN_TARGETED_DRILLS_THRESHOLD)).all())
 

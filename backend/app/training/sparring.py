@@ -305,6 +305,8 @@ async def run_sparring_step(
                 worst_slip_move = move_num_now
     else:
         # Engine opening kickoff call (when starting_fen is engine's turn right after drill fix)
+        if detect_terminal_reason(board) is not None or board.is_game_over():
+            raise SparringValidationError("Position is already game over; sparring cannot start.")
         if board.turn == player_turn_color:
             raise SparringValidationError(
                 "player_move_uci is required when it is the player's turn."

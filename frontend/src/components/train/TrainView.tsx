@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   getErrorMessage,
   getTrainingImpact,
@@ -30,6 +30,7 @@ interface TrainViewProps {
   onOpenGameAtPly: (gameId: number, plyNumber: number) => void;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
   onAskCoachDrill: (target: DrillCoachTarget) => void;
+  onActiveDrillChange?: () => void;
 }
 
 const CATEGORY_TABS: Array<{ key: TrainingCategoryFilter; label: string }> = [
@@ -53,6 +54,7 @@ export function TrainView({
   onOpenGameAtPly,
   onDrilldown,
   onAskCoachDrill,
+  onActiveDrillChange,
 }: TrainViewProps) {
   const [queueData, setQueueData] = useState<TrainingQueueResponse | null>(null);
   const [queueLoading, setQueueLoading] = useState(true);
@@ -199,19 +201,13 @@ export function TrainView({
     [sessionCards.length]
   );
 
-  const categoryCounts = useMemo(() => {
-    const map: Record<TrainingCategoryFilter, number> = {
-      all: queueData?.summary.due_count ?? 0,
-      tactics: 0,
-      strategic: 0,
-      endgames: 0,
-      openings: 0,
+  // P1-2: Clear stale FloatingCoachDrawer drill context whenever active drill changes or unmounts
+  useEffect(() => {
+    onActiveDrillChange?.();
+    return () => {
+      onActiveDrillChange?.();
     };
-    for (const t of queueData?.available_themes ?? []) {
-      map[t.category] += t.due_count;
-    }
-    return map;
-  }, [queueData]);
+  }, [activeDrill?.id, onActiveDrillChange]);
 
   const summary = queueData?.summary;
   const hasAnalyzedGames = (queueData?.analyzed_games_count ?? 0) > 0;
@@ -277,10 +273,7 @@ export function TrainView({
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onClick={() => {
-                  onSelectTheme(null);
-                  onSelectCategory(tab.key);
-                }}
+                onClick={() => onSelectCategory(tab.key)}
                 className={`px-2.5 py-1.5 rounded-[4px] border text-[12px] font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                   isActive
                     ? "bg-[#211F1B] border-[#C89B54] text-[#EFECE6]"
@@ -288,13 +281,13 @@ export function TrainView({
                 }`}
               >
                 <span>{tab.label}</span>
-                {tab.key === "all" && queueData && (
+                {tab.key === "all" && !theme && category === "all" && summary && (
                   <span
                     className={`text-[11px] tabular ${
                       isActive ? "text-[#C89B54]" : "text-[#68635B]"
                     }`}
                   >
-                    {formatNumber(categoryCounts.all)}
+                    {formatNumber(summary.due_count)}
                   </span>
                 )}
               </button>
@@ -384,10 +377,7 @@ export function TrainView({
             {(theme || category !== "all") && (
               <button
                 type="button"
-                onClick={() => {
-                  onSelectTheme(null);
-                  onSelectCategory("all");
-                }}
+                onClick={() => onSelectCategory("all")}
                 className="px-3 py-2 rounded-[4px] text-[12.5px] font-semibold text-[#C89B54] hover:underline cursor-pointer"
               >
                 Show all due drills
@@ -427,7 +417,6 @@ export function TrainView({
         error={impactError}
         onRetry={() => setImpactNonce((n) => n + 1)}
         onDrillTheme={(tkey) => {
-          onSelectCategory("all");
           onSelectTheme(tkey);
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}

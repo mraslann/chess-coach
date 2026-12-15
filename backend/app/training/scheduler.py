@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from app.analytics.partitioning import ensure_utc
 from app.models import TrainingDrill
@@ -128,7 +129,7 @@ def apply_schedule_to_drill(
     return upd
 
 
-def is_drill_actionable(drill: TrainingDrill, now: datetime) -> bool:
+def is_drill_actionable(drill: Any, now: datetime) -> bool:
     """Return True iff drill counts toward `due_count` (new OR due learning/review/mastered)."""
     if drill.status == "suspended":
         return False
@@ -137,7 +138,7 @@ def is_drill_actionable(drill: TrainingDrill, now: datetime) -> bool:
     return ensure_utc(drill.due_at) <= ensure_utc(now)
 
 
-def is_drill_review_due(drill: TrainingDrill, now: datetime) -> bool:
+def is_drill_review_due(drill: Any, now: datetime) -> bool:
     """Return True iff drill is a strictly due spaced-repetition review (`status != 'new'`)."""
     if drill.status in ("new", "suspended"):
         return False
@@ -145,7 +146,7 @@ def is_drill_review_due(drill: TrainingDrill, now: datetime) -> bool:
 
 
 def priority_reason_for_drill(
-    drill: TrainingDrill,
+    drill: Any,
     *,
     now: datetime,
     recent_game_ids: set[int],
@@ -166,13 +167,13 @@ def priority_reason_for_drill(
     return "Practice ahead"
 
 
-def rank_drills_for_queue(
-    drills: list[TrainingDrill],
+def rank_drills_for_queue[DrillLikeT: Any](
+    drills: Sequence[DrillLikeT],
     *,
     now: datetime,
     recent_game_ids: set[int],
     active_recent_themes: set[str],
-) -> list[TrainingDrill]:
+) -> list[DrillLikeT]:
     """Deterministic priority ordering (FR-006):
     0: Overdue/due learning & review (due_at ASC)
     1: New from last 50 analyzed games with active recent leak (win_prob_loss DESC, played_at DESC)
@@ -183,7 +184,7 @@ def rank_drills_for_queue(
     """
     now_utc = ensure_utc(now)
 
-    def sort_key(d: TrainingDrill) -> tuple[int, float, float, int]:
+    def sort_key(d: Any) -> tuple[int, float, float, int]:
         due_ts = ensure_utc(d.due_at).timestamp()
         played_ts = ensure_utc(d.game_played_at).timestamp()
         loss = float(d.win_prob_loss or 0.0)
