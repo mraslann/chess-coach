@@ -39,6 +39,7 @@ interface StudyViewProps {
   onCloseGuide: () => void;
   onChangeCoachingLevel: (level: CoachingLevelSetting) => Promise<void>;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
+  onPracticeTheme?: (themeKey: string) => void;
   onAskCoachPosition: (context: LiveStudyCoachContext) => void;
   onLiveStudyContextChange: (context: LiveStudyCoachContext | null) => void;
 }
@@ -149,6 +150,7 @@ export function StudyView({
   onCloseGuide,
   onChangeCoachingLevel,
   onDrilldown,
+  onPracticeTheme,
   onAskCoachPosition,
   onLiveStudyContextChange,
 }: StudyViewProps) {
@@ -463,6 +465,7 @@ export function StudyView({
                 model={activeModel}
                 coachDrawerOpen={coachDrawerOpen}
                 onDrilldown={onDrilldown}
+                onPracticeTheme={onPracticeTheme}
                 onAskCoachPosition={onAskCoachPosition}
                 onLiveStudyContextChange={onLiveStudyContextChange}
               />

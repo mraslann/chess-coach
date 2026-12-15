@@ -1,4 +1,8 @@
-import type { GameDrilldownDescriptor, WorkspaceTab } from "../api/types";
+import type {
+  GameDrilldownDescriptor,
+  TrainingCategoryFilter,
+  WorkspaceTab,
+} from "../api/types";
 
 export type OverviewSectionTab =
   | "summary"
@@ -31,6 +35,14 @@ const VALID_STUDY_PHASES = new Set<StudyPhaseTab>([
 ]);
 
 const VALID_GUIDE_SLUG_RE = /^[a-z0-9-]{1,96}$/;
+const VALID_TRAIN_THEME_RE = /^[a-zA-Z0-9_:-]{2,96}$/;
+const VALID_TRAIN_CATEGORIES = new Set<TrainingCategoryFilter>([
+  "all",
+  "tactics",
+  "strategic",
+  "endgames",
+  "openings",
+]);
 
 export function studyPhaseToApiCategory(
   phase: StudyPhaseTab
@@ -58,20 +70,26 @@ export interface AppNavState {
   tab: WorkspaceTab;
   section: OverviewSectionTab;
   gameId: number | null;
+  gamePly?: number | null;
   mobileView: "list" | "board";
   drilldown?: GameDrilldownDescriptor | null;
   studyPhase?: StudyPhaseTab;
   studyGuide?: string | null;
+  trainCategory?: TrainingCategoryFilter;
+  trainTheme?: string | null;
 }
 
 export const DEFAULT_APP_NAV_STATE: AppNavState = {
   tab: "overview",
   section: "summary",
   gameId: null,
+  gamePly: null,
   mobileView: "list",
   drilldown: null,
   studyPhase: "all",
   studyGuide: null,
+  trainCategory: "all",
+  trainTheme: null,
 };
 
 function parseStudyPhase(raw: string | null | undefined): StudyPhaseTab | null {
@@ -90,6 +108,20 @@ function parseStudyGuideSlug(raw: string | null | undefined): string | null {
   return VALID_GUIDE_SLUG_RE.test(cleaned) ? cleaned : null;
 }
 
+function parseTrainCategory(
+  raw: string | null | undefined
+): TrainingCategoryFilter | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().toLowerCase() as TrainingCategoryFilter;
+  return VALID_TRAIN_CATEGORIES.has(cleaned) ? cleaned : null;
+}
+
+function parseTrainTheme(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim();
+  return VALID_TRAIN_THEME_RE.test(cleaned) ? cleaned : null;
+}
+
 export function parseNavStateFromLocation(
   search: string,
   historyState?: unknown
@@ -98,9 +130,12 @@ export function parseNavStateFromLocation(
   const rawTab = params.get("tab");
   const rawSection = params.get("section");
   const rawGame = params.get("game");
+  const rawPly = params.get("ply");
   const rawView = params.get("view");
   const rawPhase = params.get("phase");
   const rawGuide = params.get("guide");
+  const rawCategory = params.get("category");
+  const rawTheme = params.get("theme");
 
   const stateObj =
     historyState && typeof historyState === "object"
@@ -108,11 +143,15 @@ export function parseNavStateFromLocation(
       : null;
 
   const tab: WorkspaceTab =
-    rawTab === "games" || rawTab === "overview" || rawTab === "study"
+    rawTab === "games" ||
+    rawTab === "overview" ||
+    rawTab === "study" ||
+    rawTab === "train"
       ? rawTab
       : stateObj?.tab === "games" ||
           stateObj?.tab === "overview" ||
-          stateObj?.tab === "study"
+          stateObj?.tab === "study" ||
+          stateObj?.tab === "train"
         ? stateObj.tab
         : "overview";
 
@@ -131,6 +170,20 @@ export function parseNavStateFromLocation(
     }
   } else if (typeof stateObj?.gameId === "number" && stateObj.gameId > 0) {
     gameId = stateObj.gameId;
+  }
+
+  let gamePly: number | null = null;
+  if (rawPly !== null && /^\d+$/.test(rawPly)) {
+    const parsed = Number.parseInt(rawPly, 10);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      gamePly = parsed;
+    }
+  } else if (
+    tab === "games" &&
+    typeof stateObj?.gamePly === "number" &&
+    stateObj.gamePly >= 0
+  ) {
+    gamePly = stateObj.gamePly;
   }
 
   const mobileView: "list" | "board" =
@@ -156,14 +209,26 @@ export function parseNavStateFromLocation(
     parseStudyGuideSlug(rawGuide) ??
     (tab === "study" ? parseStudyGuideSlug(stateObj?.studyGuide) : null);
 
+  const trainCategory: TrainingCategoryFilter =
+    parseTrainCategory(rawCategory) ??
+    (tab === "train" ? parseTrainCategory(stateObj?.trainCategory) : null) ??
+    "all";
+
+  const trainTheme: string | null =
+    parseTrainTheme(rawTheme) ??
+    (tab === "train" ? parseTrainTheme(stateObj?.trainTheme) : null);
+
   return {
     tab,
     section,
     gameId,
+    gamePly,
     mobileView,
     drilldown,
     studyPhase,
     studyGuide,
+    trainCategory,
+    trainTheme,
   };
 }
 
@@ -182,10 +247,21 @@ export function buildUrlForNavState(state: AppNavState): string {
     if (state.studyGuide) {
       params.set("guide", state.studyGuide);
     }
+  } else if (state.tab === "train") {
+    params.set("tab", "train");
+    if (state.trainCategory && state.trainCategory !== "all") {
+      params.set("category", state.trainCategory);
+    }
+    if (state.trainTheme) {
+      params.set("theme", state.trainTheme);
+    }
   } else {
     params.set("tab", "games");
     if (state.gameId !== null) {
       params.set("game", String(state.gameId));
+    }
+    if (typeof state.gamePly === "number" && state.gamePly >= 0) {
+      params.set("ply", String(state.gamePly));
     }
     if (state.mobileView === "board") {
       params.set("view", "board");
@@ -200,9 +276,12 @@ export function isSameNavLocation(a: AppNavState, b: AppNavState): boolean {
     a.tab === b.tab &&
     a.section === b.section &&
     a.gameId === b.gameId &&
+    (a.gamePly ?? null) === (b.gamePly ?? null) &&
     a.mobileView === b.mobileView &&
     (a.drilldown?.label ?? null) === (b.drilldown?.label ?? null) &&
     (a.studyPhase ?? "all") === (b.studyPhase ?? "all") &&
-    (a.studyGuide ?? null) === (b.studyGuide ?? null)
+    (a.studyGuide ?? null) === (b.studyGuide ?? null) &&
+    (a.trainCategory ?? "all") === (b.trainCategory ?? "all") &&
+    (a.trainTheme ?? null) === (b.trainTheme ?? null)
   );
 }

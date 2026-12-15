@@ -31,6 +31,7 @@ interface StudyGuideModalProps {
   onClose: () => void;
   onOpenInStudyTab?: (target: StudyModalTarget, category?: string) => void;
   onDrilldown?: (descriptor: GameDrilldownDescriptor) => void;
+  onPracticeTheme?: (themeKey: string) => void;
   onAskCoachPosition?: (context: LiveStudyCoachContext) => void;
   onLiveStudyContextChange?: (context: LiveStudyCoachContext | null) => void;
 }
@@ -43,6 +44,7 @@ export function StudyGuideModal({
   onClose,
   onOpenInStudyTab,
   onDrilldown,
+  onPracticeTheme,
   onAskCoachPosition,
   onLiveStudyContextChange,
 }: StudyGuideModalProps) {
@@ -210,6 +212,14 @@ export function StudyGuideModal({
               onClose();
               onDrilldown?.(dd);
             }}
+            onPracticeTheme={
+              onPracticeTheme
+                ? (themeKey) => {
+                    onClose();
+                    onPracticeTheme(themeKey);
+                  }
+                : undefined
+            }
             onAskCoachPosition={onAskCoachPosition}
             onLiveStudyContextChange={onLiveStudyContextChange}
           />

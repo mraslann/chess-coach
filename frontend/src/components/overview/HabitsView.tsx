@@ -28,6 +28,7 @@ interface HabitsViewProps {
   onResumeAnalysis: () => Promise<void>;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
   onOpenStudyGuide?: (slug: string) => void;
+  onPracticeTheme?: (themeKey: string) => void;
 }
 
 const ERROR_BAR_COLORS: Record<string, string> = {
@@ -321,6 +322,7 @@ export function HabitsView({
   onResumeAnalysis,
   onDrilldown,
   onOpenStudyGuide,
+  onPracticeTheme,
 }: HabitsViewProps) {
   const [expandedPlaybook, setExpandedPlaybook] =
     useState<ReachableEndgameType | null>("Rook");
@@ -637,6 +639,15 @@ export function HabitsView({
                               Study guide
                             </button>
                           )}
+                          {onPracticeTheme && (
+                            <button
+                              type="button"
+                              onClick={() => onPracticeTheme(motif.motif_key)}
+                              className="text-[#68A27E] hover:underline cursor-pointer"
+                            >
+                              Practice drills
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -837,6 +848,15 @@ export function HabitsView({
                                 Study guide
                               </button>
                             )}
+                            {onPracticeTheme && (
+                              <button
+                                type="button"
+                                onClick={() => onPracticeTheme(leak.motif_key)}
+                                className="text-[#68A27E] hover:underline cursor-pointer"
+                              >
+                                Practice drills
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -915,6 +935,7 @@ export function HabitsView({
                     }
                     onDrilldown={onDrilldown}
                     onOpenStudyGuide={onOpenStudyGuide}
+                    onPracticeTheme={onPracticeTheme}
                   />
                 );
               })}
@@ -945,6 +966,17 @@ export function HabitsView({
                     </div>
                   </div>
                   <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
+                    {onPracticeTheme && row.games_reached > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPracticeTheme(`endgame:${row.endgame_type}`)
+                        }
+                        className="text-[12px] text-[#68A27E] hover:underline cursor-pointer"
+                      >
+                        Practice
+                      </button>
+                    )}
                     {onOpenStudyGuide && row.study_guide_slug && (
                       <button
                         type="button"
@@ -1143,12 +1175,14 @@ function EndgamePlaybookRow({
   onToggle,
   onDrilldown,
   onOpenStudyGuide,
+  onPracticeTheme,
 }: {
   row: OverviewHabitsResponse["endgame_playbook"]["items"][number];
   isOpen: boolean;
   onToggle: () => void;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
   onOpenStudyGuide?: (slug: string) => void;
+  onPracticeTheme?: (themeKey: string) => void;
 }) {
   return (
     <>
@@ -1242,6 +1276,15 @@ function EndgamePlaybookRow({
 
         <td className="py-3 text-right whitespace-nowrap">
           <div className="inline-flex items-center justify-end gap-3">
+            {onPracticeTheme && row.games_reached > 0 && (
+              <button
+                type="button"
+                onClick={() => onPracticeTheme(`endgame:${row.endgame_type}`)}
+                className="text-[12.5px] text-[#68A27E] hover:underline cursor-pointer"
+              >
+                Practice
+              </button>
+            )}
             {onOpenStudyGuide && row.study_guide_slug && (
               <button
                 type="button"

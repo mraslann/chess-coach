@@ -1,0 +1,205 @@
+"""Pure deterministic SM-2 spaced-repetition scheduler & queue ranker (Spec 008)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Literal
+
+from app.analytics.partitioning import ensure_utc
+from app.models import TrainingDrill
+
+DrillOutcomeKind = Literal["solved", "playable", "hinted", "failed", "revealed"]
+DrillStatusKind = Literal["new", "learning", "review", "mastered", "suspended"]
+
+MIN_EASE_FACTOR = 1.3
+MAX_EASE_FACTOR = 2.8
+MAX_INTERVAL_DAYS = 90
+
+_CLEAN_SOLVE_LADDER = (1, 3, 7, 14)
+
+
+@dataclass(frozen=True)
+class ScheduleUpdate:
+    status: DrillStatusKind
+    interval_days: int
+    ease_factor: float
+    repetitions: int
+    due_at: datetime
+    last_result: DrillOutcomeKind
+    requeue_in_session: bool
+    is_clean_solve: bool
+
+
+def compute_sm2_update(
+    *,
+    current_interval_days: int,
+    current_ease_factor: float,
+    current_repetitions: int,
+    outcome: DrillOutcomeKind,
+    now: datetime,
+) -> ScheduleUpdate:
+    """Compute transparent deterministic SM-2 transition (FR-006)."""
+    now_utc = ensure_utc(now)
+    ef = max(MIN_EASE_FACTOR, min(MAX_EASE_FACTOR, float(current_ease_factor)))
+    rep = max(0, int(current_repetitions))
+    iv = max(0, int(current_interval_days))
+
+    if outcome == "solved":
+        next_rep = rep + 1
+        next_ef = round(min(MAX_EASE_FACTOR, ef + 0.10), 2)
+        if next_rep <= len(_CLEAN_SOLVE_LADDER):
+            next_iv = _CLEAN_SOLVE_LADDER[next_rep - 1]
+        else:
+            next_iv = min(MAX_INTERVAL_DAYS, max(30, round(iv * next_ef)))
+
+        if next_rep == 1:
+            next_status: DrillStatusKind = "learning"
+        elif next_rep <= 3:
+            next_status = "review"
+        else:
+            next_status = "mastered"
+
+        return ScheduleUpdate(
+            status=next_status,
+            interval_days=next_iv,
+            ease_factor=next_ef,
+            repetitions=next_rep,
+            due_at=now_utc + timedelta(days=next_iv),
+            last_result="solved",
+            requeue_in_session=False,
+            is_clean_solve=True,
+        )
+
+    if outcome in ("hinted", "playable"):
+        next_rep = max(1, rep)
+        next_ef = round(max(MIN_EASE_FACTOR, ef - 0.15), 2)
+        return ScheduleUpdate(
+            status="learning",
+            interval_days=1,
+            ease_factor=next_ef,
+            repetitions=next_rep,
+            due_at=now_utc + timedelta(days=1),
+            last_result=outcome,
+            requeue_in_session=False,
+            is_clean_solve=False,
+        )
+
+    # failed or revealed
+    next_ef = round(max(MIN_EASE_FACTOR, ef - 0.25), 2)
+    return ScheduleUpdate(
+        status="learning",
+        interval_days=1,
+        ease_factor=next_ef,
+        repetitions=0,
+        due_at=now_utc + timedelta(days=1),
+        last_result=outcome,
+        requeue_in_session=True,
+        is_clean_solve=False,
+    )
+
+
+def apply_schedule_to_drill(
+    drill: TrainingDrill,
+    *,
+    outcome: DrillOutcomeKind,
+    now: datetime,
+) -> ScheduleUpdate:
+    """Mutate a TrainingDrill ORM row in place using compute_sm2_update()."""
+    now_utc = ensure_utc(now)
+    upd = compute_sm2_update(
+        current_interval_days=drill.interval_days,
+        current_ease_factor=drill.ease_factor,
+        current_repetitions=drill.repetitions,
+        outcome=outcome,
+        now=now_utc,
+    )
+    drill.status = upd.status
+    drill.interval_days = upd.interval_days
+    drill.ease_factor = upd.ease_factor
+    drill.repetitions = upd.repetitions
+    drill.due_at = upd.due_at
+    drill.last_result = upd.last_result
+    drill.last_practiced_at = now_utc
+    drill.attempts_count = int(drill.attempts_count or 0) + 1
+    if upd.is_clean_solve:
+        drill.clean_solves_count = int(drill.clean_solves_count or 0) + 1
+    drill.updated_at = now_utc
+    return upd
+
+
+def is_drill_actionable(drill: Any, now: datetime) -> bool:
+    """Return True iff drill counts toward `due_count` (new OR due learning/review/mastered)."""
+    if drill.status == "suspended":
+        return False
+    if drill.status == "new":
+        return True
+    return ensure_utc(drill.due_at) <= ensure_utc(now)
+
+
+def is_drill_review_due(drill: Any, now: datetime) -> bool:
+    """Return True iff drill is a strictly due spaced-repetition review (`status != 'new'`)."""
+    if drill.status in ("new", "suspended"):
+        return False
+    return ensure_utc(drill.due_at) <= ensure_utc(now)
+
+
+def priority_reason_for_drill(
+    drill: Any,
+    *,
+    now: datetime,
+    recent_game_ids: set[int],
+    active_recent_themes: set[str],
+) -> str:
+    """Return a concise, plain-English queue priority label."""
+    now_utc = ensure_utc(now)
+    if drill.status in ("learning", "review") and ensure_utc(drill.due_at) <= now_utc:
+        return "Due for review"
+    if drill.status == "mastered" and ensure_utc(drill.due_at) <= now_utc:
+        return "Retention check"
+    if drill.status == "new":
+        if drill.game_id in recent_game_ids and drill.primary_theme in active_recent_themes:
+            return "Active recent habit"
+        if drill.game_id in recent_game_ids:
+            return "From recent game"
+        return "New mistake drill"
+    return "Practice ahead"
+
+
+def rank_drills_for_queue[DrillLikeT: Any](
+    drills: Sequence[DrillLikeT],
+    *,
+    now: datetime,
+    recent_game_ids: set[int],
+    active_recent_themes: set[str],
+) -> list[DrillLikeT]:
+    """Deterministic priority ordering (FR-006):
+    0: Overdue/due learning & review (due_at ASC)
+    1: New from last 50 analyzed games with active recent leak (win_prob_loss DESC, played_at DESC)
+    2: New from last 50 analyzed games (win_prob_loss DESC, played_at DESC)
+    3: Older new drills (win_prob_loss DESC, played_at DESC)
+    4: Due mastered retention checks (due_at ASC)
+    5: Upcoming (practice ahead) cards (due_at ASC)
+    """
+    now_utc = ensure_utc(now)
+
+    def sort_key(d: Any) -> tuple[int, float, float, int]:
+        due_ts = ensure_utc(d.due_at).timestamp()
+        played_ts = ensure_utc(d.game_played_at).timestamp()
+        loss = float(d.win_prob_loss or 0.0)
+        if d.status in ("learning", "review") and due_ts <= now_utc.timestamp():
+            return (0, due_ts, -loss, d.id)
+        if d.status == "new":
+            in_recent = d.game_id in recent_game_ids
+            is_hot = d.primary_theme in active_recent_themes
+            if in_recent and is_hot:
+                return (1, -loss, -played_ts, d.id)
+            if in_recent:
+                return (2, -loss, -played_ts, d.id)
+            return (3, -loss, -played_ts, d.id)
+        if d.status == "mastered" and due_ts <= now_utc.timestamp():
+            return (4, due_ts, -loss, d.id)
+        return (5, due_ts, -loss, d.id)
+
+    return sorted(drills, key=sort_key)

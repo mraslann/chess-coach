@@ -37,6 +37,7 @@ from app.engine.interactive_evaluator import (
 )
 from app.models import Game, utc_now
 from app.schemas import GameDrilldownDescriptor, OverviewHabitsResponse, OverviewResponse
+from app.training.impact import build_coach_training_summary
 
 
 @dataclass
@@ -245,9 +246,11 @@ TOOL_DEFINITIONS: list[LLMToolDefinition] = [
         description=(
             "Query deterministic Player Overview aggregates (Recent vs. Prior Baseline), "
             "sample sizes (n), confidence guards, KeySignals, phase/conversion/clock metrics, "
-            "disjoint 4-mode Opening Repertoire diagnostics, AND Spec 006 Habits diagnostics "
+            "disjoint 4-mode Opening Repertoire diagnostics, Spec 006 Habits diagnostics "
             "(tactical vs. positional error split, recurrence-guarded recurring strategic leaks, "
-            "Endgame Playbook breakdown by type, and sample-guarded Tilt & Session Fatigue)."
+            "Endgame Playbook breakdown by type, and sample-guarded Tilt & Session Fatigue), "
+            "AND Spec 008 `training` summary (due drills, mastered count, and sample-guarded "
+            "before-vs-after Verified Improvement status per practiced theme)."
         ),
         parameters={
             "type": "object",
@@ -851,6 +854,7 @@ def tool_query_player_patterns(
         habits = ctx.locked_habits
         with ctx.session_factory() as db:
             coaching_profile = resolve_coaching_level_profile(db, ctx.user_id)
+            training_summary = build_coach_training_summary(db, user_id=ctx.user_id)
     else:
         snap_now = utc_now()
         with ctx.session_factory() as db:
@@ -874,6 +878,7 @@ def tool_query_player_patterns(
                 computed_at=snap_now,
             )
             coaching_profile = resolve_coaching_level_profile(db, ctx.user_id)
+            training_summary = build_coach_training_summary(db, user_id=ctx.user_id, now=snap_now)
         repertoire = build_four_mode_repertoire(overview)
         ctx.register_overview(overview, repertoire, habits)
 
@@ -986,9 +991,7 @@ def tool_query_player_patterns(
                     "occurrences": tm.occurrences,
                     "recent_games": tm.recent_games,
                     "baseline_games": tm.baseline_games,
-                    "recent_rate_pct": (
-                        tm.rate_comparison.recent if tm.rate_comparison else None
-                    ),
+                    "recent_rate_pct": (tm.rate_comparison.recent if tm.rate_comparison else None),
                     "baseline_rate_pct": (
                         tm.rate_comparison.baseline if tm.rate_comparison else None
                     ),
@@ -1030,14 +1033,10 @@ def tool_query_player_patterns(
                         else None
                     ),
                     "trend_status": (
-                        leak.rate_comparison.status
-                        if leak.rate_comparison
-                        else "insufficient_data"
+                        leak.rate_comparison.status if leak.rate_comparison else "insufficient_data"
                     ),
                     "trend_confidence": (
-                        leak.rate_comparison.confidence
-                        if leak.rate_comparison
-                        else "insufficient"
+                        leak.rate_comparison.confidence if leak.rate_comparison else "insufficient"
                     ),
                     "avg_win_prob_loss": leak.avg_win_prob_loss,
                     "total_win_prob_loss": leak.total_win_prob_loss,
@@ -1058,9 +1057,7 @@ def tool_query_player_patterns(
                     "games_reached": eg.games_reached,
                     "score_pct": eg.score_pct,
                     "endgame_accuracy": eg.accuracy.overall,
-                    "accuracy_delta": (
-                        eg.accuracy.delta if eg.accuracy.status == "ok" else None
-                    ),
+                    "accuracy_delta": (eg.accuracy.delta if eg.accuracy.status == "ok" else None),
                     "accuracy_confidence": eg.accuracy.confidence,
                     "winning_games": eg.winning_games,
                     "winning_unconverted": eg.winning_unconverted,
@@ -1135,6 +1132,7 @@ def tool_query_player_patterns(
                 ),
             },
         },
+        "training": training_summary,
     }
 
 

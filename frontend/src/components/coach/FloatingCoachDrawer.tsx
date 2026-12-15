@@ -41,6 +41,13 @@ export interface LiveGameCoachContext {
   previewVariation: (variation: VerifiedVariationAttachment) => void;
 }
 
+export interface LiveDrillCoachContext {
+  gameId: number;
+  anchorPly: number;
+  anchorLabel: string;
+  variationMovesUci?: string[];
+}
+
 interface FloatingCoachDrawerProps {
   activeTab: WorkspaceTab;
   overviewSection: OverviewSectionTab;
@@ -48,6 +55,8 @@ interface FloatingCoachDrawerProps {
   liveGame: LiveGameCoachContext | null;
   liveStudy?: LiveStudyCoachContext | null;
   studyOpenRequest?: { nonce: number; context: LiveStudyCoachContext } | null;
+  liveDrill?: LiveDrillCoachContext | null;
+  drillOpenRequest?: { nonce: number; context: LiveDrillCoachContext } | null;
   onOpenChange?: (open: boolean) => void;
   coachStatus: CoachStatusResponse | null;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
@@ -80,10 +89,31 @@ interface QuickPromptSpec {
 function buildQuickPrompts(
   isStudyMode: boolean,
   isGameMode: boolean,
+  isDrillMode: boolean,
   overviewSection: OverviewSectionTab,
   liveGame: LiveGameCoachContext | null,
   liveStudy: LiveStudyCoachContext | null
 ): QuickPromptSpec[] {
+  if (isDrillMode) {
+    return [
+      {
+        label: "Why was my move a mistake?",
+        question:
+          "Explain why my original game move here lost ground and why the best fix works in plain language.",
+      },
+      {
+        label: "How do I spot this in games?",
+        question:
+          "What practical cue or checklist should I use during a live game to spot this idea before moving?",
+      },
+      {
+        label: "Evaluate this position",
+        question:
+          "Walk me through material, king safety, piece activity, pawn structure, and concrete threats in this drill position.",
+      },
+    ];
+  }
+
   if (isStudyMode && liveStudy) {
     return [
       {
@@ -219,6 +249,8 @@ export function FloatingCoachDrawer({
   liveGame,
   liveStudy = null,
   studyOpenRequest = null,
+  liveDrill = null,
+  drillOpenRequest = null,
   onOpenChange,
   coachStatus,
   onDrilldown,
@@ -239,13 +271,18 @@ export function FloatingCoachDrawer({
   const configured = Boolean(coachStatus?.configured);
   const activeStudy = liveStudy ?? null;
   const isStudyMode = activeStudy !== null;
-  const isGameMode = !isStudyMode && activeTab === "games" && liveGame !== null;
+  const activeDrill = activeTab === "train" ? (liveDrill ?? null) : null;
+  const isDrillMode = !isStudyMode && activeDrill !== null;
+  const isGameMode =
+    !isStudyMode && !isDrillMode && activeTab === "games" && liveGame !== null;
   const sliceKey = canonicalSliceKey(overviewFilters);
   const scopeKey = isStudyMode
     ? `study:${activeStudy.guideType}:${activeStudy.guideSlug}`
-    : isGameMode
-      ? `game:${liveGame.game.id}`
-      : `overview:${sliceKey}`;
+    : isDrillMode
+      ? `game:${activeDrill.gameId}`
+      : isGameMode
+        ? `game:${liveGame.game.id}`
+        : `overview:${sliceKey}`;
 
   // Sync drawer open state outward (for layered Escape and keyboard guards)
   useEffect(() => {
@@ -263,6 +300,17 @@ export function FloatingCoachDrawer({
       setOpen(true);
     }
   }, [studyOpenRequest]);
+
+  const lastDrillNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      drillOpenRequest &&
+      drillOpenRequest.nonce !== lastDrillNonceRef.current
+    ) {
+      lastDrillNonceRef.current = drillOpenRequest.nonce;
+      setOpen(true);
+    }
+  }, [drillOpenRequest]);
 
   const activeScopeRef = useRef<string>(scopeKey);
   activeScopeRef.current = scopeKey;
@@ -282,11 +330,12 @@ export function FloatingCoachDrawer({
       buildQuickPrompts(
         isStudyMode,
         isGameMode,
+        isDrillMode,
         overviewSection,
         liveGame,
         activeStudy
       ),
-    [isStudyMode, isGameMode, overviewSection, liveGame, activeStudy]
+    [isStudyMode, isGameMode, isDrillMode, overviewSection, liveGame, activeStudy]
   );
 
   // Close drawer cleanly on Escape
@@ -335,13 +384,17 @@ export function FloatingCoachDrawer({
           activeStudy.guideSlug,
           controller.signal
         ).then((res) => res.threads)
-      : isGameMode
-        ? listGameCoachThreads(liveGame.game.id, controller.signal).then(
+      : isDrillMode && activeDrill
+        ? listGameCoachThreads(activeDrill.gameId, controller.signal).then(
             (res) => res.threads
           )
-        : getOverviewCoachBrief(overviewFilters, controller.signal).then(
-            (res) => res.threads
-          );
+        : isGameMode
+          ? listGameCoachThreads(liveGame.game.id, controller.signal).then(
+              (res) => res.threads
+            )
+          : getOverviewCoachBrief(overviewFilters, controller.signal).then(
+              (res) => res.threads
+            );
 
     loadPromise
       .then((loaded) => {
@@ -371,11 +424,17 @@ export function FloatingCoachDrawer({
 
   async function handleNewChat() {
     if (!configured || busy) return;
-    if (isGameMode && liveGame) {
+    const targetGameId =
+      isDrillMode && activeDrill
+        ? activeDrill.gameId
+        : isGameMode && liveGame
+          ? liveGame.game.id
+          : null;
+    if (targetGameId !== null) {
       const targetScope = scopeKey;
       setError(null);
       try {
-        const created = await createGameCoachThread(liveGame.game.id);
+        const created = await createGameCoachThread(targetGameId);
         if (activeScopeRef.current !== targetScope) return;
         setThreads((prev) => [created, ...prev]);
         setActiveThreadId(created.id);
@@ -419,6 +478,27 @@ export function FloatingCoachDrawer({
             scenario_label: activeStudy.scenarioLabel,
             root_fen: activeStudy.rootFen,
             moves_uci: activeStudy.movesUci,
+          },
+          controller.signal
+        );
+        if (activeScopeRef.current !== targetScope) return;
+        setDraft("");
+        setThreads((prev) => {
+          const others = prev.filter((t) => t.id !== res.thread.id);
+          return [res.thread, ...others];
+        });
+        setActiveThreadId(res.thread.id);
+      } else if (isDrillMode && activeDrill) {
+        const res = await askGameCoach(
+          activeDrill.gameId,
+          {
+            thread_id:
+              activeThreadId && activeThreadId > 0
+                ? activeThreadId
+                : activeThread?.id ?? null,
+            question: q,
+            anchor_ply: activeDrill.anchorPly,
+            variation_moves_uci: activeDrill.variationMovesUci ?? [],
           },
           controller.signal
         );
@@ -488,21 +568,27 @@ export function FloatingCoachDrawer({
     ? activeStudy.inCustomLine
       ? "Exploring"
       : activeStudy.guideTitle
-    : isGameMode
-      ? liveGame.inVariation
-        ? "Variation"
-        : liveGame.anchorLabel
-      : overviewSectionLabel(overviewSection);
+    : isDrillMode && activeDrill
+      ? activeDrill.anchorLabel
+      : isGameMode
+        ? liveGame.inVariation
+          ? "Variation"
+          : liveGame.anchorLabel
+        : activeTab === "train"
+          ? "Train"
+          : overviewSectionLabel(overviewSection);
 
   const headerContextLine = isStudyMode
     ? `${activeStudy.guideTitle}${
         activeStudy.scenarioLabel ? ` · ${activeStudy.scenarioLabel}` : ""
       }${activeStudy.inCustomLine ? " · Custom line" : ""}`
-    : isGameMode
-      ? `${liveGame.game.opening_name || "Current game"} · ${liveGame.anchorLabel}`
-      : `${overviewSectionLabel(overviewSection)} · ${formatWindowLabel(
-          overviewFilters.window
-        )}`;
+    : isDrillMode && activeDrill
+      ? `Drill · ${activeDrill.anchorLabel}`
+      : isGameMode
+        ? `${liveGame.game.opening_name || "Current game"} · ${liveGame.anchorLabel}`
+        : `${overviewSectionLabel(overviewSection)} · ${formatWindowLabel(
+            overviewFilters.window
+          )}`;
 
   const visibleMessages: CoachingMessageRead[] =
     activeThreadId === -1 ? [] : activeThread?.messages ?? [];

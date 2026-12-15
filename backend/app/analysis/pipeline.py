@@ -36,6 +36,7 @@ from app.analysis.scoring import (
 )
 from app.engine.uci_analyzer import EngineAnalyzer
 from app.models import AnalysisJob, Game, GameAnalysisSummary, GameErrorPattern, utc_now
+from app.training.harvester import harvest_drills_for_game
 
 logger = logging.getLogger(__name__)
 
@@ -351,6 +352,7 @@ def commit_game_analysis(
             selectinload(Game.plies),
             selectinload(Game.analysis_summary),
             selectinload(Game.error_patterns),
+            selectinload(Game.training_drills),
         )
         .where(Game.id == game_id)
         .with_for_update()
@@ -446,8 +448,7 @@ def commit_game_analysis(
     # Atomically reconcile error patterns by unique key (P0-1: zero duplicate-key IntegrityError
     # on re-analysis and zero premature flush/write-lock before db.commit()).
     existing_by_key = {
-        (row.ply_number, row.pattern_kind, row.pattern_key): row
-        for row in game.error_patterns
+        (row.ply_number, row.pattern_kind, row.pattern_key): row for row in game.error_patterns
     }
     reconciled_patterns: list[GameErrorPattern] = []
     seen_keys: set[tuple[int, str, str]] = set()
@@ -487,6 +488,16 @@ def commit_game_analysis(
     job.error_message = None
 
     try:
+        # Harvest personal mistake drills inside unlink-safety block (P1-3 & P0-3)
+        harvest_drills_for_game(
+            db,
+            game,
+            plies=list(game.plies),
+            patterns=list(reconciled_patterns),
+            summary=summary_row,
+            existing_drills=list(game.training_drills),
+            now=now,
+        )
         db.commit()
     except (IntegrityError, StaleDataError):
         db.rollback()

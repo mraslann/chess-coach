@@ -18,6 +18,7 @@ from app.api.games import router as games_router
 from app.api.health import router as health_router
 from app.api.overview import router as overview_router
 from app.api.study import router as study_router
+from app.api.training import router as training_router
 from app.coaching.providers import CoachLLMProvider
 from app.coaching.service import CoachService
 from app.config import Settings, get_settings
@@ -103,6 +104,7 @@ def create_app(
     application.include_router(overview_router)
     application.include_router(coach_router)
     application.include_router(study_router)
+    application.include_router(training_router)
 
     return application
 
