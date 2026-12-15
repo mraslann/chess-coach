@@ -1396,3 +1396,263 @@ class AskStudyCoachRequest(BaseModel):
     moves_uci: list[str] = Field(default_factory=list, max_length=200)
     question: str = Field(..., min_length=1, max_length=2000)
     thread_id: int | None = None
+
+
+# ---------------------------------------------------------------------------
+# Spec 008: Mistake-Replay Drills, "Quiz Me" & Verified Improvement schemas
+# ---------------------------------------------------------------------------
+
+TrainingCategoryLiteral = Literal["tactics", "strategic", "endgames", "openings"]
+TrainingCategoryFilterLiteral = Literal["all", "tactics", "strategic", "endgames", "openings"]
+TrainingDrillStatusLiteral = Literal["new", "learning", "review", "mastered", "suspended"]
+GradeVerdictLiteral = Literal["solved", "playable", "missed", "revealed"]
+GradeActionLiteral = Literal["attempt", "accept_playable", "reveal"]
+GradingSourceLiteral = Literal["exact_best", "checkmate", "stored_multipv", "live_engine", "reveal"]
+SparringDifficultyLiteral = Literal["match_level", "full"]
+SparringStatusLiteral = Literal["ongoing", "converted", "held", "slipped"]
+ImpactStatusLiteral = Literal["ok", "collecting", "insufficient_baseline"]
+ImpactVerdictLiteral = Literal[
+    "collecting", "insufficient_baseline", "improving", "steady", "needs_work"
+]
+ImpactMetricKindLiteral = Literal["motif_game_rate_pct", "phase_accuracy_pct"]
+
+
+class GameQuizItemRead(BaseModel):
+    index: int
+    ply_number: int
+    move_number: int
+    fen_before: str
+    side_to_move: Literal["white", "black"]
+    last_move_uci: str | None = None
+    last_move_san: str | None = None
+    phase: GamePhase
+    classification_hint: Literal["blunder", "mistake", "missed_opportunity"]
+    theme_key: str
+    theme_label: str
+    theme_cue: str
+    hint_origin_square: str
+
+
+class GameQuizResponse(BaseModel):
+    game_id: int
+    player_color: Literal["white", "black"]
+    opponent_username: str
+    opening_name: str | None = None
+    total_items: int
+    items: list[GameQuizItemRead] = Field(default_factory=list)
+
+
+class GameQuizGradeRequest(BaseModel):
+    ply_number: int = Field(..., ge=1)
+    action: GradeActionLiteral = "attempt"
+    candidate_uci: str | None = Field(default=None, min_length=4, max_length=8)
+    attempt_number: int = Field(default=1, ge=1, le=10)
+    hints_used: int = Field(default=0, ge=0, le=2)
+
+
+class MoveGradeResponse(BaseModel):
+    verdict: GradeVerdictLiteral
+    resolved: bool
+    is_exact_best: bool = False
+    repeated_game_blunder: bool = False
+    candidate_uci: str | None = None
+    candidate_san: str | None = None
+    loss_vs_best_wp: float | None = None
+    grading_source: GradingSourceLiteral
+    feedback_title: str
+    feedback_body: str
+    nudge: str | None = None
+    best_move_uci: str | None = None
+    best_move_san: str | None = None
+    played_game_uci: str | None = None
+    played_game_san: str | None = None
+    best_line_san: list[str] = Field(default_factory=list)
+    visual_shapes: list[BoardVisualShapeRead] = Field(default_factory=list)
+    sparring_start_fen: str | None = None
+    sparring_start_wp_player: float | None = None
+
+
+class TrainingSummaryRead(BaseModel):
+    due_count: int = 0
+    review_due_count: int = 0
+    new_count: int = 0
+    learning_count: int = 0
+    review_count: int = 0
+    mastered_count: int = 0
+    practiced_today_count: int = 0
+    clean_solve_rate_pct: float | None = None
+
+
+class TrainingActiveFilterRead(BaseModel):
+    category: TrainingCategoryFilterLiteral = "all"
+    theme: str | None = None
+    theme_label: str | None = None
+
+
+class TrainingThemeCountRead(BaseModel):
+    theme_key: str
+    label: str
+    category: TrainingCategoryLiteral
+    due_count: int
+    total_count: int
+
+
+class TrainingDrillCardRead(BaseModel):
+    id: int
+    game_id: int
+    ply_number: int
+    move_number: int
+    fen_before: str
+    side_to_move: Literal["white", "black"]
+    last_move_uci: str | None = None
+    last_move_san: str | None = None
+    phase: GamePhase
+    category: TrainingCategoryLiteral
+    primary_theme: str
+    theme_label: str
+    theme_cue: str
+    hint_origin_square: str
+    study_guide_slug: str | None = None
+    is_multi_move: bool = False
+    expected_steps: int = 1
+    status: TrainingDrillStatusLiteral
+    due_at: datetime
+    interval_days: int
+    repetitions: int
+    attempts_count: int
+    opponent_username: str
+    game_played_at: datetime
+    opening_name: str | None = None
+    priority_reason: str
+
+
+class TrainingQueueResponse(BaseModel):
+    analyzed_games_count: int = 0
+    active_band: CoachingBandLiteral
+    active_band_label: str
+    summary: TrainingSummaryRead
+    active_filter: TrainingActiveFilterRead
+    available_themes: list[TrainingThemeCountRead] = Field(default_factory=list)
+    items: list[TrainingDrillCardRead] = Field(default_factory=list)
+
+
+class DrillAttemptRequest(BaseModel):
+    action: GradeActionLiteral = "attempt"
+    candidate_uci: str | None = Field(default=None, min_length=4, max_length=8)
+    step_index: int = Field(default=0, ge=0, le=1)
+    attempt_number: int = Field(default=1, ge=1, le=10)
+    hints_used: int = Field(default=0, ge=0, le=2)
+
+
+class DrillScheduleRead(BaseModel):
+    status: TrainingDrillStatusLiteral
+    interval_days: int
+    repetitions: int
+    due_at: datetime
+    requeue_in_session: bool = False
+
+
+class DrillGameContextRead(BaseModel):
+    game_id: int
+    ply_number: int
+    move_number: int
+    opponent_username: str
+    game_played_at: datetime
+    opening_name: str | None = None
+
+
+class DrillAttemptResponse(MoveGradeResponse):
+    drill_id: int
+    needs_next_step: bool = False
+    auto_opponent_reply_uci: str | None = None
+    auto_opponent_reply_san: str | None = None
+    next_step_fen: str | None = None
+    next_step_hint_origin_square: str | None = None
+    schedule: DrillScheduleRead | None = None
+    game_context: DrillGameContextRead
+
+
+class DismissDrillResponse(BaseModel):
+    drill_id: int
+    status: Literal["suspended"] = "suspended"
+
+
+class SparringStepRequest(BaseModel):
+    drill_id: int | None = Field(default=None, ge=1)
+    starting_fen: str = Field(..., min_length=10, max_length=128)
+    player_color: Literal["white", "black"]
+    start_wp_player: float = Field(..., ge=0.0, le=100.0)
+    moves_uci: list[str] = Field(default_factory=list, max_length=40)
+    player_move_uci: str | None = Field(default=None, min_length=4, max_length=8)
+    difficulty: SparringDifficultyLiteral = "match_level"
+    max_player_moves: int = Field(default=8, ge=4, le=10)
+    prior_worst_slip_move: int | None = Field(default=None, ge=1)
+
+
+class SparringStepResponse(BaseModel):
+    status: SparringStatusLiteral
+    difficulty: SparringDifficultyLiteral
+    calibrated_band: CoachingBandLiteral
+    player_moves_played: int
+    max_player_moves: int
+    player_move_san: str | None = None
+    player_move_loss_wp: float | None = None
+    player_move_slipped: bool = False
+    better_move_san: str | None = None
+    engine_move_uci: str | None = None
+    engine_move_san: str | None = None
+    moves_uci_after: list[str] = Field(default_factory=list)
+    fen_after: str
+    eval_cp_white: int | None = None
+    eval_mate_white: int | None = None
+    win_prob_player: float
+    is_terminal: bool = False
+    terminal_reason: TerminalReason | None = None
+    outcome_headline: str | None = None
+    outcome_summary: str | None = None
+    worst_slip_move_number: int | None = None
+
+
+class ThemeImpactItemRead(BaseModel):
+    theme_key: str
+    label: str
+    category: TrainingCategoryLiteral
+    metric_kind: ImpactMetricKindLiteral
+    higher_is_better: bool
+    drills_total: int
+    drills_practiced: int
+    drills_mastered: int
+    attempts_total: int
+    clean_solve_rate_pct: float | None = None
+    first_practiced_at: datetime
+    n_before: int
+    n_after: int
+    before_value: float | None = None
+    after_value: float | None = None
+    delta: float | None = None
+    status: ImpactStatusLiteral
+    confidence: ConfidenceLevel
+    verdict: ImpactVerdictLiteral
+    verdict_label: str
+    status_note: str
+    study_guide_slug: str | None = None
+    drilldown: GameDrilldownDescriptor | None = None
+
+
+class SuggestedTrainingThemeRead(BaseModel):
+    theme_key: str
+    label: str
+    category: TrainingCategoryLiteral
+    recent_games_affected: int
+    recent_window_games: int
+    drills_available: int
+    study_guide_slug: str | None = None
+
+
+class TrainingImpactResponse(BaseModel):
+    min_games_required: int = 10
+    analyzed_games_total: int = 0
+    practiced_themes_count: int = 0
+    mastered_drills_total: int = 0
+    themes: list[ThemeImpactItemRead] = Field(default_factory=list)
+    suggested_themes: list[SuggestedTrainingThemeRead] = Field(default_factory=list)

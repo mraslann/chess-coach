@@ -1,0 +1,475 @@
+"""Unit & DB tests for Spec 008 drill harvesting, deduplication, SAVEPOINT safety & SM-2."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import chess
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import (
+    Game,
+    GameAnalysisSummary,
+    GameErrorPattern,
+    GamePly,
+    LinkedAccount,
+    TrainingDrill,
+    User,
+)
+from app.training.harvester import (
+    DRILLS_HARVESTER_VERSION,
+    ensure_recent_drills_harvested,
+    extract_game_quiz_items,
+    harvest_drills_for_game,
+)
+from app.training.scheduler import (
+    apply_schedule_to_drill,
+    compute_sm2_update,
+    is_drill_actionable,
+    is_drill_review_due,
+    rank_drills_for_queue,
+)
+from app.training.themes import escape_like, format_theme_tags, parse_theme_tags
+
+
+def _seed_user_and_account(db: Session) -> tuple[User, LinkedAccount]:
+    user = User(slug="local", display_name="Local Player")
+    db.add(user)
+    db.flush()
+    acct = LinkedAccount(
+        user_id=user.id,
+        platform="chess.com",
+        normalized_username="tester",
+        display_username="Tester",
+    )
+    db.add(acct)
+    db.flush()
+    return user, acct
+
+
+def _seed_analyzed_game(
+    db: Session,
+    *,
+    user_id: int,
+    account_id: int,
+    ext_id: str,
+    played_at: datetime,
+    moves_san: list[str],
+    blunder_ply: int,
+    best_move_san: str,
+    best_line_san: list[str] | None = None,
+    wp_before_white: float = 58.0,
+    wp_after_white: float = 28.0,
+    eval_mate_before: int | None = None,
+    phase: str = "middlegame",
+    endgame_type: str = "Non-endgame",
+    opening_name: str = "London System",
+    patterns: list[tuple[int, str, str]] | None = None,
+    initial_fen: str | None = None,
+) -> Game:
+    game = Game(
+        user_id=user_id,
+        linked_account_id=account_id,
+        platform="chess.com",
+        external_game_id=ext_id,
+        external_url=f"https://www.chess.com/game/live/{ext_id}",
+        played_at=played_at,
+        time_class="rapid",
+        time_control="600",
+        rated=True,
+        rules="chess",
+        initial_fen=initial_fen,
+        player_color="white",
+        white_username="Tester",
+        white_rating=1510,
+        black_username="Opponent15",
+        black_rating=1505,
+        player_result="loss",
+        termination="resigned",
+        eco_code="D02",
+        opening_name=opening_name,
+        ply_count=len(moves_san),
+        pgn="1. d4 d5",
+        analysis_status="analyzed",
+    )
+    db.add(game)
+    db.flush()
+
+    summary = GameAnalysisSummary(
+        game_id=game.id,
+        engine_name="Stockfish 17.1",
+        analysis_depth=14,
+        multipv_count=3,
+        analyzed_at=played_at,
+        initial_eval_cp=20,
+        initial_eval_mate=eval_mate_before if blunder_ply == 1 else None,
+        initial_eval_win_prob_white=wp_before_white if blunder_ply == 1 else 52.0,
+        player_accuracy=76.5,
+        opening_accuracy=82.0,
+        endgame_accuracy=71.0 if endgame_type != "Non-endgame" else None,
+        endgame_entry_type=endgame_type,
+        endgame_final_type=endgame_type,
+        patterns_version=3,
+    )
+    db.add(summary)
+
+    board = chess.Board(initial_fen) if initial_fen else chess.Board()
+    for ply_num, san in enumerate(moves_san, start=1):
+        side = "white" if board.turn == chess.WHITE else "black"
+        mv = board.parse_san(san)
+        best_uci = mv.uci()
+        best_san = san
+        top_pvs = [
+            {
+                "rank": 1,
+                "move_uci": best_uci,
+                "move_san": best_san,
+                "san_line": [best_san],
+                "eval_cp": 20,
+                "eval_mate": None,
+                "eval_win_prob_white": 52.0,
+            }
+        ]
+        wp_loss = 0.0
+        classification = "best"
+        eval_wp = 52.0
+        eval_mate = None
+
+        if ply_num == blunder_ply - 1:
+            eval_wp = wp_before_white
+            eval_mate = eval_mate_before
+        elif ply_num == blunder_ply:
+            best_mv = board.parse_san(best_move_san)
+            best_uci = best_mv.uci()
+            best_san = board.san(best_mv)
+            san_line = best_line_san if best_line_san else [best_san]
+            top_pvs = [
+                {
+                    "rank": 1,
+                    "move_uci": best_uci,
+                    "move_san": best_san,
+                    "san_line": san_line,
+                    "eval_cp": None if eval_mate_before is not None else 110,
+                    "eval_mate": eval_mate_before,
+                    "eval_win_prob_white": wp_before_white,
+                }
+            ]
+            wp_loss = max(0.0, wp_before_white - wp_after_white)
+            classification = "blunder" if wp_loss >= 20.0 else "mistake"
+            eval_wp = wp_after_white
+
+        board.push(mv)
+        db.add(
+            GamePly(
+                game_id=game.id,
+                ply_number=ply_num,
+                side_to_move=side,
+                san=san,
+                uci=mv.uci(),
+                fen=board.fen(),
+                eval_cp=0,
+                eval_mate=eval_mate,
+                eval_win_prob_white=eval_wp,
+                win_prob_loss=wp_loss,
+                cpl=int(wp_loss * 5),
+                best_move_uci=best_uci,
+                best_move_san=best_san,
+                top_pvs=top_pvs,
+                phase=phase,
+                classification=classification,
+                is_critical=wp_loss >= 15.0,
+            )
+        )
+
+    for p_ply, p_kind, p_key in patterns or []:
+        db.add(
+            GameErrorPattern(
+                user_id=user_id,
+                linked_account_id=account_id,
+                game_id=game.id,
+                ply_number=p_ply,
+                pattern_kind=p_kind,
+                pattern_key=p_key,
+                phase=phase,
+                win_prob_loss=30.0,
+                classification="blunder",
+            )
+        )
+    db.flush()
+    return game
+
+
+def test_theme_tags_escaping_and_parsing() -> None:
+    assert escape_like("hung_piece%\\") == "hung\\_piece\\%\\\\"
+    tags = format_theme_tags("hung_piece", ["endgame:Rook", "hung_piece"])
+    assert tags == "|hung_piece|endgame:Rook|"
+    assert parse_theme_tags(tags) == ["hung_piece", "endgame:Rook"]
+
+
+def test_harvest_dedup_preserves_original_provenance_and_multi_theme(db_session: Session) -> None:
+    user, acct = _seed_user_and_account(db_session)
+    t1 = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    t2 = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+
+    # Game 1: blunder on ply 3 (1. e4 e5 2. Qh5?? instead of Nf3)
+    g1 = _seed_analyzed_game(
+        db_session,
+        user_id=user.id,
+        account_id=acct.id,
+        ext_id="g1",
+        played_at=t1,
+        moves_san=["e4", "e5", "Qh5", "Nc6"],
+        blunder_ply=3,
+        best_move_san="Nf3",
+        phase="endgame",
+        endgame_type="Rook",
+        patterns=[(3, "tactical_motif", "hung_piece")],
+    )
+    # Game 2: exact same fen_before + best_move_uci (duplicate position)
+    g2 = _seed_analyzed_game(
+        db_session,
+        user_id=user.id,
+        account_id=acct.id,
+        ext_id="g2",
+        played_at=t2,
+        moves_san=["e4", "e5", "Qh5", "Nc6"],
+        blunder_ply=3,
+        best_move_san="Nf3",
+        phase="endgame",
+        endgame_type="Rook",
+        patterns=[(3, "tactical_motif", "hung_piece")],
+    )
+    db_session.commit()
+
+    inserted_1 = harvest_drills_for_game(db_session, g1)
+    db_session.commit()
+    assert inserted_1 == 1
+
+    inserted_2 = harvest_drills_for_game(db_session, g2)
+    db_session.commit()
+    assert inserted_2 == 0
+
+    drills = db_session.scalars(select(TrainingDrill)).all()
+    assert len(drills) == 1
+    d = drills[0]
+    # P0-5: original provenance strictly preserved on dedup
+    assert d.game_id == g1.id
+    assert d.ply_number == 3
+    assert d.game_played_at == t1
+    # P0-1: multi-theme tags include BOTH hung_piece and endgame:Rook
+    assert d.primary_theme == "hung_piece"
+    assert "|hung_piece|" in d.theme_tags
+    assert "|endgame:Rook|" in d.theme_tags
+    assert g1.analysis_summary is not None
+    assert g1.analysis_summary.drills_harvested_version == DRILLS_HARVESTER_VERSION
+    assert g2.analysis_summary is not None
+    assert g2.analysis_summary.drills_harvested_version == DRILLS_HARVESTER_VERSION
+
+
+def test_harvest_detects_forced_two_move_tactical_sequence(db_session: Session) -> None:
+    user, acct = _seed_user_and_account(db_session)
+    # Back-rank mate in 2: doubled rooks on e1/e2 (Re8+ Rxe8 Rxe8#)
+    mate2_fen = "3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 25"
+    g = _seed_analyzed_game(
+        db_session,
+        user_id=user.id,
+        account_id=acct.id,
+        ext_id="mate2",
+        played_at=datetime(2026, 12, 10, tzinfo=UTC),
+        initial_fen=mate2_fen,
+        moves_san=["h3", "Kf8"],
+        blunder_ply=1,
+        best_move_san="Re8+",
+        best_line_san=["Re8+", "Rxe8", "Rxe8#"],
+        wp_before_white=100.0,
+        wp_after_white=50.0,
+        eval_mate_before=2,
+        phase="middlegame",
+        patterns=[(1, "tactical_motif", "missed_or_allowed_mate")],
+    )
+    db_session.commit()
+
+    assert harvest_drills_for_game(db_session, g) == 1
+    db_session.commit()
+
+    drill = db_session.scalar(select(TrainingDrill).where(TrainingDrill.game_id == g.id))
+    assert drill is not None
+    assert drill.is_multi_move is True
+    assert drill.best_line_uci == ["e2e8", "d8e8", "e1e8"]
+
+
+def test_quiz_extractor_garbage_time_filter_and_zero_spoiler_fields(db_session: Session) -> None:
+    user, acct = _seed_user_and_account(db_session)
+    # Already dead-lost before move (wp_before = 3.0) -> filtered as garbage time,
+    # triggering top-3 fallback when no non-garbage mistakes exist!
+    g = _seed_analyzed_game(
+        db_session,
+        user_id=user.id,
+        account_id=acct.id,
+        ext_id="garbage",
+        played_at=datetime(2026, 12, 10, tzinfo=UTC),
+        moves_san=["e4", "e5", "Qh5", "Nc6"],
+        blunder_ply=3,
+        best_move_san="Nf3",
+        wp_before_white=3.0,
+        wp_after_white=0.0,
+    )
+    # Force win_prob_loss >= 10 on ply 3 to test garbage-time fallback
+    ply3 = next(p for p in g.plies if p.ply_number == 3)
+    ply3.win_prob_loss = 15.0
+    ply3.classification = "mistake"
+    db_session.commit()
+
+    quiz = extract_game_quiz_items(
+        game=g,
+        plies=list(g.plies),
+        patterns=list(g.error_patterns),
+        summary=g.analysis_summary,
+    )
+    assert quiz.total_items == 1
+    item = quiz.items[0]
+    assert item.ply_number == 3
+    assert item.hint_origin_square == "g1"  # Nf3 starts on g1
+    # Strict zero-spoiler schema check
+    dumped = item.model_dump()
+    assert "best_move_uci" not in dumped
+    assert "best_move_san" not in dumped
+    assert "history_uci_to_pre_move" not in dumped
+    assert "is_multi_move" not in dumped
+
+
+def test_ensure_recent_drills_harvested_is_idempotent_on_repeated_calls(
+    db_session: Session,
+) -> None:
+    user, acct = _seed_user_and_account(db_session)
+    _seed_analyzed_game(
+        db_session,
+        user_id=user.id,
+        account_id=acct.id,
+        ext_id="idem1",
+        played_at=datetime(2026, 12, 10, tzinfo=UTC),
+        moves_san=["d4", "d5", "Qd3", "Nf6"],
+        blunder_ply=3,
+        best_move_san="Bf4",
+        phase="opening",
+    )
+    db_session.commit()
+
+    first = ensure_recent_drills_harvested(db_session, user_id=user.id)
+    second = ensure_recent_drills_harvested(db_session, user_id=user.id)
+    assert first == 1
+    assert second == 0
+
+
+def test_sm2_schedule_progression_and_actionable_due_count(db_session: Session) -> None:
+    now = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)
+
+    # Clean solve ladder: 1d -> 3d -> 7d -> 14d (mastered) -> 30d+
+    u1 = compute_sm2_update(
+        current_interval_days=0,
+        current_ease_factor=2.5,
+        current_repetitions=0,
+        outcome="solved",
+        now=now,
+    )
+    assert (u1.interval_days, u1.status, u1.repetitions) == (1, "learning", 1)
+
+    u2 = compute_sm2_update(
+        current_interval_days=u1.interval_days,
+        current_ease_factor=u1.ease_factor,
+        current_repetitions=u1.repetitions,
+        outcome="solved",
+        now=now,
+    )
+    assert (u2.interval_days, u2.status, u2.repetitions) == (3, "review", 2)
+
+    u3 = compute_sm2_update(
+        current_interval_days=u2.interval_days,
+        current_ease_factor=u2.ease_factor,
+        current_repetitions=u2.repetitions,
+        outcome="solved",
+        now=now,
+    )
+    assert (u3.interval_days, u3.status, u3.repetitions) == (7, "review", 3)
+
+    u4 = compute_sm2_update(
+        current_interval_days=u3.interval_days,
+        current_ease_factor=u3.ease_factor,
+        current_repetitions=u3.repetitions,
+        outcome="solved",
+        now=now,
+    )
+    assert (u4.interval_days, u4.status, u4.repetitions) == (14, "mastered", 4)
+
+    u5 = compute_sm2_update(
+        current_interval_days=u4.interval_days,
+        current_ease_factor=u4.ease_factor,
+        current_repetitions=u4.repetitions,
+        outcome="solved",
+        now=now,
+    )
+    assert u5.interval_days >= 30 and u5.status == "mastered"
+
+    # Hinted / playable -> 1d learning, does not reset mastery repetitions to 0
+    uh = compute_sm2_update(
+        current_interval_days=7,
+        current_ease_factor=2.5,
+        current_repetitions=3,
+        outcome="hinted",
+        now=now,
+    )
+    assert (uh.interval_days, uh.status, uh.repetitions, uh.requeue_in_session) == (
+        1,
+        "learning",
+        3,
+        False,
+    )
+
+    # Failed / revealed -> rep=0, 1d learning, requeue_in_session=True
+    uf = compute_sm2_update(
+        current_interval_days=7,
+        current_ease_factor=2.5,
+        current_repetitions=3,
+        outcome="failed",
+        now=now,
+    )
+    assert (uf.interval_days, uf.status, uf.repetitions, uf.requeue_in_session) == (
+        1,
+        "learning",
+        0,
+        True,
+    )
+
+    # Verify actionable due_count vs review_due_count + queue ordering
+    user, acct = _seed_user_and_account(db_session)
+    g = _seed_analyzed_game(
+        db_session,
+        user_id=user.id,
+        account_id=acct.id,
+        ext_id="sched1",
+        played_at=now - timedelta(days=2),
+        moves_san=["e4", "e5", "Qh5", "Nc6"],
+        blunder_ply=3,
+        best_move_san="Nf3",
+    )
+    db_session.commit()
+    harvest_drills_for_game(db_session, g, now=now)
+    db_session.commit()
+
+    drill = db_session.scalar(select(TrainingDrill))
+    assert drill is not None
+    assert is_drill_actionable(drill, now) is True
+    assert is_drill_review_due(drill, now) is False  # new != review due
+
+    apply_schedule_to_drill(drill, outcome="solved", now=now)
+    assert is_drill_actionable(drill, now) is False  # scheduled tomorrow
+    assert is_drill_actionable(drill, now + timedelta(days=2)) is True
+    assert is_drill_review_due(drill, now + timedelta(days=2)) is True
+    ranked = rank_drills_for_queue(
+        [drill],
+        now=now + timedelta(days=2),
+        recent_game_ids={g.id},
+        active_recent_themes=set(),
+    )
+    assert [d.id for d in ranked] == [drill.id]

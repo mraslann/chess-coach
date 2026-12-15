@@ -91,6 +91,12 @@ class User(Base):
     error_patterns: Mapped[list[GameErrorPattern]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    training_drills: Mapped[list[TrainingDrill]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    training_attempts: Mapped[list[TrainingAttempt]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class LinkedAccount(Base):
@@ -141,6 +147,12 @@ class LinkedAccount(Base):
         back_populates="linked_account", cascade="all, delete-orphan"
     )
     error_patterns: Mapped[list[GameErrorPattern]] = relationship(
+        back_populates="linked_account", cascade="all, delete-orphan"
+    )
+    training_drills: Mapped[list[TrainingDrill]] = relationship(
+        back_populates="linked_account", cascade="all, delete-orphan"
+    )
+    training_attempts: Mapped[list[TrainingAttempt]] = relationship(
         back_populates="linked_account", cascade="all, delete-orphan"
     )
 
@@ -313,6 +325,11 @@ class Game(Base):
         back_populates="game",
         cascade="all, delete-orphan",
         order_by="(GameErrorPattern.ply_number, GameErrorPattern.id)",
+    )
+    training_drills: Mapped[list[TrainingDrill]] = relationship(
+        back_populates="game",
+        cascade="all, delete-orphan",
+        order_by="TrainingDrill.ply_number",
     )
 
 
@@ -597,6 +614,10 @@ class GameAnalysisSummary(Base):
             "patterns_version IS NULL OR patterns_version >= 1",
             name="ck_game_analysis_summaries_patterns_version",
         ),
+        CheckConstraint(
+            "drills_harvested_version IS NULL OR drills_harvested_version >= 1",
+            name="ck_game_analysis_summaries_drills_harvested_version",
+        ),
         Index(
             "ix_game_analysis_summaries_endgame_entry_type",
             "endgame_entry_type",
@@ -605,6 +626,11 @@ class GameAnalysisSummary(Base):
         Index(
             "ix_game_analysis_summaries_endgame_final_type",
             "endgame_final_type",
+            "game_id",
+        ),
+        Index(
+            "ix_game_analysis_summaries_drills_harvested_ver",
+            "drills_harvested_version",
             "game_id",
         ),
     )
@@ -660,6 +686,7 @@ class GameAnalysisSummary(Base):
     positional_leak_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     calculation_error_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     patterns_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    drills_harvested_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     game: Mapped[Game] = relationship(back_populates="analysis_summary")
 
@@ -941,6 +968,213 @@ class CoachingMessage(Base):
 
     thread: Mapped[CoachingThread] = relationship(back_populates="messages")
     linked_account: Mapped[LinkedAccount] = relationship(back_populates="coaching_messages")
+
+
+class TrainingDrill(Base):
+    """Persisted personal spaced-repetition mistake drill card (Spec 008)."""
+
+    __tablename__ = "training_drills"
+    __table_args__ = (
+        UniqueConstraint("game_id", "ply_number", name="uq_training_drills_game_ply"),
+        Index("ix_training_drills_user_status_due", "user_id", "status", "due_at"),
+        Index(
+            "ix_training_drills_user_category_due",
+            "user_id",
+            "category",
+            "status",
+            "due_at",
+        ),
+        Index(
+            "ix_training_drills_user_theme_due",
+            "user_id",
+            "primary_theme",
+            "status",
+            "due_at",
+        ),
+        Index(
+            "ix_training_drills_user_game_played_at",
+            "user_id",
+            desc("game_played_at"),
+            desc("id"),
+        ),
+        Index("ix_training_drills_user_fen_best", "user_id", "fen_before", "best_move_uci"),
+        CheckConstraint("ply_number >= 1", name="ck_training_drills_ply_number"),
+        CheckConstraint(
+            "side_to_move IN ('white', 'black')",
+            name="ck_training_drills_side_to_move",
+        ),
+        CheckConstraint(
+            "win_prob_white_before >= 0.0 AND win_prob_white_before <= 100.0",
+            name="ck_training_drills_wp_white_before",
+        ),
+        CheckConstraint(
+            "win_prob_loss >= 0.0 AND win_prob_loss <= 100.0",
+            name="ck_training_drills_win_prob_loss",
+        ),
+        CheckConstraint(
+            "classification IN ('blunder', 'mistake', 'missed_opportunity')",
+            name="ck_training_drills_classification",
+        ),
+        CheckConstraint(
+            "phase IN ('opening', 'middlegame', 'endgame')",
+            name="ck_training_drills_phase",
+        ),
+        CheckConstraint(
+            "category IN ('tactics', 'strategic', 'endgames', 'openings')",
+            name="ck_training_drills_category",
+        ),
+        CheckConstraint(
+            "status IN ('new', 'learning', 'review', 'mastered', 'suspended')",
+            name="ck_training_drills_status",
+        ),
+        CheckConstraint("interval_days >= 0", name="ck_training_drills_interval_days"),
+        CheckConstraint(
+            "ease_factor >= 1.3 AND ease_factor <= 3.0",
+            name="ck_training_drills_ease_factor",
+        ),
+        CheckConstraint("repetitions >= 0", name="ck_training_drills_repetitions"),
+        CheckConstraint("attempts_count >= 0", name="ck_training_drills_attempts_count"),
+        CheckConstraint("clean_solves_count >= 0", name="ck_training_drills_clean_solves_count"),
+        CheckConstraint(
+            "last_result IS NULL OR last_result IN "
+            "('solved', 'playable', 'hinted', 'failed', 'revealed')",
+            name="ck_training_drills_last_result",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    linked_account_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("linked_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    game_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ply_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    fen_before: Mapped[str] = mapped_column(String(128), nullable=False)
+    side_to_move: Mapped[str] = mapped_column(String(8), nullable=False)
+    last_move_uci: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    last_move_san: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    played_uci: Mapped[str] = mapped_column(String(16), nullable=False)
+    played_san: Mapped[str] = mapped_column(String(24), nullable=False)
+    best_move_uci: Mapped[str] = mapped_column(String(16), nullable=False)
+    best_move_san: Mapped[str] = mapped_column(String(24), nullable=False)
+    best_line_san: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    best_line_uci: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    top_pvs_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    refutation_uci: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    eval_cp_before: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    eval_mate_before: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    win_prob_white_before: Mapped[float] = mapped_column(Float, nullable=False)
+    win_prob_loss: Mapped[float] = mapped_column(Float, nullable=False)
+    classification: Mapped[str] = mapped_column(String(24), nullable=False)
+    phase: Mapped[str] = mapped_column(String(16), nullable=False)
+    is_multi_move: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    category: Mapped[str] = mapped_column(String(24), nullable=False)
+    primary_theme: Mapped[str] = mapped_column(String(96), nullable=False)
+    secondary_themes: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    theme_tags: Mapped[str] = mapped_column(String(512), nullable=False)
+    game_played_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    opponent_username: Mapped[str] = mapped_column(String(100), nullable=False)
+    opening_family_key: Mapped[str | None] = mapped_column(String(96), nullable=True)
+
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="new", server_default="new"
+    )
+    due_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    interval_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    ease_factor: Mapped[float] = mapped_column(
+        Float, nullable=False, default=2.5, server_default="2.5"
+    )
+    repetitions: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    attempts_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    clean_solves_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    last_result: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    last_practiced_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="training_drills")
+    linked_account: Mapped[LinkedAccount] = relationship(back_populates="training_drills")
+    game: Mapped[Game] = relationship(back_populates="training_drills")
+    attempts: Mapped[list[TrainingAttempt]] = relationship(
+        back_populates="drill",
+        cascade="all, delete-orphan",
+        order_by="TrainingAttempt.attempted_at",
+    )
+
+
+class TrainingAttempt(Base):
+    """Immutable append-only attempt & sparring history powering Verified Improvement (Spec 008)."""
+
+    __tablename__ = "training_attempts"
+    __table_args__ = (
+        Index(
+            "ix_training_attempts_user_theme_mode_at",
+            "user_id",
+            "mode",
+            "primary_theme",
+            "attempted_at",
+        ),
+        Index("ix_training_attempts_user_at", "user_id", desc("attempted_at")),
+        Index("ix_training_attempts_drill_at", "drill_id", desc("attempted_at")),
+        CheckConstraint("mode IN ('drill', 'sparring')", name="ck_training_attempts_mode"),
+        CheckConstraint(
+            "verdict IN ('solved', 'playable', 'hinted', 'failed', 'revealed', "
+            "'sparring_converted', 'sparring_held', 'sparring_slipped')",
+            name="ck_training_attempts_verdict",
+        ),
+        CheckConstraint("hints_used >= 0", name="ck_training_attempts_hints_used"),
+        CheckConstraint(
+            "win_prob_loss_vs_best IS NULL OR "
+            "(win_prob_loss_vs_best >= 0.0 AND win_prob_loss_vs_best <= 100.0)",
+            name="ck_training_attempts_wp_loss",
+        ),
+        CheckConstraint(
+            "sparring_moves_count IS NULL OR sparring_moves_count >= 0",
+            name="ck_training_attempts_sparring_moves",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    linked_account_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("linked_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    drill_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("training_drills.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="drill", server_default="drill"
+    )
+    primary_theme: Mapped[str] = mapped_column(String(96), nullable=False)
+    theme_tags: Mapped[str] = mapped_column(String(512), nullable=False)
+    candidate_uci: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    verdict: Mapped[str] = mapped_column(String(24), nullable=False)
+    hints_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    win_prob_loss_vs_best: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sparring_moves_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attempted_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now, index=True
+    )
+
+    user: Mapped[User] = relationship(back_populates="training_attempts")
+    linked_account: Mapped[LinkedAccount] = relationship(back_populates="training_attempts")
+    drill: Mapped[TrainingDrill] = relationship(back_populates="attempts")
 
 
 @event.listens_for(Game, "before_insert")
