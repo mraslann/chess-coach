@@ -37,14 +37,12 @@ Returns the spoiler-safe chronological list of key mistakes for an analyzed game
           "theme_key": "hung_piece",
           "theme_label": "Undefended piece",
           "theme_cue": "Run a quick Checks-Captures-Threats scan on your destination square and any piece your move stops defending.",
-          "hint_origin_square": "d4",
-          "is_multi_move": false,
-          "history_uci_to_pre_move": ["d2d4", "d7d5", "..."]
+          "hint_origin_square": "d4"
         }
       ]
     }
     ```
-    *Strict Zero-Spoiler Invariant*: `best_move_uci`, `best_move_san`, `best_line_san`, `played_uci`, `eval_cp_before`, and answer arrows are NEVER present in `GameQuizResponse`.
+    *Strict Zero-Spoiler Invariant*: `best_move_uci`, `best_move_san`, `best_line_san`, `played_uci`, `eval_cp_before`, and answer arrows are NEVER present in `GameQuizResponse`. (Note: `is_multi_move` and `history_uci_to_pre_move` are intentionally omitted — Game Quiz items are single-move fixes and the server reconstructs full move history directly from persisted `game_plies` when grading.)
   - `404 Not Found`: Game does not exist for this user.
   - `409 Conflict`: Game is not yet analyzed (`analysis_status != "analyzed"`).
 
@@ -62,7 +60,7 @@ Grades a user's candidate move (or explicit reveal) for a specific mistake ply i
     "hints_used": 0
   }
   ```
-  - `action`: `"attempt" | "reveal"` (`candidate_uci` required when `action == "attempt"`, omitted when `action == "reveal"`).
+  - `action`: `"attempt" | "accept_playable" | "reveal"` (`candidate_uci` required when `action` is `"attempt"` or `"accept_playable"`, omitted when `action == "reveal"`).
   - `attempt_number`: `int` (`>= 1`, `<= 10`, default `1`).
   - `hints_used`: `int` (`>= 0`, `<= 2`, default `0`).
 - **Responses**:
@@ -93,7 +91,7 @@ Grades a user's candidate move (or explicit reveal) for a specific mistake ply i
       "sparring_start_wp_player": 64.2
     }
     ```
-    *Strict Non-Spoiler First-Miss Guarantee*: When `verdict == "missed"` and `resolved == false` (i.e., `attempt_number == 1` and `action == "attempt"`), `best_move_uci`, `best_move_san`, `best_line_san`, `visual_shapes`, and `sparring_start_fen` are ALL `null` / `[]`. Only `nudge`, `feedback_title`, `feedback_body`, `repeated_game_blunder`, and `candidate_san` are returned!
+    *Strict Zero-Spoiler Unresolved Guarantee*: Whenever `resolved == false` (BOTH 1st `missed` attempt AND unaccepted `playable` attempt), `best_move_uci`, `best_move_san`, `best_line_san`, `visual_shapes`, `sparring_start_fen`, and `sparring_start_wp_player` are ALL `null` / `[]`. Only `nudge`, `feedback_title`, `feedback_body`, `repeated_game_blunder`, and `candidate_san` are returned! Sending `action: "accept_playable"` (or solving / 2nd miss / `action: "reveal"`) sets `resolved: true` and reveals the best move, arrows, and sparring entry FEN.
   - `404 Not Found`: Game or ply not found.
   - `422 Unprocessable Content`: Illegal UCI move or invalid payload.
   - `503 Service Unavailable`: Local Stockfish unavailable/timed out on an off-PV move (retryable).
@@ -119,7 +117,8 @@ Harvests unharvested recent/theme-matching analyzed games (zero Stockfish, bound
       "active_band": "club",
       "active_band_label": "Club (1400–1799)",
       "summary": {
-        "due_count": 14,
+        "due_count": 52,
+        "review_due_count": 14,
         "new_count": 38,
         "learning_count": 6,
         "review_count": 8,
@@ -173,7 +172,10 @@ Harvests unharvested recent/theme-matching analyzed games (zero Stockfish, bound
       ]
     }
     ```
-    *Zero-Spoiler Invariant*: `TrainingDrillCardRead` NEVER includes `best_move_uci`, `best_move_san`, `best_line_uci`, `best_line_san`, `played_uci`, or `top_pvs_json`.
+    *Zero-Spoiler & Count Semantics*:
+    - `TrainingDrillCardRead` NEVER includes `best_move_uci`, `best_move_san`, `best_line_uci`, `best_line_san`, `played_uci`, or `top_pvs_json`.
+    - `due_count` strictly equals ALL currently actionable drills (`status == 'new'` OR `(status IN ('learning', 'review', 'mastered') AND due_at <= now)`), matching the queue served by `GET /api/training/queue`; `review_due_count` counts strictly due spaced-repetition reviews (`status != 'new' AND due_at <= now`). The caught-up empty state gates strictly on `due_count == 0`.
+    - `Game.opening_name` is joined in the same SQL query (zero N+1 queries). Category filters are inclusive of `theme_tags` (`category=endgames` matches `category == 'endgames' OR theme_tags LIKE '%|endgame:%' ESCAPE '\\'`).
 
 ### 2.2 `POST /api/training/drills/{drill_id}/attempt`
 
@@ -206,6 +208,7 @@ Grades a player's move (single-move OR step 1/step 2 of a 2-move forced tactical
       "auto_opponent_reply_uci": null,
       "auto_opponent_reply_san": null,
       "next_step_fen": null,
+      "next_step_hint_origin_square": null,
       "is_exact_best": true,
       "repeated_game_blunder": false,
       "candidate_uci": "d4e5",
@@ -243,8 +246,10 @@ Grades a player's move (single-move OR step 1/step 2 of a 2-move forced tactical
       }
     }
     ```
-    *Note for 2-move drill step 0*: When `is_multi_move == true`, `step_index == 0`, and `candidate_uci == best_line_uci[0]`, the response returns `resolved: false`, `needs_next_step: true`, `auto_opponent_reply_uci: best_line_uci[1]`, `auto_opponent_reply_san`, and `next_step_fen` (board after `m1 + opp1`), WITHOUT finalizing SM-2 until `step_index == 1` resolves!
-    *Note for `playable`*: On `verdict == "playable"` during `action == "attempt"`, `resolved: false` so the user can either try again for the sharper move OR send `action: "accept_playable"` to accept the solid move (`interval_days = 1`, `status = "learning"`).
+    *2-Move Forced Sequence Contract (`step_index == 0` & `step_index == 1`)*:
+    - On `step_index == 0`: When `is_multi_move == true` and `candidate_uci == best_line_uci[0]`, the response returns `resolved: false`, `needs_next_step: true`, `auto_opponent_reply_uci: best_line_uci[1]`, `auto_opponent_reply_san`, `next_step_fen` (board after `m1 + opp1`), and `next_step_hint_origin_square: best_line_uci[2][:2]`, WITHOUT finalizing SM-2 until `step_index == 1` resolves.
+    - On `step_index == 1`: The active board is strictly `next_step_fen` (NEVER `fen_before`); NEVER use `drill.top_pvs_json` for fast-path (fast-path matches ONLY `candidate_uci == best_line_uci[2]` or immediate checkmate on `next_step_fen`, else live `InteractivePositionEvaluator`); decrement pre-move mate guards by 1 full move (`eval_mate_before == ±2` → mate-in-1 guard on `next_step_fen`); `best_move_uci`, `best_move_san`, `best_line_san`, `visual_shapes`, `action="reveal"`, and `sparring_start_fen` target `best_line_uci[2]` on `next_step_fen` (never move-1 `played_uci`/`refutation_uci` arrows); and `repeated_game_blunder` is always `false`.
+    - *Zero-Spoiler Unresolved Rule*: Whenever `resolved == false` (1st `missed`, unaccepted `playable`, or `needs_next_step == true`), `best_move_uci`, `best_move_san`, `best_line_san`, `visual_shapes`, `sparring_start_fen`, and `sparring_start_wp_player` MUST ALL be `null` / `[]`. Sending `action: "accept_playable"` accepts a `playable` move (`interval_days = 1`, `status = "learning"`) and resolves cleanly.
   - `404 Not Found`: Drill not found for this user.
   - `422 Unprocessable Content`: Illegal UCI move or invalid step.
   - `503 Service Unavailable`: Local Stockfish unavailable on an off-PV move (SM-2 untouched).
@@ -310,6 +315,9 @@ Stateless, bounded interactive sparring step against local Stockfish (`match_lev
     ```
   - `422 Unprocessable Content`: Invalid FEN, illegal move, or turn mismatch.
   - `503 Service Unavailable`: Local Stockfish unavailable/timed out.
+- **Engine Call Budget & Disconnect Safety**:
+  - When `player_move_uci` is supplied, at most 1 pre-move baseline search (`depth=min(10, interactive_depth), multipv=1`, skipped when `player_move_uci is None`) + 1 post-move eval/reply search (`BAND_DEPTH, multipv=5` for `match_level` or `depth=min(14, interactive_depth), multipv=1` for `full`; zero calls on terminal positions).
+  - Both calls pass `is_disconnected=request.is_disconnected`; a `None` return aborts cleanly without persisting a `TrainingAttempt` or raising an error.
 
 ---
 
@@ -350,7 +358,13 @@ Returns per-theme practice progress paired with strictly sample-guarded Before v
           "verdict": "improving",
           "verdict_label": "Verified improvement",
           "status_note": "Dropped from 20.8% (n=48) to 12.5% (n=16) since Dec 1.",
-          "study_guide_slug": "checks-captures-threats"
+          "study_guide_slug": "checks-captures-threats",
+          "drilldown": {
+            "label": "16 games: Left a piece undefended",
+            "expected_count": 16,
+            "analyzed_only": true,
+            "tactical_motif": "hung_piece"
+          }
         },
         {
           "theme_key": "endgame:Rook",
@@ -374,7 +388,13 @@ Returns per-theme practice progress paired with strictly sample-guarded Before v
           "verdict": "collecting",
           "verdict_label": "Collecting live games",
           "status_note": "Collecting live games (3/10 analyzed Rook endgames since Dec 11).",
-          "study_guide_slug": "endgame-rook"
+          "study_guide_slug": "endgame-rook",
+          "drilldown": {
+            "label": "22 Rook endgames",
+            "expected_count": 22,
+            "analyzed_only": true,
+            "endgame_type": "Rook"
+          }
         }
       ],
       "suggested_themes": [
@@ -390,6 +410,13 @@ Returns per-theme practice progress paired with strictly sample-guarded Before v
       ]
     }
     ```
+    *Field & Honesty Rules (`ThemeImpactItemRead`)*:
+    - `verdict`: `"collecting" | "insufficient_baseline" | "improving" | "steady" | "needs_work"`.
+    - Meaningful-change deadband: `±2.0` percentage points (favorable change `>= 2.0` → `"improving"`; unfavorable change `>= 2.0` → `"needs_work"`; within `(-2.0, +2.0)` → `"steady"` / `"Holding steady"`).
+    - Within `verdict == "improving"`: `n_eff = min(n_before, n_after)` in `10..14` (`confidence = "low"`) → `"Early improvement"`; `n_eff >= 15` (`confidence in ("moderate", "high")`) → `"Verified improvement"`.
+    - `drilldown`: `GameDrilldownDescriptor | null` (exact single-filter descriptor for `"Review games"`, `null` only if unmapped).
+    - `error_nature` themes (`one_move_tactical_oversight`, `deeper_calculation_error`, `quiet_positional_leak`) use `metric_kind = "motif_game_rate_pct"` over `game_error_patterns` (`pattern_kind = 'error_nature'`).
+    - Multi-theme attribution: EVERY canonical theme in `training_drills.theme_tags` and `training_attempts.theme_tags` is credited. The `100`-game `Before` cap applies strictly AFTER filtering to each theme's eligible denominator games.
 
 ---
 
@@ -399,7 +426,8 @@ Extend `tool_query_player_patterns` (`backend/app/coaching/tools.py`) by adding 
 
 ```json
 "training": {
-  "due_drills_count": 14,
+  "due_drills_count": 52,
+  "review_due_count": 14,
   "practiced_drills_count": 18,
   "mastered_drills_count": 11,
   "recent_attempts_7d": 23,
@@ -417,6 +445,7 @@ Extend `tool_query_player_patterns` (`backend/app/coaching/tools.py`) by adding 
       "delta": -8.3,
       "status": "ok",
       "confidence": "moderate",
+      "verdict": "improving",
       "verdict_label": "Verified improvement"
     }
   ]

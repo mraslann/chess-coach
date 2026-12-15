@@ -74,7 +74,7 @@ Persists harvested personal mistake positions from the player's own analyzed gam
 | `category` | `String(24)` | `False` | — | `'tactics' \| 'strategic' \| 'endgames' \| 'openings'` (`ck_training_drills_category`) |
 | `primary_theme` | `String(96)` | `False` | — | Canonical theme key (see Taxonomy section below) |
 | `secondary_themes` | `JSON` | `False` | `[]` | JSON list of additional matching theme keys on this ply |
-| `theme_tags` | `String(255)` | `False` | — | Pipe-delimited exact match string `\|<primary>\|<sec1>\|...\|` for portable SQLite + Postgres theme filtering |
+| `theme_tags` | `String(512)` | `False` | — | Pipe-delimited exact match string `\|<primary>\|<sec1>\|...\|` for portable SQLite + Postgres theme filtering (all `LIKE` queries MUST escape `_`, `%`, `\` with `ESCAPE '\\'`) |
 | `game_played_at` | `UTCDateTime` | `False` | — | Denormalized `games.played_at` for fast recency sorting |
 | `opponent_username` | `String(100)` | `False` | — | Denormalized opponent handle for provenance display |
 | `opening_family_key` | `String(96)` | `True` | `None` | Denormalized `games.opening_family_key` |
@@ -114,7 +114,8 @@ Immutable append-only history of drill submissions, reveals, and completed sparr
 | `linked_account_id` | `Integer` | `False` | — | `FK linked_accounts.id ON DELETE CASCADE`, indexed |
 | `drill_id` | `Integer` | `False` | — | `FK training_drills.id ON DELETE CASCADE`, indexed |
 | `mode` | `String(16)` | `False` | `'drill'` | `'drill' \| 'sparring'` (`ck_training_attempts_mode`) |
-| `primary_theme` | `String(96)` | `False` | — | Snapshotted theme key from parent drill for fast `MIN(attempted_at)` grouping |
+| `primary_theme` | `String(96)` | `False` | — | Snapshotted primary theme key from parent drill |
+| `theme_tags` | `String(512)` | `False` | — | Snapshotted pipe-delimited `theme_tags` (`\|<primary>\|<sec1>\|...\|`) from parent drill so `impact.py` credits EVERY matching theme for `first_practiced_at` and solve rate |
 | `candidate_uci` | `String(16)` | `True` | `None` | Submitted move UCI (`None` for reveal or sparring completion) |
 | `verdict` | `String(16)` | `False` | — | `'solved' \| 'playable' \| 'hinted' \| 'failed' \| 'revealed' \| 'sparring_converted' \| 'sparring_held' \| 'sparring_slipped'` (`ck_training_attempts_verdict`) |
 | `hints_used` | `Integer` | `False` | `0` | `>= 0` (`ck_training_attempts_hints_used`) |
@@ -160,7 +161,9 @@ Every drill is assigned a deterministic `category`, `primary_theme`, and `second
 - `primary_theme = "hung_piece"`
 - `secondary_themes = ["endgame:Rook"]`
 - `theme_tags = "|hung_piece|endgame:Rook|"`
-- Filtering `?theme=hung_piece` OR `?theme=endgame:Rook` finds this drill via `theme_tags LIKE '%|<theme>|%'`.
+- Filtering `?theme=hung_piece` OR `?theme=endgame:Rook` finds this drill via `theme_tags LIKE '%|<escaped_theme>|%' ESCAPE '\\'` (escaping `_`, `%`, `\` so underscores in motif keys like `hung_piece` match literally).
+- Category filters are inclusive of multi-theme tags (e.g., `category=endgames` matches `category == 'endgames' OR theme_tags LIKE '%|endgame:%' ESCAPE '\\'`).
+- On `training_attempts`, `theme_tags` is snapshotted identically so `impact.py` credits EVERY canonical theme in `theme_tags` for `first_practiced_at`, `drills_total`, `drills_practiced`, `drills_mastered`, `attempts_total`, and `clean_solve_rate_pct`.
 
 ---
 

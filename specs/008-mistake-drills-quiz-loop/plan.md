@@ -82,7 +82,9 @@ frontend/src/
 │   └── navigation.ts                        # Extend AppNavState with tab="train", trainCategory, trainTheme, gamePly (?ply=N)
 ├── components/
 │   ├── TopStudioBar.tsx                     # Add 4th tab "Train" + mobile 375px fit tightening
-│   ├── BoardStage.tsx                       # Add "Quiz me" toggle, spoiler-free Quiz overlay/panel, ?ply=N exact-ply landing, optional Quiz sparring
+│   ├── BoardStage.tsx                       # Add "Quiz me" toggle, omit EvalBar on unsolved quiz, clear onLiveCoachContextChange(null) while unsolved, ?ply=N exact-ply landing, optional Quiz sparring
+│   ├── coach/
+│   │   └── FloatingCoachDrawer.tsx          # Extend to accept lightweight drill-anchored game context (game_id, anchor_ply, anchor_label, variation_moves_uci) + programmatic gameOpenRequest when activeTab === "train"
 │   ├── overview/
 │   │   └── HabitsView.tsx                   # Add quiet "Practice" / "Drill" launcher button on Tactical, Strategic, and Endgame Playbook rows
 │   ├── study/
@@ -103,6 +105,6 @@ frontend/src/
 
 1. **Phase 1 — Foundation & Schema (`0008_mistake_drills_loop`)**: ORM models (`TrainingDrill`, `TrainingAttempt`, `GameAnalysisSummary.drills_harvested_version`), Pydantic schemas, and reversible Alembic migration `0008`.
 2. **Phase 2 — Core Deterministic Domain (`backend/app/training/`)**: Build and unit-test `themes.py`, `harvester.py`, `scheduler.py`, `grader.py`, `sparring.py`, and `impact.py` (TDD-first). Hook `harvest_drills_for_game()` into `pipeline.py` and `training` summary into `coaching/tools.py`.
-3. **Phase 3 — REST API & Integration Tests (`backend/app/api/training.py`)**: Expose all 7 endpoints, verify zero-spoiler invariants, MultiPV fast-path, live Stockfish grading & sparring, 5,000-game performance, and live PostgreSQL 16 migration + cascade unlink.
-4. **Phase 4 — Frontend Navigation, "Quiz Me" & `Train` Workspace**: Extend `types.ts`, `client.ts`, `navigation.ts`, `TopStudioBar.tsx`; implement `GameQuizPanel` inside `BoardStage.tsx`; build `TrainView`, `DrillBoardStage`, `SparringOverlay`, and `VerifiedImpactSection`; wire 1-click launchers from `HabitsView`, `StudyView`/`InteractiveStudyBoard`, and `"Open in Games"` / `"Ask coach"`.
+3. **Phase 3 — REST API & Integration Tests (`backend/app/api/training.py`)**: Expose all 7 endpoints, verify zero-spoiler invariants (both 1st miss AND unaccepted playable), MultiPV fast-path, `step_index = 1` contract, concurrent `SAVEPOINT` harvest idempotency, live Stockfish grading & sparring, 5,000-game performance, and live PostgreSQL 16 migration + cascade unlink.
+4. **Phase 4 — Frontend Navigation, "Quiz Me", `FloatingCoachDrawer` & `Train` Workspace**: Extend `types.ts`, `client.ts`, `navigation.ts`, `TopStudioBar.tsx`, and `FloatingCoachDrawer.tsx` (drill-anchored game context + `gameOpenRequest`); implement `GameQuizPanel` inside `BoardStage.tsx` (omitting `<EvalBar />` and clearing `onLiveCoachContextChange(null)` while unsolved); build `TrainView`, `DrillBoardStage`, `SparringOverlay`, and `VerifiedImpactSection`; wire 1-click launchers from `HabitsView`, `StudyView`/`InteractiveStudyBoard`, and `"Open in Games"` / `"Ask coach"`.
 5. **Phase 5 — Automated Tests, Polish & Visual QA**: Frontend Vitest suite, `ruff`/`mypy`/`tsc`/`eslint`, code-simplifier pass, and Playwright desktop (`1440px`) + mobile (`375px`) verification.
