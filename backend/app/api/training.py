@@ -42,6 +42,7 @@ from app.schemas import (
     TrainingActiveFilterRead,
     TrainingCategoryFilterLiteral,
     TrainingDrillCardRead,
+    TrainingDrillTagRead,
     TrainingImpactResponse,
     TrainingQueueResponse,
     TrainingSummaryRead,
@@ -64,6 +65,7 @@ from app.training.scheduler import (
     is_drill_review_due,
     priority_reason_for_drill,
     rank_drills_for_queue,
+    select_varied_all_due_drills,
 )
 from app.training.sparring import (
     SparringClientDisconnectedError,
@@ -74,6 +76,7 @@ from app.training.themes import (
     parse_theme_tags,
     resolve_ply_themes,
     resolve_theme_info,
+    training_tag_kind_label,
 )
 
 _STRATEGIC_MOTIF_KEYS = frozenset(STRATEGIC_MOTIF_CATALOG.keys())
@@ -302,6 +305,7 @@ def get_training_queue(
     category: TrainingCategoryFilterLiteral = Query(default="all"),
     theme: str | None = Query(default=None, pattern=r"^[a-zA-Z0-9_:-]{2,96}$"),
     include_upcoming: bool = Query(default=False),
+    shuffle: bool = Query(default=True),
     limit: int = Query(default=20, ge=1, le=50),
     db: Session = Depends(get_db_session),
     user: User = Depends(get_local_user),
@@ -454,12 +458,21 @@ def get_training_queue(
             recent_theme_hits[r.primary_theme] += 1
     active_recent_themes = {k for k, cnt in recent_theme_hits.items() if cnt >= 2}
 
-    ranked_scalars = rank_drills_for_queue(
-        queue_pool,
-        now=now,
-        recent_game_ids=recent_game_ids,
-        active_recent_themes=active_recent_themes,
-    )[:limit]
+    if shuffle and category == "all" and cleaned_theme is None and not include_upcoming:
+        ranked_scalars = select_varied_all_due_drills(
+            queue_pool,
+            limit=limit,
+            now=now,
+            recent_game_ids=recent_game_ids,
+            active_recent_themes=active_recent_themes,
+        )
+    else:
+        ranked_scalars = rank_drills_for_queue(
+            queue_pool,
+            now=now,
+            recent_game_ids=recent_game_ids,
+            active_recent_themes=active_recent_themes,
+        )[:limit]
     ranked_ids = [int(r.id) for r in ranked_scalars]
 
     # Hydrate ONLY the <= 50 winning drill cards joined with Game.opening_name (zero N+1, P1-1)
@@ -486,6 +499,22 @@ def get_training_queue(
         d, opening_name = pair
         display_theme = cleaned_theme if cleaned_theme else d.primary_theme
         t_info = resolve_theme_info(display_theme)
+        raw_tags = parse_theme_tags(d.theme_tags, d.primary_theme)
+        resolved_tags: list[TrainingDrillTagRead] = []
+        seen_tag_keys: set[str] = set()
+        for tk in raw_tags:
+            if tk in seen_tag_keys:
+                continue
+            seen_tag_keys.add(tk)
+            ti = resolve_theme_info(tk)
+            resolved_tags.append(
+                TrainingDrillTagRead(
+                    theme_key=tk,
+                    label=ti.label,
+                    kind_label=training_tag_kind_label(tk),
+                    cue=ti.cue,
+                )
+            )
         is_multi = bool(
             d.is_multi_move and isinstance(d.best_line_uci, list) and len(d.best_line_uci) >= 3
         )
@@ -504,6 +533,7 @@ def get_training_queue(
                 primary_theme=d.primary_theme,
                 theme_label=t_info.label,
                 theme_cue=t_info.cue,
+                training_tags=resolved_tags,
                 hint_origin_square=d.best_move_uci[:2],
                 study_guide_slug=t_info.study_guide_slug,
                 is_multi_move=is_multi,

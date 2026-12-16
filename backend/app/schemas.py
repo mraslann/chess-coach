@@ -1497,6 +1497,13 @@ class TrainingThemeCountRead(BaseModel):
     total_count: int
 
 
+class TrainingDrillTagRead(BaseModel):
+    theme_key: str
+    label: str
+    kind_label: str
+    cue: str
+
+
 class TrainingDrillCardRead(BaseModel):
     id: int
     game_id: int
@@ -1511,6 +1518,7 @@ class TrainingDrillCardRead(BaseModel):
     primary_theme: str
     theme_label: str
     theme_cue: str
+    training_tags: list[TrainingDrillTagRead] = Field(default_factory=list)
     hint_origin_square: str
     study_guide_slug: str | None = None
     is_multi_move: bool = False

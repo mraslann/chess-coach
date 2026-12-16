@@ -1486,6 +1486,13 @@ export interface TrainingThemeCount {
   total_count: number;
 }
 
+export interface TrainingDrillTag {
+  theme_key: string;
+  label: string;
+  kind_label: string;
+  cue: string;
+}
+
 export interface TrainingDrillCard {
   id: number;
   game_id: number;
@@ -1500,6 +1507,7 @@ export interface TrainingDrillCard {
   primary_theme: string;
   theme_label: string;
   theme_cue: string;
+  training_tags?: TrainingDrillTag[];
   hint_origin_square: string;
   study_guide_slug: string | null;
   is_multi_move: boolean;

@@ -638,3 +638,131 @@ def test_commit_game_analysis_reanalysis_reconciles_drills_cleanly(db_session: S
     assert 1 not in by_ply  # untouched stale drill removed cleanly
     assert 3 in by_ply and by_ply[3].status == "new"  # new drill harvested
     assert 5 in by_ply and by_ply[5].status == "suspended"  # practiced stale drill suspended
+
+
+def test_select_varied_all_due_drills_mixes_phases_and_randomizes() -> None:
+    """All due selection balances across tactics/strategic/endgames/openings and shuffles."""
+    import random
+    from dataclasses import dataclass
+
+    from app.training.scheduler import select_varied_all_due_drills
+
+    @dataclass
+    class _FakeDrill:
+        id: int
+        game_id: int
+        status: str
+        due_at: datetime
+        primary_theme: str
+        theme_tags: str
+        category: str
+        win_prob_loss: float
+        game_played_at: datetime
+
+    now = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
+    pool: list[_FakeDrill] = []
+    did = 1
+    # 30 severe tactics, 15 strategic, 15 endgames, 15 openings
+    for i in range(30):
+        pool.append(
+            _FakeDrill(
+                id=did,
+                game_id=100 + did,
+                status="new",
+                due_at=now,
+                primary_theme="hung_piece",
+                theme_tags="|hung_piece|",
+                category="tactics",
+                win_prob_loss=45.0 - i * 0.2,
+                game_played_at=now - timedelta(hours=i),
+            )
+        )
+        did += 1
+    for i in range(15):
+        pool.append(
+            _FakeDrill(
+                id=did,
+                game_id=100 + did,
+                status="new",
+                due_at=now,
+                primary_theme="weakened_castled_king",
+                theme_tags="|weakened_castled_king|",
+                category="strategic",
+                win_prob_loss=20.0 - i * 0.2,
+                game_played_at=now - timedelta(hours=i),
+            )
+        )
+        did += 1
+    for i in range(15):
+        pool.append(
+            _FakeDrill(
+                id=did,
+                game_id=100 + did,
+                status="new",
+                due_at=now,
+                primary_theme="endgame:Rook",
+                theme_tags="|endgame:Rook|",
+                category="endgames",
+                win_prob_loss=18.0 - i * 0.2,
+                game_played_at=now - timedelta(hours=i),
+            )
+        )
+        did += 1
+    for i in range(15):
+        pool.append(
+            _FakeDrill(
+                id=did,
+                game_id=100 + did,
+                status="new",
+                due_at=now,
+                primary_theme="opening:caro-kann-defense",
+                theme_tags="|opening:caro-kann-defense|",
+                category="openings",
+                win_prob_loss=15.0 - i * 0.2,
+                game_played_at=now - timedelta(hours=i),
+            )
+        )
+        did += 1
+
+    # Add 2 overdue learning reviews that MUST be included
+    for rev_i in range(2):
+        pool.append(
+            _FakeDrill(
+                id=did,
+                game_id=500 + rev_i,
+                status="learning",
+                due_at=now - timedelta(hours=2),
+                primary_theme="fork_or_double_attack",
+                theme_tags="|fork_or_double_attack|",
+                category="tactics",
+                win_prob_loss=22.0,
+                game_played_at=now - timedelta(days=2),
+            )
+        )
+        did += 1
+
+    deck_a = select_varied_all_due_drills(
+        pool,
+        limit=20,
+        now=now,
+        recent_game_ids={d.game_id for d in pool},
+        active_recent_themes={"hung_piece"},
+        rng=random.Random(101),
+    )
+    deck_b = select_varied_all_due_drills(
+        pool,
+        limit=20,
+        now=now,
+        recent_game_ids={d.game_id for d in pool},
+        active_recent_themes={"hung_piece"},
+        rng=random.Random(202),
+    )
+
+    assert len(deck_a) == 20
+    # Every category represented in the mixed deck (not 20 tactics in a row!)
+    cats_a = {d.category for d in deck_a}
+    assert cats_a == {"tactics", "strategic", "endgames", "openings"}
+    # Both overdue learning reviews preserved
+    assert sum(1 for d in deck_a if d.status == "learning") == 2
+    # Different seeds produce genuinely different drill sequences
+    assert [d.id for d in deck_a] != [d.id for d in deck_b]

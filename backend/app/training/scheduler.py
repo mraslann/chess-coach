@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -203,3 +204,111 @@ def rank_drills_for_queue[DrillLikeT: Any](
         return (5, due_ts, -loss, d.id)
 
     return sorted(drills, key=sort_key)
+
+
+def _drill_belongs_to_bucket(drill: Any, bucket: str) -> bool:
+    tags = str(getattr(drill, "theme_tags", "") or "")
+    cat = str(getattr(drill, "category", "") or "")
+    if bucket == "endgames":
+        return cat == "endgames" or "|endgame:" in tags
+    if bucket == "openings":
+        return cat == "openings" or "|opening:" in tags
+    if bucket == "strategic":
+        return cat == "strategic"
+    return cat == "tactics"
+
+
+def select_varied_all_due_drills[DrillLikeT: Any](
+    drills: Sequence[DrillLikeT],
+    *,
+    limit: int,
+    now: datetime,
+    recent_game_ids: set[int],
+    active_recent_themes: set[str],
+    rng: random.Random | None = None,
+) -> list[DrillLikeT]:
+    """Select a phase-balanced, randomized session deck for unfiltered `All due`.
+
+    Preserves spaced-repetition review priority while sampling across Tactics, Strategic
+    Leaks, Endgames, and Openings from each bucket's top priority pool so every session
+    feels varied instead of serving 25 tactics in strict severity sequence.
+    """
+    if not drills or limit <= 0:
+        return []
+
+    gen = rng if rng is not None else random.Random()
+    ranked = rank_drills_for_queue(
+        drills,
+        now=now,
+        recent_game_ids=recent_game_ids,
+        active_recent_themes=active_recent_themes,
+    )
+    if len(ranked) <= 1:
+        return list(ranked[:limit])
+
+    chosen: list[DrillLikeT] = []
+    chosen_ids: set[int] = set()
+
+    # 1. Keep overdue spaced-repetition reviews (up to ~1/3 of session, lightly shuffled)
+    due_reviews = [d for d in ranked if is_drill_review_due(d, now)]
+    if due_reviews:
+        review_cap = min(len(due_reviews), max(3, limit // 3))
+        review_pool = list(due_reviews[: max(review_cap * 2, 10)])
+        gen.shuffle(review_pool)
+        for d in review_pool[:review_cap]:
+            chosen.append(d)
+            chosen_ids.add(int(d.id))
+
+    remaining_slots = limit - len(chosen)
+    if remaining_slots <= 0:
+        return chosen[:limit]
+
+    # 2. Sample across all 4 categories with balanced weights (~40% tactics, 20% each others)
+    bucket_weights: tuple[tuple[str, float], ...] = (
+        ("tactics", 0.40),
+        ("strategic", 0.20),
+        ("endgames", 0.20),
+        ("openings", 0.20),
+    )
+    remaining_ranked = [d for d in ranked if int(d.id) not in chosen_ids]
+    bucket_pools: dict[str, list[DrillLikeT]] = {
+        b: [d for d in remaining_ranked if _drill_belongs_to_bucket(d, b)]
+        for b, _ in bucket_weights
+    }
+
+    # Pick weighted random draws from each bucket's top priority window
+    mixed_picks: list[DrillLikeT] = []
+    for bucket, weight in bucket_weights:
+        target = max(1, round(remaining_slots * weight))
+        avail = [d for d in bucket_pools[bucket] if int(d.id) not in chosen_ids]
+        if not avail:
+            continue
+        # Sample from top priority window (favors recent & serious mistakes while staying fresh!)
+        window_size = min(len(avail), max(target * 4, 24))
+        window = list(avail[:window_size])
+        gen.shuffle(window)
+        take = min(target, len(window), limit - len(chosen) - len(mixed_picks))
+        for d in window[:take]:
+            mixed_picks.append(d)
+            chosen_ids.add(int(d.id))
+
+    # 3. Fill any leftover slots from top unpicked pool (randomized)
+    leftover = limit - len(chosen) - len(mixed_picks)
+    if leftover > 0:
+        rest = [d for d in remaining_ranked if int(d.id) not in chosen_ids]
+        window = list(rest[: max(leftover * 4, 24)])
+        gen.shuffle(window)
+        for d in window[:leftover]:
+            mixed_picks.append(d)
+            chosen_ids.add(int(d.id))
+
+    # Combine & shuffle while separating adjacent drills from the same game where possible
+    deck = chosen + mixed_picks
+    gen.shuffle(deck)
+    for i in range(1, len(deck)):
+        if deck[i].game_id == deck[i - 1].game_id:
+            for j in range(i + 1, len(deck)):
+                if deck[j].game_id != deck[i - 1].game_id:
+                    deck[i], deck[j] = deck[j], deck[i]
+                    break
+    return deck[:limit]

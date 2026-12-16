@@ -35,6 +35,7 @@ export interface DrillCoachTarget {
 interface DrillBoardStageProps {
   drill: TrainingDrillCard;
   queuePositionLabel: string;
+  isMixedMode?: boolean;
   activeBand: CoachingBand;
   activeBandLabel: string;
   onResolved: (res: DrillAttemptResponse) => void;
@@ -44,6 +45,7 @@ interface DrillBoardStageProps {
   onOpenInGames: (gameId: number, plyNumber: number) => void;
   onAskCoach: (target: DrillCoachTarget) => void;
   onOpenStudyGuide?: (slug: string) => void;
+  onDrillTheme?: (themeKey: string) => void;
 }
 
 const OPPONENT_REPLY_DELAY_MS = 1050;
@@ -52,6 +54,7 @@ const FIX_ANIMATION_STEP_MS = 950;
 export function DrillBoardStage({
   drill,
   queuePositionLabel,
+  isMixedMode = false,
   activeBand,
   activeBandLabel,
   onResolved,
@@ -61,6 +64,7 @@ export function DrillBoardStage({
   onOpenInGames,
   onAskCoach,
   onOpenStudyGuide,
+  onDrillTheme,
 }: DrillBoardStageProps) {
   const [stepIndex, setStepIndex] = useState<0 | 1>(0);
   // Base pre-move FEN for the active step (never overwritten when inspecting a wrong move)
@@ -660,7 +664,9 @@ export function DrillBoardStage({
       <div className="min-w-0 pt-0.5 space-y-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-[#23201C]">
           <span className="text-[13px] font-medium text-[#C89B54]">
-            {drill.theme_label} · {phaseLabel}
+            {isMixedMode && !isResolved
+              ? `Mixed drill · ${phaseLabel}`
+              : `${drill.theme_label} · ${phaseLabel}`}
           </span>
           <span className="text-[12px] text-[#8E887E] tabular">
             {queuePositionLabel}
@@ -852,6 +858,60 @@ export function DrillBoardStage({
               {response.schedule?.requeue_in_session && (
                 <p className="text-[12px] text-[#C89B54] pt-0.5">
                   Refocus scheduled — we&apos;ll bring this position back in 2 drills to lock it in.
+                </p>
+              )}
+            </div>
+
+            {/* Post-solve topic reveal: clearly tell the player what chess skill this position trained */}
+            <div className="pt-3 border-t border-[#23201C] space-y-2">
+              <p className="text-[12px] font-medium text-[#8E887E]">
+                What this trained · {phaseLabel}
+              </p>
+              <div className="space-y-1.5">
+                {(drill.training_tags && drill.training_tags.length > 0
+                  ? drill.training_tags
+                  : [
+                      {
+                        theme_key: drill.primary_theme,
+                        label: drill.theme_label,
+                        kind_label:
+                          drill.category === "endgames"
+                            ? "Endgame technique"
+                            : drill.category === "openings"
+                              ? "Opening"
+                              : drill.category === "strategic"
+                                ? "Strategic habit"
+                                : "Common tactic",
+                        cue: drill.theme_cue,
+                      },
+                    ]
+                ).map((tag) => (
+                  <div
+                    key={tag.theme_key}
+                    className="flex flex-wrap items-baseline justify-between gap-2 text-[12.5px]"
+                  >
+                    <span className="text-[#C7C1B8]">
+                      <span className="text-[#EFECE6] font-medium">
+                        {tag.kind_label}
+                      </span>
+                      <span className="text-[#6F6A62]"> · </span>
+                      <span>{tag.label}</span>
+                    </span>
+                    {onDrillTheme && (
+                      <button
+                        type="button"
+                        onClick={() => onDrillTheme(tag.theme_key)}
+                        className="text-[11.5px] text-[#C89B54] hover:underline cursor-pointer shrink-0"
+                      >
+                        More like this
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {drill.theme_cue && (
+                <p className="text-[12px] text-[#8E887E] leading-relaxed pt-0.5">
+                  Takeaway: {drill.theme_cue}
                 </p>
               )}
             </div>

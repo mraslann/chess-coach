@@ -238,3 +238,24 @@ def resolve_ply_themes(
     category = resolve_theme_info(primary_theme).category
     theme_tags = format_theme_tags(primary_theme, secondary_themes)
     return category, primary_theme, secondary_themes, theme_tags
+
+
+def training_tag_kind_label(theme_key: str) -> str:
+    """Return a clear, plain-English topic kind label for post-solve training breakdown."""
+    if theme_key in ("missed_or_allowed_mate", "back_rank_weakness"):
+        return "Checkmate pattern"
+    if theme_key in TACTICAL_MOTIF_CATALOG:
+        return "Common tactic"
+    if theme_key == "one_move_tactical_oversight":
+        return "Tactical awareness"
+    if theme_key == "deeper_calculation_error":
+        return "Calculation"
+    if theme_key == "quiet_positional_leak":
+        return "Positional play"
+    if theme_key in STRATEGIC_MOTIF_CATALOG:
+        return "Strategic habit"
+    if theme_key.startswith("endgame:"):
+        return "Endgame technique"
+    if theme_key.startswith("opening:"):
+        return "Opening"
+    return "Chess principle"

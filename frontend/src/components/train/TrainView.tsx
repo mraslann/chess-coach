@@ -41,6 +41,14 @@ const CATEGORY_TABS: Array<{ key: TrainingCategoryFilter; label: string }> = [
   { key: "openings", label: "Openings" },
 ];
 
+const CATEGORY_FOCUS_DESCRIPTIONS: Record<TrainingCategoryFilter, string> = {
+  all: "Mixed workout — randomized across tactics, strategic habits, endgames, and openings from your games",
+  tactics: "Training checkmate patterns, undefended pieces, forks, and calculation oversights",
+  strategic: "Training recurring positional habits, castled king safety, and trade discipline",
+  endgames: "Training endgame technique, winning conversions, and defensive saves",
+  openings: "Training early-game opening ideas, pawn structures, and opponent replies",
+};
+
 export function TrainView({
   category,
   theme,
@@ -300,6 +308,25 @@ export function TrainView({
         })}
       </div>
 
+      {/* Clear 1-line training focus & reshuffle control */}
+      <div className="flex flex-wrap items-baseline justify-between gap-2 -mt-2.5 text-[12.5px] text-[#8E887E]">
+        <span>
+          {theme
+            ? `Focusing on ${queueData?.active_filter.theme_label ?? theme} drills from your analyzed games`
+            : CATEGORY_FOCUS_DESCRIPTIONS[category]}
+        </span>
+        {!theme && category === "all" && hasAnalyzedGames && (summary?.due_count ?? 0) > 1 && (
+          <button
+            type="button"
+            disabled={queueLoading}
+            onClick={() => setReloadNonce((n) => n + 1)}
+            className="text-[12px] font-medium text-[#C89B54] hover:underline disabled:opacity-50 cursor-pointer shrink-0"
+          >
+            Shuffle mix
+          </button>
+        )}
+      </div>
+
       {/* Main Drill Workspace */}
       {queueLoading && !queueData ? (
         <div className="py-16 text-center text-[13px] text-[#8E887E]">
@@ -378,6 +405,7 @@ export function TrainView({
         <DrillBoardStage
           drill={activeDrill}
           queuePositionLabel={`Drill ${sessionIndex + 1} of ${sessionCards.length}`}
+          isMixedMode={!theme && category === "all"}
           activeBand={queueData?.active_band ?? "club"}
           activeBandLabel={queueData?.active_band_label ?? "Club (1400–1799)"}
           onResolved={handleDrillResolved}
@@ -387,6 +415,7 @@ export function TrainView({
           onOpenInGames={onOpenGameAtPly}
           onAskCoach={onAskCoachDrill}
           onOpenStudyGuide={onOpenStudyGuide}
+          onDrillTheme={(tkey) => onSelectTheme(tkey)}
         />
       ) : (
         <div className="rounded-[6px] border border-[#272420] bg-[#151412] p-6 space-y-2">
