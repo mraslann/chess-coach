@@ -1,4 +1,4 @@
-"""FastAPI application bootstrap, CORS, lifespan default user seeding & stale sync recovery."""
+"""FastAPI application bootstrap, fail-closed auth, CORS, lifespan seeding & stale recovery."""
 
 from __future__ import annotations
 
@@ -13,12 +13,17 @@ from app.analysis.queue import auto_enqueue_imported_games
 from app.api import ensure_default_local_user
 from app.api.accounts import router as accounts_router
 from app.api.analysis import router as analysis_router
+from app.api.auth import router as auth_router
 from app.api.coach import router as coach_router
 from app.api.games import router as games_router
+from app.api.health import HealthProbeCache
 from app.api.health import router as health_router
 from app.api.overview import router as overview_router
 from app.api.study import router as study_router
 from app.api.training import router as training_router
+from app.auth import validate_auth_settings
+from app.auth.middleware import AuthMiddleware
+from app.auth.rate_limit import LoginRateLimiter, parse_trusted_proxies
 from app.coaching.providers import CoachLLMProvider
 from app.coaching.service import CoachService
 from app.config import Settings, get_settings
@@ -42,6 +47,9 @@ def create_app(
 ) -> FastAPI:
     """Create and configure the Chess Coach FastAPI application."""
     resolved_settings = settings or get_settings()
+    # Fail-closed validation runs strictly inside create_app() (never inside Settings init).
+    validate_auth_settings(resolved_settings)
+
     resolved_session_factory = session_factory or get_session_factory()
     resolved_adapter_factory = adapter_factory or (lambda: ChessComAdapter(resolved_settings))
     resolved_sync_manager = sync_manager or SyncManager(
@@ -75,10 +83,14 @@ def create_app(
             await application.state.sync_manager.cancel_all()
             application.state.interactive_evaluator.close()
 
+    docs_enabled = resolved_settings.api_docs_enabled()
     application = FastAPI(
         title="Chess Coach API",
         version="0.1.0",
         lifespan=lifespan,
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
     )
 
     application.state.settings = resolved_settings
@@ -86,9 +98,20 @@ def create_app(
     application.state.adapter_factory = resolved_adapter_factory
     application.state.sync_manager = resolved_sync_manager
     application.state.engine_health_fn = resolved_engine_health_fn
+    application.state.engine_health_cache = HealthProbeCache(resolved_engine_health_fn)
     application.state.interactive_evaluator = resolved_interactive_evaluator
     application.state.coach_service = resolved_coach_service
+    application.state.trusted_proxies = parse_trusted_proxies(
+        resolved_settings.auth_trusted_proxies
+    )
+    application.state.login_rate_limiter = LoginRateLimiter(
+        max_attempts=resolved_settings.auth_rate_limit_max_attempts,
+        window_sec=resolved_settings.auth_rate_limit_window_sec,
+    )
 
+    # Starlette wraps middleware LIFO: register AuthMiddleware BEFORE CORSMiddleware
+    # so CORSMiddleware is outermost and handles preflight OPTIONS cleanly.
+    application.add_middleware(AuthMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.cors_origin_list(),
@@ -98,6 +121,7 @@ def create_app(
     )
 
     application.include_router(health_router)
+    application.include_router(auth_router)
     application.include_router(accounts_router)
     application.include_router(games_router)
     application.include_router(analysis_router)

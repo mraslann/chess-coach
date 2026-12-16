@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.analytics.habits_service import get_player_habits
 from app.analytics.overview_service import get_player_overview
-from app.api import get_db_session, get_local_user
+from app.api import get_current_user, get_db_session
 from app.models import User
 from app.schemas import (
     ColorFilter,
@@ -30,7 +30,7 @@ def read_player_overview(
     window: WindowType = Query(default="last_30_games"),
     rating_time_class: SpecificTimeClass | None = Query(default=None),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
 ) -> OverviewResponse:
     return get_player_overview(
         db,
@@ -50,7 +50,7 @@ def read_player_habits(
     rated: RatedScope = Query(default="rated_only"),
     window: WindowType = Query(default="last_30_games"),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
 ) -> OverviewHabitsResponse:
     return get_player_habits(
         db,

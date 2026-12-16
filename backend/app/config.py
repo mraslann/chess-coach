@@ -114,8 +114,31 @@ class Settings(BaseSettings):
     tablebase_base_url: str = Field(default="https://tablebase.lichess.ovh/standard")
     tablebase_timeout_sec: float = Field(default=2.5, ge=0.2, le=2.5)
 
+    # Spec 010: Personal authentication & cloud proxy configuration (validated in create_app())
+    auth_mode: Literal["local", "password"] = Field(default="local")
+    auth_password_hash: str | None = Field(default=None)
+    auth_session_secret: str | None = Field(default=None)
+    auth_session_ttl_days: int = Field(default=30, ge=1, le=365)
+    auth_cookie_name: str = Field(default="chesscoach_session")
+    auth_cookie_secure: bool = Field(default=True)
+    auth_rate_limit_max_attempts: int = Field(default=5, ge=1, le=100)
+    auth_rate_limit_window_sec: int = Field(default=900, ge=60, le=86400)
+    auth_trusted_proxies: str = Field(
+        default="127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    )
+    auth_allowed_origins: str = Field(default="")
+    enable_api_docs: bool | None = Field(default=None)
+
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def auth_allowed_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.auth_allowed_origins.split(",") if origin.strip()]
+
+    def api_docs_enabled(self) -> bool:
+        if self.enable_api_docs is not None:
+            return self.enable_api_docs
+        return self.auth_mode == "local"
 
     def depth_for_preset(self, preset: str) -> int:
         return self.stockfish_deep_depth if preset == "deep" else self.stockfish_standard_depth

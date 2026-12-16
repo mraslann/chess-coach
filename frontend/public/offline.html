@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#121110" />
+    <title>Offline — ChessCoach</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100dvh;
+        background-color: #121110;
+        color: #efece6;
+        font-family: "Figtree", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+        color-scheme: dark;
+      }
+      main {
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: calc(24px + env(safe-area-inset-top, 0px))
+          calc(24px + env(safe-area-inset-right, 0px))
+          calc(24px + env(safe-area-inset-bottom, 0px))
+          calc(24px + env(safe-area-inset-left, 0px));
+      }
+      .card {
+        width: 100%;
+        max-width: 380px;
+      }
+      h1 {
+        margin: 20px 0 0;
+        font-size: 25px;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        line-height: 1.2;
+      }
+      p {
+        margin: 10px 0 0;
+        font-size: 14.5px;
+        line-height: 1.55;
+        color: #8e887e;
+      }
+      button {
+        margin-top: 22px;
+        height: 44px;
+        padding: 0 20px;
+        border: 0;
+        border-radius: 4px;
+        background-color: #c89b54;
+        color: #121110;
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:hover {
+        background-color: #d5aa64;
+      }
+      button:focus-visible {
+        outline: 2px solid #c89b54;
+        outline-offset: 2px;
+      }
+      .note {
+        margin-top: 20px;
+        font-size: 12px;
+        color: #68635b;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="card">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="21" height="21" rx="3" stroke="#C89B54" stroke-width="1.4" fill="#1B1916" />
+          <path d="M7.5 18.5H16.5V16.5H14.5L15.6 10.6C16 8.3 14.3 6.2 12 5.8L10.3 4.5L9.5 6.4L7.2 8.7L8.4 10.4L10.8 9.6L9.4 12.6L8.2 16.5H7.5V18.5Z" fill="#EFECE6" />
+          <circle cx="11.4" cy="7.9" r="0.85" fill="#C89B54" />
+        </svg>
+        <h1>You&apos;re offline</h1>
+        <p>Reconnect to reach your ChessCoach server and continue studying your games.</p>
+        <button type="button" onclick="window.location.reload()">Try again</button>
+        <p class="note">
+          Private game and coaching data is never stored in the offline cache.
+        </p>
+      </div>
+    </main>
+  </body>
+</html>

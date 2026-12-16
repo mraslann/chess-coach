@@ -23,7 +23,7 @@ from app.analytics.terminations import (
     KNOWN_DECISIVE_CODES,
     KNOWN_DRAW_CODES,
 )
-from app.api import get_db_session, get_local_user
+from app.api import get_current_user, get_db_session
 from app.models import AnalysisJob, Game, GameAnalysisSummary, GameErrorPattern, User
 from app.schemas import (
     ConversionBucket,
@@ -146,7 +146,7 @@ def list_games(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
 ) -> GameListResponse:
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(
@@ -441,7 +441,7 @@ def list_games(
 def get_game_detail(
     game_id: int,
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
 ) -> GameDetail:
     game = db.scalar(
         select(Game)

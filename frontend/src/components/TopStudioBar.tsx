@@ -2,6 +2,7 @@ import { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import type {
   AnalysisStatus,
+  AuthMode,
   BatchAnalysisScope,
   CoachingLevelSetting,
   HealthResponse,
@@ -40,6 +41,8 @@ interface TopStudioBarProps {
   }) => Promise<void>;
   onEnqueueBatchAnalysis: (scope: BatchAnalysisScope) => Promise<void>;
   onOpenAccountMenu?: () => void;
+  authMode?: AuthMode;
+  onSignOut?: () => Promise<void> | void;
 }
 
 function getSyncDotClass(isSyncing: boolean, hasSyncProblem: boolean): string {
@@ -139,6 +142,8 @@ export function TopStudioBar({
   onUpdateAnalysisSettings,
   onEnqueueBatchAnalysis,
   onOpenAccountMenu,
+  authMode = "local",
+  onSignOut,
 }: TopStudioBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -218,7 +223,8 @@ export function TopStudioBar({
 
   return (
     <>
-      <header className="sticky top-0 z-30 h-[52px] shrink-0 px-2.5 sm:px-5 bg-[#161513] border-b border-[#272420] flex items-center justify-between gap-1.5 sm:gap-3 select-none">
+      <header className="sticky top-0 z-30 shrink-0 bg-[#161513] border-b border-[#272420] pt-[env(safe-area-inset-top,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] select-none">
+        <div className="h-[52px] px-2.5 sm:px-5 flex items-center justify-between gap-1.5 sm:gap-3">
         {/* Left: Sightline Knight Brand Mark + Four-Tab Nav + Games Rail Toggle (Games tab only) */}
         <div className="flex items-center gap-1.5 sm:gap-4 min-w-0">
           <button
@@ -554,6 +560,22 @@ export function TopStudioBar({
                     </select>
                   </div>
 
+                  {/* Quiet Sign out (strictly visible only when password mode is enabled) */}
+                  {authMode === "password" && onSignOut && (
+                    <div className="p-1.5 border-b border-[#272420]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountOpen(false);
+                          void onSignOut();
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#EFECE6] hover:bg-[#24221E] transition-colors cursor-pointer"
+                      >
+                        Sign out
+                      </button>
+                    </div>
+                  )}
+
                   {/* System status & non-affiliation notice */}
                   <div className="px-3.5 py-2.5 bg-[#151412] space-y-1.5 text-xs text-[#736D65]">
                     <div className="flex items-center justify-between gap-2">
@@ -573,6 +595,20 @@ export function TopStudioBar({
             </Popover.Root>
           </div>
         )}
+
+        {/* Quiet Sign out when authenticated in password mode prior to linking Chess.com */}
+        {!account && authMode === "password" && onSignOut && (
+          <button
+            type="button"
+            onClick={() => {
+              void onSignOut();
+            }}
+            className="h-8 px-2.5 rounded-[4px] hover:bg-[#211F1B] text-xs font-semibold text-[#9A948A] hover:text-[#EFECE6] transition-colors cursor-pointer shrink-0"
+          >
+            Sign out
+          </button>
+        )}
+        </div>
       </header>
 
       {/* 2px brass sync progress hairline directly beneath top bar while syncing */}

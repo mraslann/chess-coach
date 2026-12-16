@@ -601,7 +601,7 @@ export function FloatingCoachDrawer({
           onClick={() => setOpen(true)}
           aria-label="Open floating Ask coach drawer"
           data-floating-coach-launcher="true"
-          className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-[45] h-11 px-4 rounded-full bg-[#191714] hover:bg-[#23201C] border border-[#C89B54]/50 hover:border-[#C89B54]/80 text-[#EFECE6] shadow-[0_10px_28px_rgba(0,0,0,0.6)] inline-flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer"
+          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:right-[calc(1.25rem+env(safe-area-inset-right,0px))] z-[45] h-11 px-4 rounded-full bg-[#191714] hover:bg-[#23201C] border border-[#C89B54]/50 hover:border-[#C89B54]/80 text-[#EFECE6] shadow-[0_10px_28px_rgba(0,0,0,0.6)] inline-flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer"
         >
           <MessageSquare
             className="w-4 h-4 text-[#C89B54] shrink-0"
@@ -617,7 +617,7 @@ export function FloatingCoachDrawer({
           role="dialog"
           aria-label="Ask coach"
           data-floating-coach-drawer="true"
-          className="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-50 w-[min(420px,calc(100vw-24px))] h-[min(560px,calc(100vh-84px))] bg-[#161513] border border-[#2D2924] rounded-[8px] shadow-[0_20px_54px_rgba(0,0,0,0.72)] flex flex-col overflow-hidden"
+          className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] right-[calc(0.75rem+env(safe-area-inset-right,0px))] sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:right-[calc(1.25rem+env(safe-area-inset-right,0px))] z-50 w-[min(420px,calc(100vw-24px))] h-[min(560px,calc(100dvh-84px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)))] bg-[#161513] border border-[#2D2924] rounded-[8px] shadow-[0_20px_54px_rgba(0,0,0,0.72)] flex flex-col overflow-hidden"
         >
           {/* Drawer Header */}
           <div className="shrink-0 px-4 py-3 border-b border-[#24211D] bg-[#191714] flex items-center justify-between gap-2">
@@ -869,7 +869,7 @@ export function FloatingCoachDrawer({
                   e.preventDefault();
                   void submitQuestion();
                 }}
-                className="shrink-0 p-3 border-t border-[#24211D] bg-[#141311] flex items-center gap-2"
+                className="shrink-0 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] border-t border-[#24211D] bg-[#141311] flex items-center gap-2"
               >
                 <input
                   ref={inputRef}

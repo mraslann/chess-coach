@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
-from app.api import get_app_settings, get_db_session, get_local_user
+from app.api import get_app_settings, get_current_user, get_db_session
 from app.coaching.providers.base import CoachProviderError
 from app.coaching.service import (
     CoachConflictError,
@@ -85,6 +85,7 @@ def _raise_http_for_coach_error(exc: Exception) -> None:
 
 @router.get("/status", response_model=CoachStatusResponse)
 def get_coach_status(
+    _user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
 ) -> CoachStatusResponse:
     """Safe non-secret coaching availability metadata (FR-002)."""
@@ -96,7 +97,7 @@ def get_coach_status(
 def get_game_review(
     game_id: int,
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     service: CoachService = Depends(get_coach_service),
 ) -> GameCoachingReviewStateResponse:
     try:
@@ -110,7 +111,7 @@ def get_game_review(
 async def generate_game_review(
     game_id: int,
     payload: GenerateGameReviewRequest | None = Body(default=None),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     service: CoachService = Depends(get_coach_service),
 ) -> GameCoachingReviewRead:
     req = payload or GenerateGameReviewRequest()
@@ -129,7 +130,7 @@ async def generate_game_review(
 def list_game_threads(
     game_id: int,
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     service: CoachService = Depends(get_coach_service),
 ) -> CoachingThreadListResponse:
     try:
@@ -149,7 +150,7 @@ def create_game_thread(
     game_id: int,
     payload: CreateGameThreadRequest | None = Body(default=None),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     service: CoachService = Depends(get_coach_service),
 ) -> CoachingThreadRead:
     req = payload or CreateGameThreadRequest()
@@ -169,7 +170,7 @@ def create_game_thread(
 async def ask_game_coach(
     game_id: int,
     payload: AskGameCoachRequest,
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     service: CoachService = Depends(get_coach_service),
 ) -> AskCoachResponse:
     try:
@@ -193,7 +194,7 @@ def get_overview_brief(
     rated: RatedScope = Query(default="rated_only"),
     window: WindowType = Query(default="last_30_games"),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     service: CoachService = Depends(get_coach_service),
 ) -> OverviewCoachBriefStateResponse:
     try:
@@ -213,7 +214,7 @@ def get_overview_brief(
 @router.post("/overview/brief", response_model=OverviewCoachBriefRead)
 async def generate_overview_brief(
     payload: GenerateOverviewBriefRequest | None = Body(default=None),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     service: CoachService = Depends(get_coach_service),
 ) -> OverviewCoachBriefRead:
     req = payload or GenerateOverviewBriefRequest()
@@ -234,7 +235,7 @@ async def generate_overview_brief(
 @router.post("/overview/ask", response_model=AskCoachResponse)
 async def ask_overview_coach(
     payload: AskOverviewCoachRequest,
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     service: CoachService = Depends(get_coach_service),
 ) -> AskCoachResponse:
     try:
@@ -258,7 +259,7 @@ def list_study_threads(
     guide_type: StudyGuideTypeLiteral = Query(...),
     guide_slug: str = Query(..., pattern=r"^[a-z0-9-]{1,96}$"),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     service: CoachService = Depends(get_coach_service),
 ) -> CoachingThreadListResponse:
     try:
@@ -277,7 +278,7 @@ def list_study_threads(
 @router.post("/study/ask", response_model=AskCoachResponse)
 async def ask_study_coach(
     payload: AskStudyCoachRequest,
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     service: CoachService = Depends(get_coach_service),
 ) -> AskCoachResponse:
     try:

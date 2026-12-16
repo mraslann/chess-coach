@@ -6,6 +6,7 @@ import {
   enqueueGameAnalysis,
   getAccounts,
   getAnalysisStatus,
+  getAuthStatus,
   getCoachStatus,
   getErrorMessage,
   getGameDetail,
@@ -14,6 +15,8 @@ import {
   getLatestSyncRun,
   getOverview,
   isAbortError,
+  logout,
+  setUnauthorizedHandler,
   triggerSync,
   unlinkAccount,
   updateAnalysisSettings,
@@ -22,6 +25,7 @@ import {
   DEFAULT_OVERVIEW_FILTERS,
   EMPTY_GAME_FILTERS,
   type AnalysisStatus,
+  type AuthMode,
   type BatchAnalysisScope,
   type CoachingBand,
   type CoachingLevelSetting,
@@ -51,6 +55,7 @@ import {
 import { GameRail } from "./components/GameRail";
 import { OnboardingView } from "./components/OnboardingView";
 import { OverviewView } from "./components/overview/OverviewView";
+import { SignInView } from "./components/SignInView";
 import type { LiveStudyCoachContext } from "./components/study/InteractiveStudyBoard";
 import {
   StudyGuideModal,
@@ -146,7 +151,15 @@ function resolveActiveBandInfo(
   return { band: "advanced", label: labels.advanced };
 }
 
-export function App() {
+interface AuthenticatedWorkspaceProps {
+  authMode: AuthMode;
+  onSignOut: () => Promise<void>;
+}
+
+function AuthenticatedWorkspace({
+  authMode,
+  onSignOut,
+}: AuthenticatedWorkspaceProps) {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [coachStatus, setCoachStatus] = useState<CoachStatusResponse | null>(
@@ -1553,8 +1566,8 @@ export function App() {
         (activeTab === "overview" ||
           activeTab === "study" ||
           activeTab === "train")
-          ? "min-h-screen"
-          : "h-screen overflow-hidden"
+          ? "min-h-screen min-h-[100dvh]"
+          : "h-screen h-[100dvh] overflow-hidden"
       } flex flex-col bg-[#121110] text-[#EFECE6] text-sm`}
     >
       {/* Non-fatal CHESSCOM_USER_AGENT configuration strip */}
@@ -1617,6 +1630,8 @@ export function App() {
         onOpenAccountMenu={() => {
           void refreshAnalysisStatus();
         }}
+        authMode={authMode}
+        onSignOut={onSignOut}
       />
 
       {/* Non-fatal transient inline sync warning/error banner (never hidden inside closed popover) */}
@@ -1846,6 +1861,113 @@ export function App() {
         />
       )}
     </div>
+  );
+}
+
+export function App() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authMode, setAuthMode] = useState<AuthMode>("local");
+  const [authenticated, setAuthenticated] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [authBootError, setAuthBootError] = useState<string | null>(null);
+  const [bootRetryNonce, setBootRetryNonce] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setAuthChecking(true);
+    setAuthBootError(null);
+
+    getAuthStatus(controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setAuthMode(res.auth_mode);
+        setAuthenticated(res.authenticated);
+        setSessionExpired(false);
+      })
+      .catch((err) => {
+        if (isAbortError(err)) return;
+        setAuthBootError(
+          getErrorMessage(err, "Unable to reach the Chess Coach service.")
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setAuthChecking(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [bootRetryNonce]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setAuthenticated(false);
+      setSessionExpired(true);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await logout();
+    } catch {
+      // Clear client session view even on transient network errors.
+    } finally {
+      setAuthenticated(false);
+      setSessionExpired(false);
+    }
+  }, []);
+
+  if (authChecking) {
+    return (
+      <main
+        aria-label="Checking session"
+        className="min-h-screen min-h-[100dvh] flex items-center justify-center bg-[#121110] text-xs text-[#8E887E]"
+      >
+        Loading workspace…
+      </main>
+    );
+  }
+
+  if (authBootError) {
+    return (
+      <main
+        aria-label="Service unavailable"
+        className="min-h-screen min-h-[100dvh] flex items-center justify-center bg-[#121110] p-6 text-[#EFECE6]"
+      >
+        <div className="w-full max-w-[380px] space-y-3">
+          <h1 className="text-lg font-bold tracking-[-0.02em]">
+            Unable to reach ChessCoach
+          </h1>
+          <p className="text-sm text-[#8E887E] leading-relaxed">
+            {authBootError}
+          </p>
+          <button
+            type="button"
+            onClick={() => setBootRetryNonce((n) => n + 1)}
+            className="h-10 px-4 rounded-[4px] bg-[#C89B54] hover:bg-[#D5AA64] text-[#121110] text-xs font-bold transition-colors cursor-pointer"
+          >
+            Try again
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (!authenticated) {
+    return (
+      <SignInView
+        sessionExpired={sessionExpired}
+        onAuthenticated={() => {
+          setSessionExpired(false);
+          setAuthenticated(true);
+        }}
+      />
+    );
+  }
+
+  return (
+    <AuthenticatedWorkspace authMode={authMode} onSignOut={handleSignOut} />
   );
 }
 
