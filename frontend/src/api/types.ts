@@ -1,3 +1,10 @@
+export type AuthMode = "local" | "password";
+
+export interface AuthStatusResponse {
+  auth_mode: AuthMode;
+  authenticated: boolean;
+}
+
 export type SyncMode = "incremental" | "full";
 export type SyncStatus =
   | "queued"

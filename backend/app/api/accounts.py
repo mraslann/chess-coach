@@ -10,11 +10,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api import (
-    ensure_default_local_user,
     get_app_settings,
+    get_current_user,
     get_db_session,
     get_db_session_factory,
-    get_local_user,
     get_platform_adapter,
     get_sync_manager,
 )
@@ -108,7 +107,7 @@ def _get_user_account_or_404(db: Session, user_id: int, account_id: int) -> Link
 @router.get("", response_model=LinkedAccountListResponse)
 def list_accounts(
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     sync_manager: SyncManager = Depends(get_sync_manager),
 ) -> LinkedAccountListResponse:
     accounts = db.scalars(
@@ -128,6 +127,7 @@ def list_accounts(
 )
 async def connect_chesscom_account(
     payload: ConnectChessComRequest,
+    user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_db_session_factory),
     settings: Settings = Depends(get_app_settings),
     adapter: PlatformAdapter = Depends(get_platform_adapter),
@@ -142,7 +142,6 @@ async def connect_chesscom_account(
 
     def _precheck_existing_account() -> int:
         with session_factory() as db:
-            user = ensure_default_local_user(db)
             existing_account = db.scalar(
                 select(LinkedAccount).where(LinkedAccount.user_id == user.id).limit(1)
             )
@@ -223,7 +222,7 @@ async def trigger_account_sync(
     response: Response,
     payload: SyncTriggerRequest | None = Body(default=None),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
     sync_manager: SyncManager = Depends(get_sync_manager),
 ) -> SyncTriggerResponse:
@@ -254,7 +253,7 @@ async def trigger_account_sync(
 def get_latest_sync_run(
     account_id: int,
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
 ) -> SyncRunRead | None:
     account = _get_user_account_or_404(db, user.id, account_id)
     latest_run = _get_latest_sync_run(db, account.id)
@@ -267,7 +266,7 @@ def get_latest_sync_run(
 def delete_account(
     account_id: int,
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     sync_manager: SyncManager = Depends(get_sync_manager),
 ) -> Response:
     account = _get_user_account_or_404(db, user.id, account_id)

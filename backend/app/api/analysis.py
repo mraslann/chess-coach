@@ -13,9 +13,9 @@ from app.analysis.queue import (
 )
 from app.api import (
     get_app_settings,
+    get_current_user,
     get_db_session,
     get_interactive_evaluator,
-    get_local_user,
 )
 from app.config import Settings
 from app.engine.interactive_evaluator import (
@@ -41,7 +41,7 @@ router = APIRouter(prefix="/api/analysis", tags=["analysis"])
 @router.get("/status", response_model=AnalysisStatusResponse)
 def read_analysis_status(
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
 ) -> AnalysisStatusResponse:
     return get_analysis_status(db, user.id, settings=settings)
@@ -51,7 +51,7 @@ def read_analysis_status(
 def patch_analysis_settings(
     payload: AnalysisSettingsUpdateRequest,
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
 ) -> AnalysisStatusResponse:
     update_analysis_settings(
@@ -71,7 +71,7 @@ def trigger_game_analysis(
     game_id: int,
     payload: EnqueueGameAnalysisRequest | None = Body(default=None),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
 ) -> EnqueueGameAnalysisResponse:
     request_data = payload or EnqueueGameAnalysisRequest()
@@ -96,7 +96,7 @@ def trigger_game_analysis(
 def trigger_batch_analysis(
     payload: BatchEnqueueRequest,
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
 ) -> BatchEnqueueResponse:
     return enqueue_batch_analysis(
@@ -113,6 +113,7 @@ def trigger_batch_analysis(
 async def evaluate_position_endpoint(
     payload: EvaluatePositionRequest,
     request: Request,
+    _user: User = Depends(get_current_user),
     evaluator: InteractivePositionEvaluator = Depends(get_interactive_evaluator),
 ) -> EvaluatePositionResponse | Response:
     try:

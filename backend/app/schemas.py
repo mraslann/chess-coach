@@ -36,6 +36,10 @@ class ChessComUserAgentHealth(BaseModel):
     warning: str | None = None
 
 
+class MinimalHealthResponse(BaseModel):
+    status: Literal["ok", "degraded"]
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     database: DatabaseHealth
@@ -44,6 +48,15 @@ class HealthResponse(BaseModel):
     ai_configured: bool
     ai_provider: str | None = None
     ai_model: str | None = None
+
+
+class AuthStatusResponse(BaseModel):
+    auth_mode: Literal["local", "password"]
+    authenticated: bool
+
+
+class LoginRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=512)
 
 
 class SyncRunRead(BaseModel):

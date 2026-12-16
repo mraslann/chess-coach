@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, defer, selectinload
 
 from app.analytics.endgame_playbook import STRATEGIC_MOTIF_CATALOG
 from app.analytics.partitioning import ensure_utc
-from app.api import get_app_settings, get_db_session, get_local_user
+from app.api import get_app_settings, get_current_user, get_db_session
 from app.coaching.rating_profile import resolve_coaching_level_profile
 from app.config import Settings
 from app.engine.interactive_evaluator import (
@@ -117,7 +117,7 @@ def _format_interval_phrase(days: int) -> str:
 def get_game_quiz(
     game_id: int = Path(..., ge=1),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
 ) -> GameQuizResponse:
     """Return spoiler-safe chronological key mistakes for an analyzed game (FR-002)."""
     game = db.scalar(
@@ -151,7 +151,7 @@ async def grade_game_quiz_attempt(
     payload: GameQuizGradeRequest,
     game_id: int = Path(..., ge=1),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
     evaluator: InteractivePositionEvaluator = Depends(get_interactive_evaluator),
 ) -> MoveGradeResponse | Response:
@@ -308,7 +308,7 @@ def get_training_queue(
     shuffle: bool = Query(default=True),
     limit: int = Query(default=20, ge=1, le=50),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
 ) -> TrainingQueueResponse:
     """Harvest recent/matching games (zero Stockfish) & return prioritized drill queue."""
     cleaned_theme = theme.strip() if theme else None
@@ -611,7 +611,7 @@ async def submit_drill_attempt(
     payload: DrillAttemptRequest,
     drill_id: int = Path(..., ge=1),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
     evaluator: InteractivePositionEvaluator = Depends(get_interactive_evaluator),
 ) -> DrillAttemptResponse | Response:
@@ -851,7 +851,7 @@ async def submit_drill_attempt(
 def dismiss_drill(
     drill_id: int = Path(..., ge=1),
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
 ) -> DismissDrillResponse:
     """Suspend a drill so it no longer appears in active due queues (FR-006)."""
     drill = db.scalar(
@@ -879,7 +879,7 @@ async def sparring_step(
     request: Request,
     payload: SparringStepRequest,
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
     evaluator: InteractivePositionEvaluator = Depends(get_interactive_evaluator),
 ) -> SparringStepResponse | Response:
@@ -961,7 +961,7 @@ async def sparring_step(
 @router.get("/api/training/impact", response_model=TrainingImpactResponse)
 def get_training_impact(
     db: Session = Depends(get_db_session),
-    user: User = Depends(get_local_user),
+    user: User = Depends(get_current_user),
 ) -> TrainingImpactResponse:
     """Return Before vs. After live Chess.com impact across practiced themes (FR-009)."""
     return compute_training_impact(db, user_id=user.id)

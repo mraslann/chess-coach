@@ -32,7 +32,8 @@ This project is built feature-by-feature using **Spec Kit** under a 3-tier `Judg
 - [Architecture](docs/ARCHITECTURE.md) — System design, data model, AI tool boundary, and local-to-cloud hosting path
 - [Decisions (ADRs)](docs/DECISIONS.md) — Approved product, technical, and process decisions
 - [Research](docs/RESEARCH.md) — Validated competitive, API, Amazon Ergo, and hosting findings
-- [Roadmap](docs/ROADMAP.md) — Phased Spec Kit roadmap (`Spec 001` → `Spec 009`)
+- [Roadmap](docs/ROADMAP.md) — Phased Spec Kit roadmap (`Spec 001` → `Spec 010`)
+- [Cloud Deployment & Mobile PWA](docs/DEPLOY.md) — Production multi-arch Docker Compose (`Caddy` auto-HTTPS), personal passphrase auth (`AUTH_MODE=password`), archive backup/restore, and iOS/Android PWA install guide
 
 ## Quick Start (Local Docker)
 
@@ -42,7 +43,11 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open `http://localhost:5173` (no AI API keys required).
+Open `http://localhost:5173` (zero login in default `AUTH_MODE=local`; no AI API keys required).
+
+## Cloud Hosting & Phone App (PWA)
+
+To deploy on Oracle Cloud Always Free ARM64 (`$0/mo`), AWS/Azure/GCP/Hetzner, or home hosting via Cloudflare Tunnel — with automatic HTTPS, personal passphrase protection (`AUTH_MODE=password`), one-command database backup/restore, and iOS/Android Home Screen installation — see **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
 ## Status
 

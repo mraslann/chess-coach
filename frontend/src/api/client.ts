@@ -4,6 +4,7 @@ import type {
   AnalysisStatus,
   AskCoachResponse,
   AskStudyCoachRequest,
+  AuthStatusResponse,
   BatchAnalysisScope,
   BatchEnqueueResponse,
   CoachingLevelProfile,
@@ -51,12 +52,37 @@ import type {
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: string;
+  readonly code: string | null;
+  readonly retryAfterSec: number | null;
 
-  constructor(status: number, detail: string) {
+  constructor(
+    status: number,
+    detail: string,
+    code: string | null = null,
+    retryAfterSec: number | null = null
+  ) {
     super(detail);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
+    this.code = code;
+    this.retryAfterSec = retryAfterSec;
+  }
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+function isAuthEndpoint(url: string): boolean {
+  return url === "/api/auth" || url.startsWith("/api/auth/");
+}
+
+function maybeNotifyUnauthorized(url: string, status: number): void {
+  if (status === 401 && !isAuthEndpoint(url)) {
+    unauthorizedHandler?.();
   }
 }
 
@@ -80,7 +106,10 @@ async function fetchOrThrow(
   networkErrorMessage: string
 ): Promise<Response> {
   try {
-    return await fetch(url, options);
+    return await fetch(url, {
+      credentials: "same-origin",
+      ...options,
+    });
   } catch (err) {
     if (isAbortError(err)) {
       throw err;
@@ -89,36 +118,60 @@ async function fetchOrThrow(
   }
 }
 
-async function extractErrorDetail(response: Response): Promise<string> {
+async function extractErrorInfo(response: Response): Promise<{
+  detail: string;
+  code: string | null;
+  retryAfterSec: number | null;
+}> {
   const fallback =
     response.status >= 500
       ? "Something went wrong on the server."
       : "Couldn't complete that request.";
+
+  const retryHeader = response.headers.get("retry-after");
+  const parsedHeaderRetry =
+    retryHeader && /^\d+$/.test(retryHeader.trim())
+      ? Number.parseInt(retryHeader.trim(), 10)
+      : null;
+
   try {
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.includes("application/json")) {
       const text = (await response.text()).trim();
       if (!text || /^internal server error$/i.test(text) || text.startsWith("<")) {
-        return fallback;
+        return { detail: fallback, code: null, retryAfterSec: parsedHeaderRetry };
       }
-      return text;
+      return { detail: text, code: null, retryAfterSec: parsedHeaderRetry };
     }
     const payload: unknown = await response.json();
     if (payload && typeof payload === "object" && "detail" in payload) {
       const detail = (payload as { detail: unknown }).detail;
       if (typeof detail === "string" && detail.trim()) {
-        return /^internal server error$/i.test(detail.trim())
-          ? fallback
-          : detail;
+        return {
+          detail: /^internal server error$/i.test(detail.trim())
+            ? fallback
+            : detail,
+          code: null,
+          retryAfterSec: parsedHeaderRetry,
+        };
       }
-      if (
-        detail &&
-        typeof detail === "object" &&
-        !Array.isArray(detail) &&
-        "message" in detail &&
-        typeof (detail as { message: unknown }).message === "string"
-      ) {
-        return (detail as { message: string }).message;
+      if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+        const obj = detail as {
+          code?: unknown;
+          message?: unknown;
+          retry_after_sec?: unknown;
+        };
+        const code = typeof obj.code === "string" ? obj.code : null;
+        const retryAfterSec =
+          typeof obj.retry_after_sec === "number" &&
+          Number.isFinite(obj.retry_after_sec)
+            ? Math.max(1, Math.ceil(obj.retry_after_sec))
+            : parsedHeaderRetry;
+        const message =
+          typeof obj.message === "string" && obj.message.trim()
+            ? obj.message
+            : fallback;
+        return { detail: message, code, retryAfterSec };
       }
       if (Array.isArray(detail) && detail.length > 0) {
         const messages = detail
@@ -129,14 +182,18 @@ async function extractErrorDetail(response: Response): Promise<string> {
           )
           .filter((msg): msg is string => Boolean(msg));
         if (messages.length > 0) {
-          return messages.join(" ");
+          return {
+            detail: messages.join(" "),
+            code: null,
+            retryAfterSec: parsedHeaderRetry,
+          };
         }
       }
     }
   } catch {
-    return fallback;
+    return { detail: fallback, code: null, retryAfterSec: parsedHeaderRetry };
   }
-  return fallback;
+  return { detail: fallback, code: null, retryAfterSec: parsedHeaderRetry };
 }
 
 async function requestJson<T>(
@@ -153,12 +210,13 @@ async function requestJson<T>(
         ...(options.headers ?? {}),
       },
     },
-    "Unable to reach the Chess Coach service. Confirm the local server is running and try again."
+    "Unable to reach the Chess Coach service. Confirm the server is running and try again."
   );
 
   if (!response.ok) {
-    const detail = await extractErrorDetail(response);
-    throw new ApiError(response.status, detail);
+    maybeNotifyUnauthorized(url, response.status);
+    const { detail, code, retryAfterSec } = await extractErrorInfo(response);
+    throw new ApiError(response.status, detail, code, retryAfterSec);
   }
 
   if (response.status === 204) {
@@ -172,6 +230,25 @@ async function requestJson<T>(
   return JSON.parse(text) as T;
 }
 
+export async function getAuthStatus(
+  signal?: AbortSignal
+): Promise<AuthStatusResponse> {
+  return requestJson<AuthStatusResponse>("/api/auth/status", { signal });
+}
+
+export async function login(password: string): Promise<AuthStatusResponse> {
+  return requestJson<AuthStatusResponse>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+}
+
+export async function logout(): Promise<AuthStatusResponse> {
+  return requestJson<AuthStatusResponse>("/api/auth/logout", {
+    method: "POST",
+  });
+}
+
 export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   const response = await fetchOrThrow(
     "/api/health",
@@ -182,15 +259,32 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   // Health endpoint may return 503 with structured JSON when DB or engine is degraded.
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
-    const data = (await response.json()) as HealthResponse;
+    const data = (await response.json()) as Partial<HealthResponse> | null;
     if (data && typeof data === "object" && "status" in data) {
-      return data;
+      if (
+        "database" in data &&
+        "engine" in data &&
+        "chesscom_user_agent" in data &&
+        data.database &&
+        data.engine &&
+        data.chesscom_user_agent
+      ) {
+        return data as HealthResponse;
+      }
+      // Redacted minimal health payload indicates session expired in password mode.
+      maybeNotifyUnauthorized("/api/health", 401);
+      throw new ApiError(
+        401,
+        "Sign in to access ChessCoach.",
+        "auth_required"
+      );
     }
   }
 
   if (!response.ok) {
-    const detail = await extractErrorDetail(response);
-    throw new ApiError(response.status, detail);
+    maybeNotifyUnauthorized("/api/health", response.status);
+    const { detail, code, retryAfterSec } = await extractErrorInfo(response);
+    throw new ApiError(response.status, detail, code, retryAfterSec);
   }
 
   throw new ApiError(response.status, "Unexpected health check response.");

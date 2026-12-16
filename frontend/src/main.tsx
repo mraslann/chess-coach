@@ -16,3 +16,11 @@ createRoot(rootEl).render(
     <App />
   </StrictMode>
 );
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+      // Non-fatal: app remains fully functional without service worker registration.
+    });
+  });
+}

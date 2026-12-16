@@ -1,0 +1,42 @@
+{
+	servers {
+		trusted_proxies static {$CADDY_TRUSTED_PROXIES:127.0.0.1/32}
+	}
+}
+
+{$APP_SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	header {
+		-Server
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	# Mutually exclusive /api/* handler runs BEFORE SPA fallback so unknown /api/* returns JSON 404.
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle /api {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		root * /srv
+
+		@immutable path /assets/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+		@icons path /icons/*
+		header @icons Cache-Control "public, max-age=604800"
+
+		@revalidate path / /index.html /manifest.webmanifest /sw.js /offline.html
+		header @revalidate Cache-Control "no-cache"
+
+		try_files {path} /index.html
+		file_server
+	}
+}
