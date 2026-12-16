@@ -21,7 +21,7 @@ All authenticated session tokens carry `sub = User.slug`, and `get_current_user`
 
 ## 2. Entity: `AuthConfiguration` (`backend/app/config.py`)
 
-Loaded via Pydantic `Settings` (12-factor environment variables).
+Loaded via Pydantic `Settings` (12-factor environment variables). Fail-closed auth validation (`validate_auth_settings()`) runs **strictly inside `create_app()` (`backend/app/main.py`)** and NEVER inside `Settings` initialization, so `worker`, `alembic`, and `auth_cli` never fail on missing HTTP auth secrets.
 
 | Field (`Entity.field`) | Env Var | Type & Constraints | Default | Fail-Closed Validation Rules (`auth_mode == "password"`) |
 |---|---|---|---|---|
@@ -33,8 +33,8 @@ Loaded via Pydantic `Settings` (12-factor environment variables).
 | `AuthConfiguration.auth_cookie_secure` | `AUTH_COOKIE_SECURE` | `bool` | `True` | Defaults `True` (HTTPS-only cookie). Explicitly set `false` ONLY for localhost HTTP smoke tests. |
 | `AuthConfiguration.auth_rate_limit_max_attempts` | `AUTH_RATE_LIMIT_MAX_ATTEMPTS` | `int`, `1 <= v <= 100` | `5` | Max failed login attempts per IP within `auth_rate_limit_window_sec` before `429`. |
 | `AuthConfiguration.auth_rate_limit_window_sec` | `AUTH_RATE_LIMIT_WINDOW_SEC` | `int`, `60 <= v <= 86400` | `900` | Sliding window duration in seconds (default 15 minutes). |
-| `AuthConfiguration.auth_trusted_proxies` | `AUTH_TRUSTED_PROXIES` | `str` (comma-separated IPs/CIDRs) | `"127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"` | Every non-empty entry MUST parse cleanly via `ipaddress.ip_network(entry, strict=False)`; malformed CIDRs fail startup. |
-| `AuthConfiguration.auth_allowed_origins` | `AUTH_ALLOWED_ORIGINS` | `str` (comma-separated origins) | `""` | Optional extra allowed origins (`scheme://host[:port]`) merged with same-origin `Host`/`X-Forwarded-Host` and `CORS_ORIGINS` for CSRF Origin checks. |
+| `AuthConfiguration.auth_trusted_proxies` | `AUTH_TRUSTED_PROXIES` | `str` (comma-separated IPs/CIDRs) | `"127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"` | Every non-empty entry MUST parse cleanly via `ipaddress.ip_network(entry, strict=False)`; malformed CIDRs fail startup. Evaluated directly against the real TCP peer IP (`request.client.host`) without Uvicorn `--proxy-headers` mutation. |
+| `AuthConfiguration.auth_allowed_origins` | `AUTH_ALLOWED_ORIGINS` | `str` (comma-separated origins) | `""` | Optional extra allowed origins (`scheme://host[:port]`) merged with same-origin `Host`/`X-Forwarded-Host` and `CORS_ORIGINS` (`""` default in prod) for CSRF Origin checks. |
 | `AuthConfiguration.enable_api_docs` | `ENABLE_API_DOCS` | `bool \| None` | `None` | Effective value: `True` if `auth_mode == "local"` else `False`, unless explicitly overridden. Controls `/docs`, `/redoc`, `/openapi.json`. |
 
 ---
@@ -50,8 +50,8 @@ scrypt:<n>:<r>:<p>:<salt_b64url>:<dk_b64url>
 | Field (`Entity.field`) | Type & Constraints | Validation Rule |
 |---|---|---|
 | `PasswordHashRecord.algorithm` | `Literal["scrypt"]` | Must equal `"scrypt"`. |
-| `PasswordHashRecord.n` | `int`, power of 2, `16384 <= n <= 131072` | Default `16384` (`2**14`). Rejects weak `n < 16384` and DoS-sized `n > 131072`. |
-| `PasswordHashRecord.r` | `int`, `8 <= r <= 16` | Default `8`. |
+| `PasswordHashRecord.n` | `int`, power of 2, `16384 <= n <= 32768` | Default `16384` (`2**14`). Rejects weak `n < 16384` and enforces memory budget `128 * n * r <= 32 * 1024 * 1024` (32 MiB) so every accepted hash fits cleanly inside `maxmem = 64 MiB`. |
+| `PasswordHashRecord.r` | `int`, `8 <= r <= 16` | Default `8`. Constrained together with `n` by `128 * n * r <= 32 * 1024 * 1024`. |
 | `PasswordHashRecord.p` | `int`, `1 <= p <= 4` | Default `1`. |
 | `PasswordHashRecord.salt` | `bytes`, `16 <= len(salt) <= 64` | Generated via `secrets.token_bytes(16)`, encoded unpadded base64url. |
 | `PasswordHashRecord.derived_key` | `bytes`, `len(derived_key) == 32` | `hashlib.scrypt(..., dklen=32, maxmem=64 * 1024 * 1024)`, verified via `hmac.compare_digest`. |
@@ -121,9 +121,16 @@ In-memory, thread-safe (`threading.Lock`) sliding-window map protected against u
 | Service | Image / Build | Exposed Host Ports | Networks | Persistent Volumes | Default `mem_limit` Env | Log Rotation | Healthcheck |
 |---|---|---|---|---|---|---|---|
 | `db` | `postgres:16-alpine` | **None** | `internal` | `pgdata:/var/lib/postgresql/data` | `DB_MEM_LIMIT` (`512m`) | `json-file` `10m × 3` | `pg_isready` |
-| `backend` | `./backend/Dockerfile` (non-root `chesscoach`) | **None** | `internal` | None | `BACKEND_MEM_LIMIT` (`512m`) | `json-file` `10m × 3` | HTTP GET `127.0.0.1:8000/api/health` |
-| `worker` | `./backend/Dockerfile` (`python -m app.worker`) | **None** | `internal` | None | `WORKER_MEM_LIMIT` (`1024m`) | `json-file` `10m × 3` | Process/DB heartbeat (`pgrep`/python check) |
-| `web` | `frontend/Dockerfile.prod` (`node:20-alpine` → `caddy:2-alpine`) | `${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80`, `${HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443` | `internal` | `caddy_data:/data`, `caddy_config:/config` | `WEB_MEM_LIMIT` (`256m`) | `json-file` `10m × 3` | `caddy` / HTTP GET `127.0.0.1:80/manifest.webmanifest` (or admin/TCP check) |
+| `backend` | `./backend/Dockerfile` (`CMD ["/app/entrypoint.sh"]`, non-root `chesscoach`) | **None** | `internal` | None | `BACKEND_MEM_LIMIT` (`512m`) | `json-file` `10m × 3` | HTTP GET `127.0.0.1:8000/api/health` |
+| `worker` | `./backend/Dockerfile` (`command: ["python", "-m", "app.worker"]`, zero auth secrets mounted) | **None** | `internal` | None | `WORKER_MEM_LIMIT` (`1024m`) | `json-file` `10m × 3` | Pure Python check: `/proc/1/cmdline` contains `app.worker` & `STOCKFISH_PATH` is executable |
+| `web` | `frontend/Dockerfile.prod` (`node:20-alpine` → `caddy:2-alpine`, `depends_on: backend: service_healthy`) | `${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80`, `${HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443` | `internal` | `caddy_data:/data`, `caddy_config:/config` | `WEB_MEM_LIMIT` (`256m`) | `json-file` `10m × 3` | `wget -q --spider http://127.0.0.1:2019/config/` (Caddy loopback admin API; works in both `:80` and auto-HTTPS) |
+
+### Edge & Environment Security Defaults (`.env.prod.example` & `docker-compose.prod.yml`)
+
+- `CORS_ORIGINS=${CORS_ORIGINS:-}` (explicitly empty default in prod so `http://localhost:5173` is never trusted).
+- `CADDY_TRUSTED_PROXIES=${CADDY_TRUSTED_PROXIES:-127.0.0.1/32 ::1/128}` (`private_ranges` when behind Cloudflare Tunnel so `cloudflared`'s `X-Forwarded-Proto: https` and `X-Forwarded-For` are preserved).
+- `POSTGRES_PASSWORD`: recommend URL-safe generation (`openssl rand -hex 24` or `python -m app.auth_cli generate-secret`) so `DATABASE_URL` URI parsing never breaks on `/`, `@`, `:`, `#`, or `%`.
+- `HealthProbeCache` (`application.state`): lock-protected TTL cache around `engine_health_fn()` (`30s` when `ok=True`, `5s` when `ok=False`).
 
 ### Engine Resource Tuning Presets (`.env.prod.example`)
 
@@ -169,7 +176,7 @@ In-memory, thread-safe (`threading.Lock`) sliding-window map protected against u
 
 | Path Pattern | Method | Strategy | Cached? |
 |---|---|---|---|
-| `/api/*` | Any | **Strict Network-Only Bypass** (`return;` without `respondWith`) | **NEVER** |
+| `/api` and `/api/*` | Any | **Strict Network-Only Bypass** (`url.pathname === "/api" \|\| url.pathname.startsWith("/api/")` → `return;` without `respondWith`) | **NEVER** |
 | Non-`GET` or cross-origin | Any | Bypass | **NEVER** |
 | Navigation (`request.mode === "navigate"`) | `GET` | Network-first → on failure return pre-cached `/offline.html` | Only `/offline.html` pre-cached; live HTML NOT cached |
 | `/assets/*`, `/icons/*` | `GET` | Cache-first → network fallback & cache `200` basic responses | Yes (`chesscoach-shell-v1`) |
@@ -185,5 +192,5 @@ In-memory, thread-safe (`threading.Lock`) sliding-window map protected against u
 | `BackupArtifact.checksum_path` | `<dump_path>.sha256` produced by `sha256sum` (basename-relative for portable `scp` + verification on remote host). |
 | `BackupArtifact.row_counts` | Reported on stdout after dump and after restore: `games`, `game_plies`, `training_drills`, `linked_accounts`, and `alembic_version`. |
 | `RestoreSafetyGuard.force_flag` | Boolean (`--force`). When `false` and target `games` table exists with `COUNT(*) > 0`, restore MUST exit non-zero before stopping containers or modifying data. |
-| `RestoreSafetyGuard.checksum_verification` | If `<dump_path>.sha256` exists, MUST pass `sha256sum -c` before stopping containers or altering DB. |
-| `RestoreSafetyGuard.atomic_restore` | Stops `worker` and `backend`, restores via `pg_restore --clean --if-exists --no-owner --no-acl --single-transaction --exit-on-error`, runs `alembic upgrade head`, restarts `backend` & `worker`, verifies post-restore row counts. |
+| `RestoreSafetyGuard.checksum_verification` | If `<dump_path>.sha256` exists, MUST pass verification from `dirname "$dump_path"` via `sha256sum -c` (with `shasum -a 256 -c` fallback) before stopping containers or altering DB. |
+| `RestoreSafetyGuard.atomic_restore` | Stops `worker` and `backend`, unconditionally terminates lingering non-self sessions on `"$POSTGRES_DB"`, restores inside `db` using its own `$POSTGRES_USER`/`$POSTGRES_DB` via `pg_restore --clean --if-exists --no-owner --no-acl --single-transaction --exit-on-error`, runs `alembic upgrade head`, restarts `backend` & `worker`, verifies post-restore row counts. |

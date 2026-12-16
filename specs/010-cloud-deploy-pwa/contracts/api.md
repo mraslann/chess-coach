@@ -39,9 +39,9 @@ Returns current authentication mode and whether the caller holds a valid session
 
 ---
 
-### 1.2 `POST /api/auth/login` (Public in `password` mode; CSRF Origin-Protected)
+### 1.2 `POST /api/auth/login` (Public in `password` mode; CSRF Origin-Protected; Synchronous `def` Handler)
 
-Authenticates the owner passphrase, clears any failed-attempt window for the client IP, and sets the `HttpOnly` signed session cookie.
+Authenticates the owner passphrase (running `scrypt` in FastAPI/AnyIO's threadpool via synchronous `def` so the asyncio loop never blocks), clears any failed-attempt window for the client IP, and sets the `HttpOnly` signed session cookie.
 
 **Request Body (`LoginRequest`)**:
 ```json
@@ -131,9 +131,11 @@ Clears the session cookie immediately (idempotent even if already signed out).
 
 ---
 
-## 2. System Health Endpoint (`GET /api/health`) — Redacted vs. Full Contract
+## 2. System Health Endpoint (`GET` / `HEAD /api/health`) — Redacted vs. Full Contract
 
-Always accessible (`200 OK` when DB & Stockfish are healthy; `503 Service Unavailable` when degraded) so Docker healthchecks and load-balancer probes work without credentials.
+Registered via `@router.api_route("/health", methods=["GET", "HEAD"], response_model=HealthResponse | MinimalHealthResponse)`. Always accessible (`200 OK` when DB & Stockfish are healthy; `503 Service Unavailable` when degraded) so Docker healthchecks and load-balancer probes work without credentials.
+
+**Stockfish Probe Caching**: `engine_health_fn()` is wrapped in an app-scoped lock-protected TTL cache (`30s` when `ok=True`, `5s` when `ok=False`) on `application.state` so repeated unauthenticated `GET`/`HEAD` probes cannot fork-bomb Stockfish subprocesses.
 
 ### 2.1 Unauthenticated Caller in `AUTH_MODE=password` (Minimal Non-Sensitive Payload)
 
@@ -197,7 +199,10 @@ Every `/api/*` endpoint NOT in the 4-route public allowlist (`GET/HEAD /api/heal
 - `GET /api/coach/status` → `401` when unauthenticated
 - All routes under `/api/accounts/*`, `/api/games/*`, `/api/analysis/*`, `/api/overview/*`, `/api/coach/*`, `/api/study/*`, `/api/training/*` → `401` when unauthenticated
 
-**Note on Frontend `extractErrorDetail` compatibility**: `frontend/src/api/client.ts:114-122` ALREADY parses `detail.message` from `{ "detail": { "code": "...", "message": "..." } }`! In addition, Spec 010 extends `ApiError` with optional `code?: string` and `retryAfterSec?: number` (read from `detail.retry_after_sec` or `Retry-After` header) so `<SignInView />` can show an accurate lockout countdown!
+**Note on Frontend `client.ts` & `extractErrorDetail` compatibility**:
+- Every `fetch()` in `frontend/src/api/client.ts` explicitly sets `credentials: "same-origin"`.
+- `extractErrorDetail` (`frontend/src/api/client.ts:114-122`) ALREADY parses `detail.message` from `{ "detail": { "code": "...", "message": "..." } }`. Spec 010 extends `ApiError` with optional `code?: string` and `retryAfterSec?: number` (read from `detail.retry_after_sec` or `Retry-After` header) so `<SignInView />` can show an accurate lockout countdown.
+- Any `401 Unauthorized` response on `/api/auth/*` endpoints is **exempted** from triggering the global `onUnauthorized` session-expired handler (so wrong passphrase on `POST /api/auth/login` renders inline error cleanly instead of resetting `<AuthGate />`).
 
 ---
 
@@ -227,7 +232,7 @@ Invoked as `python -m app.auth_cli <subcommand>`:
   [--output-dir ./backups] \
   [--service db]
 ```
-- **Exit 0**: Writes `<output-dir>/chesscoach_<UTC>.dump` (`0600`) + `<output-dir>/chesscoach_<UTC>.dump.sha256`. Prints file path, size, SHA-256, and row counts (`games`, `game_plies`, `training_drills`, `linked_accounts`, `alembic_version`). Never prints `POSTGRES_PASSWORD`.
+- **Exit 0**: Passes `--env-file` to `docker compose` only when explicitly provided or when the default file exists; executes `pg_dump` and row-count `psql` queries inside `db` using the container's own `$POSTGRES_USER` and `$POSTGRES_DB`; writes `<output-dir>/chesscoach_<UTC>.dump` (`0600`) + basename-relative `<output-dir>/chesscoach_<UTC>.dump.sha256`. Prints file path, size, SHA-256, and row counts (`games`, `game_plies`, `training_drills`, `linked_accounts`, `alembic_version`). Never prints `POSTGRES_PASSWORD`.
 - **Exit non-zero**: Cleans up any `.dump.tmp` file and prints clear error to stderr.
 
 ### 5.2 `scripts/restore-db.sh`
@@ -239,11 +244,12 @@ Invoked as `python -m app.auth_cli <subcommand>`:
   [--force]
 ```
 - **Exit 0**:
-  1. Verifies `<backup.dump>` exists/non-empty and passes `<backup.dump>.sha256` if present.
-  2. Checks target DB row count (`games`); if `> 0` and `--force` omitted, aborts with exit code `2` before stopping containers or altering DB.
-  3. Stops `worker` and `backend` (`docker compose ... stop worker backend`).
-  4. Runs atomic `pg_restore --clean --if-exists --no-owner --no-acl --single-transaction --exit-on-error`.
-  5. Runs `alembic upgrade head` inside a one-shot `backend` container.
-  6. Starts `backend` and `worker` (`docker compose ... up -d backend worker`) and waits for `backend` healthcheck.
-  7. Prints verified post-restore row counts (`games`, `game_plies`, `training_drills`, `linked_accounts`, `alembic_version`).
+  1. Passes `--env-file` to `docker compose` only when explicitly provided or when the default file exists.
+  2. Verifies `<backup.dump>` exists/non-empty and, if `<backup.dump>.sha256` exists, validates it from `dirname "$backup"` using `sha256sum -c` (with `shasum -a 256 -c` fallback).
+  3. Checks target DB row count (`games`) using `db`'s own `$POSTGRES_USER`/`$POSTGRES_DB`; if `> 0` and `--force` omitted, aborts with exit code `2` before stopping containers or altering DB.
+  4. Stops `worker` and `backend` (`docker compose ... stop worker backend`) and **unconditionally** terminates lingering non-self connections on `"$POSTGRES_DB"`.
+  5. Runs atomic `pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-acl --single-transaction --exit-on-error`.
+  6. Runs `alembic upgrade head` inside a one-shot `backend` container (`docker compose ... run --rm --no-deps backend alembic upgrade head`).
+  7. Starts `backend` and `worker` (`docker compose ... up -d backend worker`) and waits for `backend` healthcheck.
+  8. Prints verified post-restore row counts (`games`, `game_plies`, `training_drills`, `linked_accounts`, `alembic_version`).
 - **Exit non-zero**: Aborts on checksum mismatch (exit `1`), non-empty DB guard without `--force` (exit `2`), or `pg_restore` failure (rolls back transaction and prints recovery guidance).

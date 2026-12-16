@@ -42,11 +42,11 @@ Use these end-to-end validation scenarios during Gate 2 verification to prove ev
 Run under an isolated Compose project name (`chesscoach_spec010_test`) and temporary `.env.prod.test` (NEVER touching live `pgdata`!):
 
 1. Prepare `.env.prod.test` (in `/tmp`, deleted after test) with:
-   - `APP_SITE_ADDRESS=:80`
+   - `APP_SITE_ADDRESS=:80`, `CADDY_TRUSTED_PROXIES=127.0.0.1/32 ::1/128`
    - `HTTP_BIND=127.0.0.1`, `HTTP_PORT=18080`
-   - `AUTH_MODE=password`, `AUTH_COOKIE_SECURE=false` (HTTP smoke test only)
+   - `AUTH_MODE=password`, `AUTH_COOKIE_SECURE=false` (HTTP smoke test only), `CORS_ORIGINS=` (empty)
    - Generated `AUTH_PASSWORD_HASH` & `AUTH_SESSION_SECRET`
-   - Strong test `POSTGRES_PASSWORD`
+   - URL-safe test `POSTGRES_PASSWORD` (e.g., `openssl rand -hex 24`)
 2. Build and start isolated stack:
    ```bash
    docker compose -p chesscoach_spec010_test -f docker-compose.prod.yml --env-file /tmp/.env.prod.test up -d --build
@@ -58,7 +58,8 @@ Run under an isolated Compose project name (`chesscoach_spec010_test`) and tempo
    ```
    - **Expected**: ONLY `web` publishes host port `127.0.0.1:18080->80`; `db`, `backend`, `worker` publish ZERO host ports; `backend id` prints `uid=10001(chesscoach)`.
 4. Verify API security & caching headers via `curl`:
-   - `GET http://127.0.0.1:18080/api/health` → `200 OK`, body is strictly `{"status":"ok"}` (no `database`, `engine`, `ai_provider`, usernames).
+   - `GET http://127.0.0.1:18080/api/health` → `200 OK`, body is strictly `{"status":"ok"}` (no `database`, `engine`, `ai_provider`, usernames); `HEAD http://127.0.0.1:18080/api/health` → `200 OK`.
+   - `docker compose -p chesscoach_spec010_test -f docker-compose.prod.yml ps` → ALL 4 services (`db`, `backend`, `worker`, `web`) report `(healthy)`.
    - `GET http://127.0.0.1:18080/api/accounts` → `401 Unauthorized`.
    - `POST http://127.0.0.1:18080/api/analysis/evaluate-position` → `401 Unauthorized` (or `403` without `Origin`).
    - `GET http://127.0.0.1:18080/docs` → `404 Not Found`.

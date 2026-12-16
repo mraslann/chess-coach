@@ -14,7 +14,7 @@ Package ChessCoach for portable, always-on personal cloud hosting (`linux/arm64`
 ## Technical Context
 
 **Language/Version**: Python 3.12 (Backend, Auth CLI, Icon Generator) · TypeScript 5.6 / React 18 / Vite 6 (Frontend) · POSIX Bash (Backup/Restore scripts) · Caddyfile v2 (Edge Proxy)
-**Primary Dependencies**: Existing stack only — FastAPI, Uvicorn (`--proxy-headers --forwarded-allow-ips`), SQLAlchemy/Alembic, Pydantic Settings, React, Tailwind CSS, Radix Popover/Dialog, Python stdlib (`hashlib.scrypt`, `hmac`, `secrets`, `ipaddress`, `zlib`, `struct`). **Zero new Python or npm runtime dependencies.**
+**Primary Dependencies**: Existing stack only — FastAPI, Uvicorn (`--workers 1`, without `--proxy-headers` so `backend/app/auth/` is the single source of truth for trusted-proxy header parsing), SQLAlchemy/Alembic, Pydantic Settings, React, Tailwind CSS, Radix Popover/Dialog, Python stdlib (`hashlib.scrypt`, `hmac`, `secrets`, `ipaddress`, `zlib`, `struct`). **Zero new Python or npm runtime dependencies.**
 **Storage**: Existing PostgreSQL 16 schema (zero Alembic migrations; stateless HMAC-SHA256 signed session cookie referencing existing `users.slug`) + persistent Docker volumes `pgdata`, `caddy_data`, `caddy_config`.
 **Testing**: `pytest` + FastAPI `TestClient` (unit + integration + security regression suite), `ruff`, `vitest` + `tsc --noEmit` + `vite build`, live `docker-compose.prod.yml` HTTP smoke test + backup/restore round-trip against Postgres 16, and Playwright desktop + `375px` mobile PWA verification.
 **Target Platform**: Linux ARM64 (primary: Oracle Cloud Always Free Ampere A1) & Linux x86_64 (AWS/Azure/GCP/Hetzner/home Linux) · Desktop browsers + iOS Safari & Android Chrome standalone PWA.
@@ -67,34 +67,34 @@ specs/010-cloud-deploy-pwa/
 .
 ├── .gitignore                          # Update: allow !.env.prod.example, ignore backups/ & *.dump*
 ├── .dockerignore                       # Update: exclude backups/, specs/, docs/ from Docker build contexts
-├── .env.prod.example                   # New: production 12-factor env template (Oracle ARM64 + 1 GB preset comments)
-├── docker-compose.prod.yml             # New: hardened 4-service prod stack (db/backend/worker internal, web Caddy edge)
+├── .env.prod.example                   # New: prod env template (empty CORS_ORIGINS, CADDY_TRUSTED_PROXIES, URL-safe POSTGRES_PASSWORD note, Oracle/1GB presets)
+├── docker-compose.prod.yml             # New: hardened 4-service prod stack (internal db/backend/worker w/o worker auth secrets, web depends_on backend healthy)
 ├── deploy/
-│   └── Caddyfile                       # New: dual-mode auto-HTTPS / :80 Caddy 2 config (SPA + /api proxy + headers)
+│   └── Caddyfile                       # New: dual-mode auto-HTTPS / :80 Caddy 2 config + global trusted_proxies static + SPA/API/cache/security headers
 ├── docs/
-│   └── DEPLOY.md                       # New: Oracle ARM64, 1 GB VPS, Cloudflare Tunnel, migration & phone PWA guide
+│   └── DEPLOY.md                       # New: Oracle ARM64, 1 GB VPS, Cloudflare Tunnel (CADDY_TRUSTED_PROXIES=private_ranges), migration & phone PWA guide
 ├── scripts/
-│   ├── backup-db.sh                    # New: atomic compressed pg_dump + SHA-256 + row counts
-│   ├── restore-db.sh                   # New: checksum + non-empty guard + lock-free atomic pg_restore + alembic
+│   ├── backup-db.sh                    # New: atomic compressed pg_dump (db container env) + basename SHA-256 + row counts
+│   ├── restore-db.sh                   # New: dir-scoped SHA-256 + non-empty guard + unconditional session termination + atomic pg_restore + alembic
 │   └── generate_pwa_icons.py           # New: deterministic zero-dep Sightline Knight PNG/SVG icon generator
 ├── backend/
-│   ├── Dockerfile                      # Update: non-root `chesscoach` user, multi-arch Stockfish, safe entrypoint
-│   ├── entrypoint.sh                   # New: alembic upgrade head + exec uvicorn --workers 1 --proxy-headers
+│   ├── Dockerfile                      # Update: non-root `chesscoach` user, multi-arch Stockfish, `CMD ["/app/entrypoint.sh"]` (NOT ENTRYPOINT)
+│   ├── entrypoint.sh                   # New: passthrough `if [ "$#" -gt 0 ]; then exec "$@"; fi` + alembic upgrade head + exec uvicorn --workers 1
 │   ├── app/
-│   │   ├── config.py                   # Update: AuthConfiguration fields + fail-closed validation helper
-│   │   ├── main.py                     # Update: startup auth validation, auth middleware, auth_router, docs gate
+│   │   ├── config.py                   # Update: AuthConfiguration fields (no startup validation inside Settings)
+│   │   ├── main.py                     # Update: fail-closed validate_auth_settings(), TTL-cached engine health, AuthMiddleware BEFORE CORSMiddleware, auth_router, docs gate
 │   │   ├── schemas.py                  # Update: AuthStatusResponse, LoginRequest, MinimalHealthResponse
 │   │   ├── auth_cli.py                 # New: `python -m app.auth_cli hash-password | generate-secret`
 │   │   ├── auth/
 │   │   │   ├── __init__.py             # New: exports & validate_auth_settings()
-│   │   │   ├── passwords.py            # New: scrypt hash/verify + `$`-free colon format parser
+│   │   │   ├── passwords.py            # New: scrypt (`maxmem=64MiB`, `128*n*r<=32MiB`) hash/verify + `$`-free colon format parser
 │   │   │   ├── session.py              # New: HMAC-SHA256 stateless token sign/verify + cookie helpers
-│   │   │   ├── rate_limit.py           # New: trusted-proxy IP extraction + bounded sliding-window limiter
+│   │   │   ├── rate_limit.py           # New: single-source-of-truth trusted-proxy header/IP parsing + bounded sliding-window limiter
 │   │   │   └── middleware.py           # New: defense-in-depth `/api/*` auth + CSRF Origin guard
 │   │   └── api/
 │   │       ├── __init__.py             # Update: `get_current_user` (+ `get_local_user` alias)
-│   │       ├── auth.py                 # New: GET /api/auth/status, POST /api/auth/login, POST /api/auth/logout
-│   │       ├── health.py               # Update: redacted minimal payload when unauthenticated in password mode
+│   │       ├── auth.py                 # New: GET /api/auth/status, synchronous `def` POST /api/auth/login, POST /api/auth/logout
+│   │       ├── health.py               # Update: GET+HEAD `/health`, `response_model=HealthResponse | MinimalHealthResponse`, TTL-cached engine probe, redacted unauth response
 │   │       ├── accounts.py             # Update: wire `Depends(get_current_user)` on POST /chesscom & all routes
 │   │       ├── analysis.py             # Update: wire `Depends(get_current_user)` on POST /evaluate-position & all routes
 │   │       ├── coach.py                # Update: wire `Depends(get_current_user)` on GET /status & all routes
@@ -124,13 +124,13 @@ specs/010-cloud-deploy-pwa/
         ├── index.css                   # Update: safe-area utility helpers (`100dvh`, safe-area padding)
         ├── api/
         │   ├── types.ts                # Update: `AuthMode`, `AuthStatusResponse`
-        │   └── client.ts               # Update: `getAuthStatus`, `login`, `logout`, `ApiError.code/retryAfterSec`, global `401` handler
+        │   └── client.ts               # Update: `credentials: "same-origin"`, `getAuthStatus`, `login`, `logout`, `ApiError.code/retryAfterSec`, global `401` handler (exempting `/api/auth/*`)
         ├── components/
         │   ├── SignInView.tsx          # New: Warm Study Room single-passphrase sign-in screen
-        │   ├── TopStudioBar.tsx        # Update: safe-area top/side padding + quiet `Sign out` (popover & onboarding bar)
+        │   ├── TopStudioBar.tsx        # Update: outer sticky `<header>` w/ `pt-[env(safe-area-inset-top,0px)]` wrapping `h-[52px]` nav row + quiet `Sign out`
         │   └── coach/
-        │       └── FloatingCoachDrawer.tsx # Update: safe-area bottom clearance on FAB & drawer footer
-        ├── App.tsx                     # Update: auth boot gate, `401` recovery, sign-out cleanup, `100dvh` framing
+        │       └── FloatingCoachDrawer.tsx # Update: safe-area bottom clearance + `100dvh` minus safe-area height
+        ├── App.tsx                     # Update: thin `<AuthGate>` mounting `<AuthenticatedWorkspace />` ONLY when authenticated (preserves deep links & guarantees clean teardown)
         └── __tests__/
             └── authAndPwa.test.tsx     # New: frontend auth boot, login/error/429, 401 redirect, sign-out, manifest/SW invariants
 ```
