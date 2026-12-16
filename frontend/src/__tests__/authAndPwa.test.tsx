@@ -7,6 +7,7 @@ import {
   ApiError,
   getAccounts,
   getAuthStatus,
+  getHealth,
   login,
   logout,
   setUnauthorizedHandler,
@@ -124,6 +125,25 @@ describe("Spec 010 frontend auth client", () => {
 
     const out = await logout();
     expect(out).toEqual({ auth_mode: "password", authenticated: false });
+  });
+
+  it("treats redacted /api/health payload as unauthorized instead of returning incomplete diagnostics", async () => {
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: "ok" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getHealth()).rejects.toMatchObject({
+      status: 401,
+      code: "auth_required",
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });
 

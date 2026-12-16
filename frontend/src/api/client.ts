@@ -259,9 +259,25 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   // Health endpoint may return 503 with structured JSON when DB or engine is degraded.
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
-    const data = (await response.json()) as HealthResponse;
+    const data = (await response.json()) as Partial<HealthResponse> | null;
     if (data && typeof data === "object" && "status" in data) {
-      return data;
+      if (
+        "database" in data &&
+        "engine" in data &&
+        "chesscom_user_agent" in data &&
+        data.database &&
+        data.engine &&
+        data.chesscom_user_agent
+      ) {
+        return data as HealthResponse;
+      }
+      // Redacted minimal health payload indicates session expired in password mode.
+      maybeNotifyUnauthorized("/api/health", 401);
+      throw new ApiError(
+        401,
+        "Sign in to access ChessCoach.",
+        "auth_required"
+      );
     }
   }
 

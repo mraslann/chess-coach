@@ -23,26 +23,39 @@ Options:
 EOF
 }
 
+require_arg() {
+  if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
+    echo "Error: option $1 requires a value." >&2
+    usage >&2
+    exit 1
+  fi
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --compose-file)
+      require_arg "$@"
       COMPOSE_FILE="$2"
       shift 2
       ;;
     --env-file)
+      require_arg "$@"
       ENV_FILE="$2"
       ENV_FILE_EXPLICIT=1
       shift 2
       ;;
     --project-name)
+      require_arg "$@"
       PROJECT_NAME="$2"
       shift 2
       ;;
     --output-dir)
+      require_arg "$@"
       OUTPUT_DIR="$2"
       shift 2
       ;;
     --service)
+      require_arg "$@"
       SERVICE="$2"
       shift 2
       ;;
@@ -69,6 +82,8 @@ if [ "$ENV_FILE_EXPLICIT" -eq 1 ]; then
     exit 1
   fi
   COMPOSE_ARGS+=(--env-file "$ENV_FILE")
+elif [ -f ".env.prod" ] && [ "$COMPOSE_FILE" = "docker-compose.prod.yml" ]; then
+  COMPOSE_ARGS+=(--env-file ".env.prod")
 elif [ -f ".env" ] && [ "$COMPOSE_FILE" = "docker-compose.yml" ]; then
   COMPOSE_ARGS+=(--env-file ".env")
 fi

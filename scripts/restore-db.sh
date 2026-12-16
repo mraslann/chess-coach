@@ -23,22 +23,34 @@ Options:
 EOF
 }
 
+require_arg() {
+  if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
+    echo "Error: option $1 requires a value." >&2
+    usage >&2
+    exit 1
+  fi
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --compose-file)
+      require_arg "$@"
       COMPOSE_FILE="$2"
       shift 2
       ;;
     --env-file)
+      require_arg "$@"
       ENV_FILE="$2"
       ENV_FILE_EXPLICIT=1
       shift 2
       ;;
     --project-name)
+      require_arg "$@"
       PROJECT_NAME="$2"
       shift 2
       ;;
     --service)
+      require_arg "$@"
       SERVICE="$2"
       shift 2
       ;;
@@ -117,13 +129,17 @@ fi
 echo "Checking PostgreSQL readiness in service '${SERVICE}'..."
 "${COMPOSE_ARGS[@]}" exec -T "$SERVICE" sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null'
 
-# 2. Non-empty target database safety guard (runs BEFORE stopping services)
-EXISTING_GAMES="$("${COMPOSE_ARGS[@]}" exec -T "$SERVICE" sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "
-  SELECT CASE
-    WHEN to_regclass('\''public.games'\'') IS NULL THEN '\''0'\''
-    ELSE (SELECT COUNT(*)::text FROM games)
-  END;
-"' | tr -d '[:space:]')"
+# 2. Non-empty target database safety guard (2 queries so brand-new empty DB never fails at parse time)
+HAS_GAMES_TABLE="$("${COMPOSE_ARGS[@]}" exec -T "$SERVICE" sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "SELECT to_regclass('\''public.games'\'') IS NOT NULL;"' \
+  | tr -d '[:space:]')"
+
+EXISTING_GAMES="0"
+if [ "$HAS_GAMES_TABLE" = "t" ]; then
+  EXISTING_GAMES="$("${COMPOSE_ARGS[@]}" exec -T "$SERVICE" sh -c \
+    'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "SELECT COUNT(*)::text FROM games;"' \
+    | tr -d '[:space:]')"
+fi
 
 if [ "${EXISTING_GAMES:-0}" -gt 0 ] && [ "$FORCE" -ne 1 ]; then
   echo "Refusing to overwrite non-empty target database (${EXISTING_GAMES} games present)." >&2

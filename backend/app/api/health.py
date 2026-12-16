@@ -47,8 +47,8 @@ class HealthProbeCache:
         self._expires_at: float = 0.0
 
     def get_or_probe(self) -> EngineHealthResult:
-        now = self._clock()
         with self._lock:
+            now = self._clock()
             if self._cached is not None and now < self._expires_at:
                 return self._cached
             result = self._probe_fn()

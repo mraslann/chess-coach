@@ -106,6 +106,16 @@ def test_password_parser_enforces_memory_and_work_factor_bounds() -> None:
     with pytest.raises(ValueError):
         parse_password_hash(f"scrypt:16384:8:1:{short_salt}:{dk_b64}")
 
+    # Non-base64url characters rejected strictly
+    with pytest.raises(ValueError):
+        parse_password_hash(f"scrypt:16384:8:1:{salt_b64}!:{dk_b64}")
+
+    # hash_password validates n/r/p BEFORE running scrypt
+    with pytest.raises(ValueError):
+        hash_password("valid-passphrase-1234", n=8192, r=8, p=1)
+    with pytest.raises(ValueError):
+        hash_password("valid-passphrase-1234", n=32768, r=16, p=1)
+
 
 def test_session_token_sign_verify_expiry_and_revocation() -> None:
     pw_hash = hash_password("study-passphrase-1234")

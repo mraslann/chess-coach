@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 TOKEN_VERSION: Literal[1] = 1
 CLOCK_SKEW_TOLERANCE_SEC = 60
 MAX_TOKEN_BYTES = 1024
+_B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 @dataclass(frozen=True)
@@ -33,8 +35,8 @@ def _b64url_encode(raw: bytes) -> str:
 
 
 def _b64url_decode(encoded: str) -> bytes:
-    if not encoded:
-        raise ValueError("Empty base64url segment.")
+    if not encoded or not _B64URL_RE.match(encoded):
+        raise ValueError("Invalid base64url segment.")
     padded = encoded + ("=" * (-len(encoded) % 4))
     return base64.urlsafe_b64decode(padded.encode("ascii"))
 

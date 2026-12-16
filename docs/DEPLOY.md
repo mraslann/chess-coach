@@ -58,10 +58,10 @@ cp .env.prod.example .env.prod
 chmod 600 .env.prod
 ```
 
-Build the backend image once so you can run the built-in credential helper without installing Python on the host:
+Build the backend image once directly with `docker build` (before `.env.prod` secrets are populated) so you can run the built-in credential helper without installing Python on the host:
 
 ```bash
-docker compose -f docker-compose.prod.yml build backend
+docker build -t chesscoach-backend ./backend
 ```
 
 Generate your URL-safe database password, session signing secret, and `$`-free scrypt passphrase hash:
@@ -71,14 +71,10 @@ Generate your URL-safe database password, session signing secret, and `$`-free s
 openssl rand -hex 24
 
 # 2) 256-bit AUTH_SESSION_SECRET
-docker compose -f docker-compose.prod.yml run --rm --no-deps \
-  -e POSTGRES_PASSWORD=tmp -e AUTH_PASSWORD_HASH=tmp -e AUTH_SESSION_SECRET=tmp \
-  backend python -m app.auth_cli generate-secret
+docker run --rm chesscoach-backend python -m app.auth_cli generate-secret
 
 # 3) $-free scrypt AUTH_PASSWORD_HASH (interactive prompt, >= 12 chars)
-docker compose -f docker-compose.prod.yml run --rm --no-deps \
-  -e POSTGRES_PASSWORD=tmp -e AUTH_PASSWORD_HASH=tmp -e AUTH_SESSION_SECRET=tmp \
-  backend python -m app.auth_cli hash-password
+docker run --rm -it chesscoach-backend python -m app.auth_cli hash-password
 ```
 
 Edit `.env.prod` and fill in:
@@ -143,6 +139,8 @@ Run ChessCoach on a home PC, Mac, mini-PC, or Raspberry Pi without opening any r
 APP_SITE_ADDRESS=:80
 HTTP_BIND=127.0.0.1
 HTTP_PORT=8080
+HTTPS_BIND=127.0.0.1
+HTTPS_PORT=8443
 CADDY_TRUSTED_PROXIES=private_ranges
 AUTH_COOKIE_SECURE=true
 AUTH_ALLOWED_ORIGINS=https://chess.yourdomain.com
@@ -181,6 +179,7 @@ Note the printed row counts (`games`, `game_plies`, `training_drills`, `linked_a
 ### 2. Copy Backup & Checksum to Your Cloud Server
 
 ```bash
+ssh ubuntu@<VM_IP> "mkdir -p ~/chesscoach/backups"
 scp ./backups/chesscoach_*.dump ./backups/chesscoach_*.dump.sha256 ubuntu@<VM_IP>:~/chesscoach/backups/
 ```
 
