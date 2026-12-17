@@ -1,0 +1,168 @@
+name: CI & Auto-Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-ci:
+    name: Backend Lint & Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install native Stockfish
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends stockfish
+
+      - name: Install backend dependencies
+        run: pip install --upgrade pip && pip install -e ".[dev]"
+
+      - name: Run Ruff lint
+        run: ruff check .
+
+      - name: Run Pytest suite
+        run: pytest -q
+
+  frontend-ci:
+    name: Frontend Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Run Vitest unit tests
+        run: npx vitest run
+
+      - name: Production Vite build
+        run: npm run build
+
+  packaging-ci:
+    name: Shell Scripts & Caddyfile Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate shell script syntax
+        run: |
+          bash -n scripts/backup-db.sh
+          bash -n scripts/restore-db.sh
+          sh -n backend/entrypoint.sh
+
+      - name: Validate production Caddyfile
+        run: |
+          docker run --rm \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          docker run --rm \
+            -e APP_SITE_ADDRESS=chess.example.com \
+            -e CADDY_TRUSTED_PROXIES=private_ranges \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+
+  deploy:
+    name: Deploy to Production VM
+    needs: [backend-ci, frontend-ci, packaging-ci]
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Check deployment secrets
+        id: check_secrets
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+        run: |
+          if [ -z "$OCI_HOST" ] || [ -z "$OCI_USER" ] || [ -z "$OCI_SSH_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping deploy: set OCI_HOST, OCI_USER, and OCI_SSH_KEY in GitHub Actions secrets to enable auto-deploy."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy over SSH
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+          OCI_APP_DIR: ${{ secrets.OCI_APP_DIR }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$OCI_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+
+          APP_DIR="${OCI_APP_DIR:-~/chesscoach}"
+          ssh -i "$HOME/.ssh/deploy_key" \
+            -o StrictHostKeyChecking=accept-new \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            "${OCI_USER}@${OCI_HOST}" bash -s -- "$APP_DIR" <<'EOF'
+          set -euo pipefail
+          APP_DIR="$1"
+          eval cd "$APP_DIR"
+
+          echo "==> Pulling latest main (fast-forward only)..."
+          git fetch origin main
+          git pull --ff-only origin main
+
+          echo "==> Rebuilding and restarting backend, worker, and web (keeping db untouched)..."
+          docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build backend worker web
+
+          echo "==> Waiting for backend healthcheck..."
+          for i in $(seq 1 30); do
+            if docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T backend \
+              python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)" >/dev/null 2>&1; then
+              echo "Backend is healthy!"
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "ERROR: Backend did not become healthy within 60s." >&2
+              docker compose -f docker-compose.prod.yml --env-file .env.prod logs --tail=60 backend
+              exit 1
+            fi
+            sleep 2
+          done
+
+          echo "==> Pruning dangling build images..."
+          docker image prune -f >/dev/null 2>&1 || true
+
+          echo "==> Running containers:"
+          docker compose -f docker-compose.prod.yml --env-file .env.prod ps
+          EOF

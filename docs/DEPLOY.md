@@ -216,14 +216,28 @@ cd ~/chesscoach
 
 ## Upgrading & Rotating Credentials
 
-### Pulling Updates
+### Pulling Updates (Manual)
 
 ```bash
 cd ~/chesscoach
 ./scripts/backup-db.sh --compose-file docker-compose.prod.yml --env-file .env.prod
-git pull
-docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+git pull --ff-only
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build backend worker web
 ```
+
+### Automatic CI/CD Deployment (GitHub Actions)
+
+`.github/workflows/ci-deploy.yml` runs full backend (`ruff` + `pytest` with Stockfish), frontend (`tsc` + `vitest` + `vite build`), shell script, and Caddyfile validation on every push/PR to `main`. Once all checks pass on `main`, it automatically deploys to your VM over SSH (never touching `db` or `.env.prod`).
+
+To enable auto-deploy, add these 3 secrets in your GitHub repository under **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Value |
+|---|---|
+| `OCI_HOST` | Your VM's public IPv4 address (e.g. `130.110.122.103`) |
+| `OCI_USER` | `ubuntu` |
+| `OCI_SSH_KEY` | Full contents of `~/.ssh/oci-chesscoach.key` (including `-----BEGIN ...-----` and `-----END ...-----`) |
+
+*(Optional: set `OCI_APP_DIR` if you cloned outside `~/chesscoach`. If the 3 secrets are unset, CI still runs and passes cleanly while skipping the deploy step.)*
 
 ### Rotating Your Passphrase or Signing Out All Devices
 
