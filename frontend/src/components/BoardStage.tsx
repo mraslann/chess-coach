@@ -36,6 +36,7 @@ import {
   playChessMoveSound,
   saveSoundEnabled,
 } from "../utils/chessAudio";
+import { safeChessComHref } from "../utils/safeUrl";
 import {
   buildMovePairRows,
   buildPvTokens,
@@ -1752,16 +1753,19 @@ export function BoardStage({
                   Exit quiz
                 </button>
               )}
-              {game.external_url && (
-                <a
-                  href={game.external_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="shrink-0 text-xs font-semibold text-[#8E887E] hover:text-[#EFECE6] transition-colors whitespace-nowrap"
-                >
-                  Open on Chess.com ↗
-                </a>
-              )}
+              {(() => {
+                const safeExternalUrl = safeChessComHref(game.external_url);
+                return safeExternalUrl ? (
+                  <a
+                    href={safeExternalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="shrink-0 text-xs font-semibold text-[#8E887E] hover:text-[#EFECE6] transition-colors whitespace-nowrap"
+                  >
+                    Open on Chess.com ↗
+                  </a>
+                ) : null;
+              })()}
             </div>
           </div>
 

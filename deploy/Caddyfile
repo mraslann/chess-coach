@@ -9,6 +9,8 @@
 
 	header {
 		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; media-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		X-Frame-Options "DENY"
@@ -17,10 +19,16 @@
 
 	# Mutually exclusive /api/* handler runs BEFORE SPA fallback so unknown /api/* returns JSON 404.
 	handle /api/* {
+		request_body {
+			max_size 2MB
+		}
 		reverse_proxy backend:8000
 	}
 
 	handle /api {
+		request_body {
+			max_size 2MB
+		}
 		reverse_proxy backend:8000
 	}
 

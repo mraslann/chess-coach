@@ -33,6 +33,10 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${BACKEND_MEM_LIMIT:-512m}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chesscoach}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}@db:5432/${POSTGRES_DB:-chesscoach}
       # Empty default in prod so localhost:5173 is NEVER trusted.
@@ -102,6 +106,10 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${WORKER_MEM_LIMIT:-1024m}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     # Principle of least privilege: worker NEVER mounts AUTH_PASSWORD_HASH or AUTH_SESSION_SECRET.
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chesscoach}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}@db:5432/${POSTGRES_DB:-chesscoach}
@@ -142,6 +150,12 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${WEB_MEM_LIMIT:-256m}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
     environment:
       APP_SITE_ADDRESS: ${APP_SITE_ADDRESS:-:80}
       CADDY_TRUSTED_PROXIES: ${CADDY_TRUSTED_PROXIES:-127.0.0.1/32}

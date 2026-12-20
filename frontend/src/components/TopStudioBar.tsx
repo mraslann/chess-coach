@@ -16,6 +16,7 @@ import {
   formatRelativeSyncTime,
   isSyncStatusActive,
 } from "../utils/format";
+import { safeChessComHref } from "../utils/safeUrl";
 import { BrandMark } from "./BrandMark";
 
 interface TopStudioBarProps {
@@ -171,7 +172,7 @@ export function TopStudioBar({
   const syncButtonTitle = getSyncButtonTitle(userAgentConfigured, isSyncing);
 
   const profileUrl =
-    account?.platform_profile_url ||
+    safeChessComHref(account?.platform_profile_url) ||
     (account
       ? `https://www.chess.com/member/${encodeURIComponent(account.display_username)}`
       : null);

@@ -118,6 +118,67 @@ _PLY_NUMBER_RE = re.compile(r"\bply\s+(\d+)\b", re.IGNORECASE)
 _CENTIPAWN_NUM_RE = re.compile(r"([+-]?\d+)\s*(?:centipawns?|cp)\b", re.IGNORECASE)
 _CENTIPAWN_WORD_RE = re.compile(r"\bcentipawns?\b", re.IGNORECASE)
 _ACPL_WORD_RE = re.compile(r"\bacpl\b", re.IGNORECASE)
+_UNTRUSTED_TAG_RE = re.compile(r"</?\s*untrusted_user_question\s*>", re.IGNORECASE)
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+_OVERVIEW_PAGE_CONTEXT_DESCRIPTIONS: dict[str, str] = {
+    "habits": (
+        "Overview -> Habits tab (Tactical vs. Positional error split, "
+        "severity-ranked Recurring Strategic Leaks, Endgame Playbook by type, "
+        "and Tilt & Session Fatigue diagnostics)"
+    ),
+    "openings": (
+        "Overview -> Openings tab (Opening family W/D/L scores, recent vs. "
+        "baseline shifts, and repertoire recommendations)"
+    ),
+    "performance": (
+        "Overview -> Performance tab (Phase accuracy, Winning conversion, "
+        "Defensive resilience, Termination profile, and Time-trouble splits)"
+    ),
+    "summary": (
+        "Overview -> Summary tab (Rating trajectory, Notable shifts, and "
+        "overall vs. recent snapshot)"
+    ),
+    "coach": "Overview -> Coach tab (Player Coach Brief & prioritized training plan)",
+    "games": "Games tab (Game library & single-game analysis workbench)",
+    "study": "Study tab (Interactive opening, middlegame, and endgame study guides)",
+    "train": "Train tab (Spaced-repetition drills from recent mistakes)",
+}
+
+
+def _wrap_untrusted_user_question(text: str) -> str:
+    """Fence untrusted user prose in explicit delimiters and neutralize tag-breakout attempts."""
+    cleaned = _CTRL_CHARS_RE.sub("", text or "").strip()
+    safe_body = _UNTRUSTED_TAG_RE.sub("[filtered-tag]", cleaned)
+    return f"<untrusted_user_question>\n{safe_body}\n</untrusted_user_question>"
+
+
+def _sanitize_untrusted_label(text: str, max_len: int) -> str:
+    """Strip control characters & newlines from untrusted single-line UI labels."""
+    flattened = re.sub(r"[\r\n\t]+", " ", _CTRL_CHARS_RE.sub("", text or "")).strip()
+    return _truncate_str(flattened, max_len)
+
+
+def _build_fenced_history(messages: list[CoachingMessage], *, limit: int = 8) -> list[LLMMessage]:
+    """Replay bounded thread history while keeping prior user turns explicitly fenced."""
+    history: list[LLMMessage] = []
+    for prev in messages[-limit:]:
+        content = (
+            _wrap_untrusted_user_question(prev.content)
+            if prev.role == "user"
+            else prev.content
+        )
+        history.append(LLMMessage(role=prev.role, content=content))  # type: ignore[arg-type]
+    return history
+
+
+def _resolve_allowlisted_page_context_line(page_context: str | None) -> str:
+    """Return a trusted context line ONLY for strictly allowlisted page keys."""
+    ctx_key = (page_context or "").strip().lower()
+    ctx_desc = _OVERVIEW_PAGE_CONTEXT_DESCRIPTIONS.get(ctx_key)
+    if ctx_desc is None:
+        return ""
+    return f"CURRENT_PAGE_CONTEXT: User is viewing {ctx_desc}.\n"
 
 
 def _sanitize_coach_prose(text: str) -> str:
@@ -1010,10 +1071,7 @@ class CoachService:
                     )
                     if existing_thread is None:
                         raise CoachNotFoundError("Coaching thread not found.")
-                    for prev in existing_thread.messages[-8:]:
-                        history_messages.append(
-                            LLMMessage(role=prev.role, content=prev.content)  # type: ignore[arg-type]
-                        )
+                    history_messages = _build_fenced_history(list(existing_thread.messages))
 
                 linked_account_id = account.id
                 _, active_band = resolve_active_coaching_band_fast(db, user_id)
@@ -1033,7 +1091,8 @@ class CoachService:
                     }
                 )
                 user_turn_prompt = (
-                    f"POSITION_CONTEXT: {context_header}\n\nUNTRUSTED_USER_QUESTION:\n{cleaned_q}"
+                    f"POSITION_CONTEXT: {context_header}\n\n"
+                    f"{_wrap_untrusted_user_question(cleaned_q)}"
                 )
 
             provider = self._resolve_provider()
@@ -1531,44 +1590,15 @@ class CoachService:
                     )
                     if existing_thread is None:
                         raise CoachNotFoundError("Overview coaching thread not found.")
-                    for prev in existing_thread.messages[-8:]:
-                        history_messages.append(
-                            LLMMessage(role=prev.role, content=prev.content)  # type: ignore[arg-type]
-                        )
+                    history_messages = _build_fenced_history(list(existing_thread.messages))
 
             provider = self._resolve_provider()
-            page_context_descriptions = {
-                "habits": (
-                    "Overview -> Habits tab (Tactical vs. Positional error split, "
-                    "severity-ranked Recurring Strategic Leaks, Endgame Playbook by type, "
-                    "and Tilt & Session Fatigue diagnostics)"
-                ),
-                "openings": (
-                    "Overview -> Openings tab (Opening family W/D/L scores, recent vs. "
-                    "baseline shifts, and repertoire recommendations)"
-                ),
-                "performance": (
-                    "Overview -> Performance tab (Phase accuracy, Winning conversion, "
-                    "Defensive resilience, Termination profile, and Time-trouble splits)"
-                ),
-                "summary": (
-                    "Overview -> Summary tab (Rating trajectory, Notable shifts, and "
-                    "overall vs. recent snapshot)"
-                ),
-                "coach": "Overview -> Coach tab (Player Coach Brief & prioritized training plan)",
-            }
-            ctx_key = (page_context or "").strip().lower()
-            ctx_line = ""
-            if ctx_key in page_context_descriptions:
-                ctx_desc = page_context_descriptions[ctx_key]
-                ctx_line = f"CURRENT_PAGE_CONTEXT: User is viewing {ctx_desc}.\n"
-            elif ctx_key:
-                ctx_line = f"CURRENT_PAGE_CONTEXT: User is viewing {ctx_key}.\n"
+            ctx_line = _resolve_allowlisted_page_context_line(page_context)
 
             user_prompt = (
                 f"OVERVIEW_SLICE: tc={time_class}, color={color}, rated={rated}, win={window}\n"
                 f"{ctx_line}\n"
-                f"UNTRUSTED_USER_QUESTION:\n{cleaned_q}"
+                f"{_wrap_untrusted_user_question(cleaned_q)}"
             )
 
             snap_now = utc_now()
@@ -1812,19 +1842,18 @@ class CoachService:
                     )
                     if existing_thread is None:
                         raise CoachNotFoundError("Study coaching thread not found.")
-                    for prev in existing_thread.messages[-8:]:
-                        history_messages.append(
-                            LLMMessage(role=prev.role, content=prev.content)  # type: ignore[arg-type]
-                        )
+                    history_messages = _build_fenced_history(list(existing_thread.messages))
 
             provider = self._resolve_provider()
             context_header = json.dumps(
                 {
                     "guide_type": guide_type,
                     "guide_slug": guide_slug,
-                    "guide_title": _truncate_str(guide_title, 160),
+                    "guide_title": _sanitize_untrusted_label(guide_title, 160),
                     "scenario_label": (
-                        _truncate_str(scenario_label, 160) if scenario_label else None
+                        _sanitize_untrusted_label(scenario_label, 160)
+                        if scenario_label
+                        else None
                     ),
                     "root_fen": normalized_root_fen,
                     "moves_uci": cleaned_moves_uci,
@@ -1835,7 +1864,7 @@ class CoachService:
             )
             user_prompt = (
                 f"STUDY_POSITION_CONTEXT (untrusted labels, verified board): {context_header}\n\n"
-                f"UNTRUSTED_USER_QUESTION:\n{cleaned_q}"
+                f"{_wrap_untrusted_user_question(cleaned_q)}"
             )
 
             tool_ctx = ToolExecutionContext(

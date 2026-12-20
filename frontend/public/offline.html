@@ -84,7 +84,9 @@
         </svg>
         <h1>You&apos;re offline</h1>
         <p>Reconnect to reach your ChessCoach server and continue studying your games.</p>
-        <button type="button" onclick="window.location.reload()">Try again</button>
+        <form method="GET">
+          <button type="submit">Try again</button>
+        </form>
         <p class="note">
           Private game and coaching data is never stored in the offline cache.
         </p>

@@ -55,6 +55,10 @@ def test_prod_compose_enforces_security_and_resource_invariants() -> None:
     assert "condition: service_healthy" in web_block
     assert "127.0.0.1:2019/config/" in web_block
 
+    # Container privilege hardening on backend, worker, and web
+    assert text.count("no-new-privileges:true") >= 3
+    assert text.count("cap_drop:") >= 3
+
     # Log rotation & persistent volumes present
     assert 'max-size: "10m"' in text
     assert 'max-file: "3"' in text
@@ -89,6 +93,14 @@ def test_caddyfile_routing_trusted_proxies_and_headers() -> None:
     assert "no-cache" in caddy
     assert 'X-Content-Type-Options "nosniff"' in caddy
     assert 'X-Frame-Options "DENY"' in caddy
+    assert "Strict-Transport-Security" in caddy
+    assert "Content-Security-Policy" in caddy
+    assert "script-src 'self'" in caddy
+    assert "frame-ancestors 'none'" in caddy
+    assert "max_size 2MB" in caddy
+
+    offline_html = (REPO_ROOT / "frontend" / "public" / "offline.html").read_text(encoding="utf-8")
+    assert "onclick=" not in offline_html
 
 
 def test_pwa_icons_dimensions_opaque_apple_icon_and_manifest() -> None:

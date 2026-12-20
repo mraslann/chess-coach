@@ -5,6 +5,28 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol, Self
+from urllib.parse import urlparse
+
+
+def sanitize_chesscom_web_url(raw_url: str | None) -> str | None:
+    """Allow only clean https://[*.]chess.com URLs without credentials or control characters."""
+    if not isinstance(raw_url, str):
+        return None
+    cleaned = raw_url.strip()
+    if not cleaned or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        return None
+    try:
+        parsed = urlparse(cleaned)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() != "https":
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    host = (parsed.hostname or "").lower()
+    if host != "chess.com" and not host.endswith(".chess.com"):
+        return None
+    return cleaned[:500]
 
 
 @dataclass(frozen=True)

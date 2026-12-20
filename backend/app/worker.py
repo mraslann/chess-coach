@@ -25,10 +25,20 @@ from app.analysis.queue import (
 )
 from app.config import Settings, get_settings
 from app.db import get_session_factory
-from app.engine.uci_analyzer import EngineAnalyzer, UCIEngineAnalyzer
+from app.engine.uci_analyzer import EngineAnalysisError, EngineAnalyzer, UCIEngineAnalyzer
 from app.models import utc_now
 
 logger = logging.getLogger(__name__)
+
+
+def _sanitize_worker_error_message(exc: Exception) -> str:
+    """Return a safe user-facing error message without leaking internal paths or trace details."""
+    if isinstance(exc, EngineAnalysisError):
+        lowered = str(exc).lower()
+        if "timed out" in lowered or "timeout" in lowered:
+            return "Chess engine timed out while analyzing this game. Please retry."
+        return "Chess engine failed while analyzing this game. Please retry."
+    return "Analysis failed unexpectedly. Please retry."
 
 
 class _JobAbortedError(RuntimeError):
@@ -138,7 +148,7 @@ class AnalysisWorker:
                     db,
                     game_id=snapshot.game_id,
                     job_id=snapshot.job_id,
-                    error_message=str(exc),
+                    error_message=_sanitize_worker_error_message(exc),
                     now_fn=self._now_fn,
                 )
             logger.info(

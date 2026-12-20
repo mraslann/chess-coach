@@ -13,7 +13,7 @@ import chess
 import chess.pgn
 
 from app.analytics.openings import resolve_opening_family
-from app.ingestion.base import ParsedGame, ParsedPly
+from app.ingestion.base import ParsedGame, ParsedPly, sanitize_chesscom_web_url
 
 KNOWN_LOSS_CODES = frozenset({"checkmated", "resigned", "timeout", "abandoned", "lose"})
 KNOWN_DRAW_CODES = frozenset(
@@ -356,7 +356,7 @@ def parse_chesscom_game(
     external_game_id = uuid_val or url_val
     if not external_game_id:
         return ParseOutcome(status="failed", reason="Missing uuid and url identifiers.")
-    external_url = url_val or external_game_id
+    external_url = sanitize_chesscom_web_url(url_val) or ""
 
     white_info = raw_game.get("white") if isinstance(raw_game.get("white"), dict) else {}
     black_info = raw_game.get("black") if isinstance(raw_game.get("black"), dict) else {}

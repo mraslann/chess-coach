@@ -7,15 +7,23 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from app.config import USER_AGENT_WARNING_MESSAGE, Settings
-from app.ingestion.base import ArchiveFetchResult, ArchiveInfo, PlayerProfile
+from app.ingestion.base import (
+    ArchiveFetchResult,
+    ArchiveInfo,
+    PlayerProfile,
+    sanitize_chesscom_web_url,
+)
 
 _ARCHIVE_YM_RE = re.compile(r"/games/(\d{4})/(\d{2})/?$")
 _USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 _MAX_RETRY_AFTER_SEC = 60.0
+_MAX_SAME_ORIGIN_REDIRECTS = 3
+_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
 
 
 class ChessComError(Exception):
@@ -121,7 +129,7 @@ class ChessComAdapter:
         return httpx.AsyncClient(
             transport=self._transport,
             timeout=self._timeout_sec,
-            follow_redirects=True,
+            follow_redirects=False,
         )
 
     async def __aenter__(self) -> ChessComAdapter:
@@ -141,6 +149,32 @@ class ChessComAdapter:
     def _pub_url(self, path: str) -> str:
         return f"{self._settings.chesscom_api_base_url.rstrip('/')}{path}"
 
+    def _matches_api_origin(self, candidate_url: str) -> bool:
+        """Verify candidate_url has the exact scheme, host, and port of chesscom_api_base_url."""
+        cleaned = (candidate_url or "").strip()
+        if not cleaned or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+            return False
+        try:
+            base = urlparse(self._settings.chesscom_api_base_url.strip())
+            cand = urlparse(cleaned)
+        except ValueError:
+            return False
+        if not base.scheme or not base.hostname:
+            return False
+        if cand.username is not None or cand.password is not None:
+            return False
+        return (
+            cand.scheme.lower() == base.scheme.lower()
+            and (cand.hostname or "").lower() == base.hostname.lower()
+            and cand.port == base.port
+        )
+
+    def _is_allowed_archive_url(self, archive_url: str) -> bool:
+        if not self._matches_api_origin(archive_url):
+            return False
+        path = urlparse(archive_url).path
+        return path.startswith("/pub/player/") and bool(_ARCHIVE_YM_RE.search(path))
+
     def ensure_user_agent_configured(self) -> str:
         """Guard outbound requests when User-Agent is missing or still a placeholder."""
         if not self._settings.is_user_agent_configured():
@@ -156,6 +190,9 @@ class ChessComAdapter:
         max_retries = self._settings.chesscom_max_retries
         min_interval = self._settings.chesscom_min_request_interval_sec
 
+        current_url = url
+        redirects_followed = 0
+
         for attempt in range(max_retries + 1):
             async with self._request_lock:
                 if self._last_request_at is not None and min_interval > 0.0:
@@ -164,7 +201,7 @@ class ChessComAdapter:
                         await self._sleep(wait_for)
 
                 try:
-                    response = await client.get(url, headers=headers)
+                    response = await client.get(current_url, headers=headers)
                     self._last_request_at = self._monotonic()
                 except httpx.RequestError as exc:
                     self._last_request_at = self._monotonic()
@@ -177,6 +214,21 @@ class ChessComAdapter:
                     ) from exc
 
             status_code = response.status_code
+
+            if status_code in _REDIRECT_STATUS_CODES:
+                location = (response.headers.get("location") or "").strip()
+                resolved_target = urljoin(current_url, location) if location else ""
+                if (
+                    not resolved_target
+                    or not self._matches_api_origin(resolved_target)
+                    or redirects_followed >= _MAX_SAME_ORIGIN_REDIRECTS
+                ):
+                    raise UpstreamServiceError(
+                        "Chess.com returned an unsafe or excessive redirect."
+                    )
+                current_url = resolved_target
+                redirects_followed += 1
+                continue
 
             if status_code == 429:
                 if attempt < max_retries:
@@ -245,7 +297,7 @@ class ChessComAdapter:
                 "Unexpected non-object JSON payload from Chess.com while verifying username."
             )
         display_username = _extract_display_username(data, username, normalized)
-        profile_url = data.get("url") if isinstance(data.get("url"), str) else None
+        profile_url = sanitize_chesscom_web_url(data.get("url"))
         return PlayerProfile(
             platform=self.platform,
             normalized_username=normalized,
@@ -277,7 +329,9 @@ class ChessComAdapter:
             archive_url = entry.strip()
             if not archive_url or archive_url in seen_urls:
                 continue
-            match = _ARCHIVE_YM_RE.search(archive_url)
+            if not self._is_allowed_archive_url(archive_url):
+                continue
+            match = _ARCHIVE_YM_RE.search(urlparse(archive_url).path)
             if not match:
                 continue
             year, month = int(match.group(1)), int(match.group(2))
@@ -297,6 +351,9 @@ class ChessComAdapter:
         etag: str | None = None,
         last_modified: str | None = None,
     ) -> ArchiveFetchResult:
+        if not self._is_allowed_archive_url(archive_url):
+            raise UpstreamServiceError("Refusing to fetch archive from an unexpected host or path.")
+
         extra_headers: dict[str, str] = {}
         if etag:
             extra_headers["If-None-Match"] = etag

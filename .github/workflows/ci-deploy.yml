@@ -121,6 +121,7 @@ jobs:
           OCI_HOST: ${{ secrets.OCI_HOST }}
           OCI_USER: ${{ secrets.OCI_USER }}
           OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+          OCI_HOST_KEY: ${{ secrets.OCI_HOST_KEY }}
           OCI_APP_DIR: ${{ secrets.OCI_APP_DIR }}
         run: |
           set -euo pipefail
@@ -128,15 +129,28 @@ jobs:
           printf '%s\n' "$OCI_SSH_KEY" > "$HOME/.ssh/deploy_key"
           chmod 600 "$HOME/.ssh/deploy_key"
 
+          SSH_HOST_OPTS=(-o StrictHostKeyChecking=accept-new)
+          if [ -n "$OCI_HOST_KEY" ]; then
+            printf '%s\n' "$OCI_HOST_KEY" > "$HOME/.ssh/known_hosts"
+            chmod 600 "$HOME/.ssh/known_hosts"
+            SSH_HOST_OPTS=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
+          else
+            echo "Note: OCI_HOST_KEY secret not set; using StrictHostKeyChecking=accept-new."
+          fi
+
           APP_DIR="${OCI_APP_DIR:-~/chesscoach}"
           ssh -i "$HOME/.ssh/deploy_key" \
-            -o StrictHostKeyChecking=accept-new \
+            "${SSH_HOST_OPTS[@]}" \
             -o BatchMode=yes \
             -o ConnectTimeout=15 \
             "${OCI_USER}@${OCI_HOST}" bash -s -- "$APP_DIR" <<'EOF'
           set -euo pipefail
           APP_DIR="$1"
-          eval cd "$APP_DIR"
+          case "$APP_DIR" in
+            "~") APP_DIR="$HOME" ;;
+            "~/"*) APP_DIR="$HOME/${APP_DIR#~/}" ;;
+          esac
+          cd -- "$APP_DIR"
 
           echo "==> Pulling latest main (fast-forward only)..."
           git fetch origin main
