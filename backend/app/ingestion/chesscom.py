@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+import weakref
 from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -24,6 +25,42 @@ _USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 _MAX_RETRY_AFTER_SEC = 60.0
 _MAX_SAME_ORIGIN_REDIRECTS = 3
 _REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
+
+
+class _SharedOutboundPacer:
+    """Process-wide outbound Chess.com request pacer shared across all user syncs."""
+
+    def __init__(self) -> None:
+        self._locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._last_request_at: float | None = None
+
+    def get_lock(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        lock = self._locks.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[loop] = lock
+        return lock
+
+    async def wait_slot(
+        self,
+        *,
+        min_interval: float,
+        sleep_fn: Callable[[float], Awaitable[None]],
+        monotonic_fn: Callable[[], float],
+    ) -> None:
+        if self._last_request_at is not None and min_interval > 0.0:
+            wait_for = min_interval - (monotonic_fn() - self._last_request_at)
+            if wait_for > 0.0:
+                await sleep_fn(wait_for)
+
+    def mark_sent(self, monotonic_fn: Callable[[], float]) -> None:
+        self._last_request_at = monotonic_fn()
+
+
+_GLOBAL_CHESSCOM_PACER = _SharedOutboundPacer()
 
 
 class ChessComError(Exception):
@@ -121,6 +158,9 @@ class ChessComAdapter:
         self._monotonic = monotonic_fn
         self._base_backoff_sec = base_backoff_sec
         self._timeout_sec = timeout_sec
+        self._use_global_pacer = (
+            transport is None and sleep_fn is asyncio.sleep and monotonic_fn is time.monotonic
+        )
         self._request_lock = asyncio.Lock()
         self._last_request_at: float | None = None
         self._client: httpx.AsyncClient | None = None
@@ -194,17 +234,34 @@ class ChessComAdapter:
         redirects_followed = 0
 
         for attempt in range(max_retries + 1):
-            async with self._request_lock:
-                if self._last_request_at is not None and min_interval > 0.0:
+            lock = (
+                _GLOBAL_CHESSCOM_PACER.get_lock()
+                if self._use_global_pacer
+                else self._request_lock
+            )
+            async with lock:
+                if self._use_global_pacer:
+                    await _GLOBAL_CHESSCOM_PACER.wait_slot(
+                        min_interval=min_interval,
+                        sleep_fn=self._sleep,
+                        monotonic_fn=self._monotonic,
+                    )
+                elif self._last_request_at is not None and min_interval > 0.0:
                     wait_for = min_interval - (self._monotonic() - self._last_request_at)
                     if wait_for > 0.0:
                         await self._sleep(wait_for)
 
                 try:
                     response = await client.get(current_url, headers=headers)
-                    self._last_request_at = self._monotonic()
+                    if self._use_global_pacer:
+                        _GLOBAL_CHESSCOM_PACER.mark_sent(self._monotonic)
+                    else:
+                        self._last_request_at = self._monotonic()
                 except httpx.RequestError as exc:
-                    self._last_request_at = self._monotonic()
+                    if self._use_global_pacer:
+                        _GLOBAL_CHESSCOM_PACER.mark_sent(self._monotonic)
+                    else:
+                        self._last_request_at = self._monotonic()
                     if attempt < max_retries:
                         await self._sleep(self._backoff_delay(attempt))
                         continue

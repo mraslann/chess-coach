@@ -1,7 +1,12 @@
 import { localDateInputToIso } from "../utils/format";
 import type {
+  AcceptInviteResponse,
   AccountsResponse,
+  AdminResetLinkResponse,
+  AdminUserListResponse,
+  AdminUserRead,
   AnalysisStatus,
+  ApproveInviteResponse,
   AskCoachResponse,
   AskStudyCoachRequest,
   AuthStatusResponse,
@@ -13,6 +18,7 @@ import type {
   CoachingThreadRead,
   CoachStatusResponse,
   DepthPreset,
+  DirectInviteResponse,
   DismissDrillResponse,
   DrillAttemptRequest,
   DrillAttemptResponse,
@@ -26,7 +32,11 @@ import type {
   GameFiltersState,
   GameQuizGradeRequest,
   GameQuizResponse,
+  GenericMessageResponse,
   HealthResponse,
+  InvitePreviewResponse,
+  InviteRequestListResponse,
+  InviteRequestRead,
   LinkedAccountSummary,
   MoveGradeResponse,
   OpeningStudyGuideDetail,
@@ -47,6 +57,7 @@ import type {
   TrainingCategoryFilter,
   TrainingImpactResponse,
   TrainingQueueResponse,
+  UserAiSettingsResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -236,10 +247,14 @@ export async function getAuthStatus(
   return requestJson<AuthStatusResponse>("/api/auth/status", { signal });
 }
 
-export async function login(password: string): Promise<AuthStatusResponse> {
+export async function login(
+  password: string,
+  email?: string
+): Promise<AuthStatusResponse> {
+  const body = email !== undefined ? { email, password } : { password };
   return requestJson<AuthStatusResponse>("/api/auth/login", {
     method: "POST",
-    body: JSON.stringify({ password }),
+    body: JSON.stringify(body),
   });
 }
 
@@ -247,6 +262,196 @@ export async function logout(): Promise<AuthStatusResponse> {
   return requestJson<AuthStatusResponse>("/api/auth/logout", {
     method: "POST",
   });
+}
+
+export async function requestInvite(payload: {
+  email: string;
+  chesscom_username?: string;
+  note?: string;
+}): Promise<GenericMessageResponse> {
+  return requestJson<GenericMessageResponse>("/api/auth/request-invite", {
+    method: "POST",
+    body: JSON.stringify({
+      email: payload.email,
+      chesscom_username: payload.chesscom_username?.trim() || null,
+      note: payload.note?.trim() || null,
+    }),
+  });
+}
+
+export async function getInvitePreview(
+  token: string,
+  signal?: AbortSignal
+): Promise<InvitePreviewResponse> {
+  return requestJson<InvitePreviewResponse>(
+    `/api/auth/invite/${encodeURIComponent(token)}`,
+    { signal }
+  );
+}
+
+export async function acceptInvite(payload: {
+  token: string;
+  password: string;
+  display_name?: string;
+  chesscom_username?: string;
+}): Promise<AcceptInviteResponse> {
+  return requestJson<AcceptInviteResponse>("/api/auth/accept-invite", {
+    method: "POST",
+    body: JSON.stringify({
+      token: payload.token,
+      password: payload.password,
+      display_name: payload.display_name?.trim() || null,
+      chesscom_username: payload.chesscom_username?.trim() || null,
+    }),
+  });
+}
+
+export async function forgotPassword(
+  email: string
+): Promise<GenericMessageResponse> {
+  return requestJson<GenericMessageResponse>("/api/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function resetPassword(
+  token: string,
+  newPassword: string
+): Promise<GenericMessageResponse> {
+  return requestJson<GenericMessageResponse>("/api/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, new_password: newPassword }),
+  });
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<GenericMessageResponse> {
+  return requestJson<GenericMessageResponse>("/api/account/change-password", {
+    method: "POST",
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+}
+
+export async function logoutAllDevices(): Promise<GenericMessageResponse> {
+  return requestJson<GenericMessageResponse>("/api/account/logout-all", {
+    method: "POST",
+  });
+}
+
+export async function deleteMyAccount(
+  password: string
+): Promise<GenericMessageResponse> {
+  return requestJson<GenericMessageResponse>("/api/account", {
+    method: "DELETE",
+    body: JSON.stringify({ password }),
+  });
+}
+
+export async function getUserAiSettings(
+  signal?: AbortSignal
+): Promise<UserAiSettingsResponse> {
+  return requestJson<UserAiSettingsResponse>("/api/account/ai-settings", {
+    signal,
+  });
+}
+
+export async function saveUserByok(payload: {
+  provider: "gemini" | "openai_compatible";
+  api_key: string;
+  base_url?: string;
+  model?: string;
+}): Promise<UserAiSettingsResponse> {
+  return requestJson<UserAiSettingsResponse>("/api/account/ai-settings/byok", {
+    method: "PUT",
+    body: JSON.stringify({
+      provider: payload.provider,
+      api_key: payload.api_key,
+      base_url: payload.base_url?.trim() || null,
+      model: payload.model?.trim() || null,
+    }),
+  });
+}
+
+export async function deleteUserByok(): Promise<UserAiSettingsResponse> {
+  return requestJson<UserAiSettingsResponse>("/api/account/ai-settings/byok", {
+    method: "DELETE",
+  });
+}
+
+export async function listAdminInviteRequests(
+  statusFilter: "all" | "pending" | "approved" | "declined" = "all",
+  signal?: AbortSignal
+): Promise<InviteRequestListResponse> {
+  return requestJson<InviteRequestListResponse>(
+    `/api/admin/invite-requests?status=${encodeURIComponent(statusFilter)}`,
+    { signal }
+  );
+}
+
+export async function approveAdminInviteRequest(
+  requestId: number
+): Promise<ApproveInviteResponse> {
+  return requestJson<ApproveInviteResponse>(
+    `/api/admin/invite-requests/${requestId}/approve`,
+    { method: "POST" }
+  );
+}
+
+export async function declineAdminInviteRequest(
+  requestId: number
+): Promise<InviteRequestRead> {
+  return requestJson<InviteRequestRead>(
+    `/api/admin/invite-requests/${requestId}/decline`,
+    { method: "POST" }
+  );
+}
+
+export async function createAdminDirectInvite(payload: {
+  email: string;
+  chesscom_username?: string;
+}): Promise<DirectInviteResponse> {
+  return requestJson<DirectInviteResponse>("/api/admin/invites", {
+    method: "POST",
+    body: JSON.stringify({
+      email: payload.email,
+      chesscom_username: payload.chesscom_username?.trim() || null,
+    }),
+  });
+}
+
+export async function listAdminUsers(
+  signal?: AbortSignal
+): Promise<AdminUserListResponse> {
+  return requestJson<AdminUserListResponse>("/api/admin/users", { signal });
+}
+
+export async function updateAdminUser(
+  userId: number,
+  payload: {
+    is_active?: boolean;
+    ai_daily_quota_override?: number | null;
+    clear_quota_override?: boolean;
+  }
+): Promise<AdminUserRead> {
+  return requestJson<AdminUserRead>(`/api/admin/users/${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function sendAdminPasswordReset(
+  userId: number
+): Promise<AdminResetLinkResponse> {
+  return requestJson<AdminResetLinkResponse>(
+    `/api/admin/users/${userId}/reset-password`,
+    { method: "POST" }
+  );
 }
 
 export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {

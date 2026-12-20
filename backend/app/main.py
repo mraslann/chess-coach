@@ -10,8 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.analysis.queue import auto_enqueue_imported_games
-from app.api import ensure_default_local_user
+from app.api import ensure_default_local_user, promote_or_create_admin
+from app.api.account_settings import router as account_settings_router
 from app.api.accounts import router as accounts_router
+from app.api.admin import router as admin_router
 from app.api.analysis import router as analysis_router
 from app.api.auth import router as auth_router
 from app.api.coach import router as coach_router
@@ -23,7 +25,11 @@ from app.api.study import router as study_router
 from app.api.training import router as training_router
 from app.auth import validate_auth_settings
 from app.auth.middleware import AuthMiddleware
-from app.auth.rate_limit import LoginRateLimiter, parse_trusted_proxies
+from app.auth.rate_limit import (
+    LoginRateLimiter,
+    SlidingWindowRateLimiter,
+    parse_trusted_proxies,
+)
 from app.coaching.providers import CoachLLMProvider
 from app.coaching.service import CoachService
 from app.config import Settings, get_settings
@@ -33,6 +39,7 @@ from app.engine.interactive_evaluator import InteractivePositionEvaluator
 from app.ingestion.base import PlatformAdapter
 from app.ingestion.chesscom import ChessComAdapter
 from app.ingestion.sync_service import SyncManager, reconcile_stale_sync_runs
+from app.notifications.email import EmailSender, build_email_sender
 
 
 def create_app(
@@ -44,6 +51,7 @@ def create_app(
     engine_health_fn: Callable[[], EngineHealthResult] | None = None,
     interactive_evaluator: InteractivePositionEvaluator | None = None,
     coach_provider_factory: Callable[[Settings], CoachLLMProvider] | None = None,
+    email_sender: EmailSender | None = None,
 ) -> FastAPI:
     """Create and configure the Chess Coach FastAPI application."""
     resolved_settings = settings or get_settings()
@@ -58,6 +66,7 @@ def create_app(
         on_games_imported=lambda db, uid, gids: auto_enqueue_imported_games(
             db, uid, gids, settings=resolved_settings
         ),
+        settings=resolved_settings,
     )
     resolved_engine_health_fn = engine_health_fn or (
         lambda: check_stockfish_health(resolved_settings.stockfish_path)
@@ -76,6 +85,16 @@ def create_app(
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         with application.state.session_factory() as db:
             ensure_default_local_user(db)
+            if (
+                resolved_settings.auth_mode == "multiuser"
+                and (resolved_settings.admin_email or "").strip()
+                and (resolved_settings.admin_password_hash or "").strip()
+            ):
+                promote_or_create_admin(
+                    db,
+                    email=resolved_settings.admin_email or "",
+                    password_hash=(resolved_settings.admin_password_hash or "").strip(),
+                )
             reconcile_stale_sync_runs(db)
         try:
             yield
@@ -108,6 +127,19 @@ def create_app(
         max_attempts=resolved_settings.auth_rate_limit_max_attempts,
         window_sec=resolved_settings.auth_rate_limit_window_sec,
     )
+    application.state.invite_rate_limiter = SlidingWindowRateLimiter(
+        max_requests=5,
+        window_sec=3600,
+    )
+    application.state.reset_rate_limiter = SlidingWindowRateLimiter(
+        max_requests=5,
+        window_sec=3600,
+    )
+    application.state.interactive_rate_limiter = SlidingWindowRateLimiter(
+        max_requests=resolved_settings.interactive_rate_limit_per_min,
+        window_sec=60,
+    )
+    application.state.email_sender = email_sender or build_email_sender(resolved_settings)
 
     # Starlette wraps middleware LIFO: register AuthMiddleware BEFORE CORSMiddleware
     # so CORSMiddleware is outermost and handles preflight OPTIONS cleanly.
@@ -122,6 +154,8 @@ def create_app(
 
     application.include_router(health_router)
     application.include_router(auth_router)
+    application.include_router(account_settings_router)
+    application.include_router(admin_router)
     application.include_router(accounts_router)
     application.include_router(games_router)
     application.include_router(analysis_router)

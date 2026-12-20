@@ -252,3 +252,62 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --force-rec
 ```
 
 Every previously issued cookie becomes immediately invalid.
+
+
+---
+
+## Switching to Invite-Only Multi-User Beta (`AUTH_MODE=multiuser`)
+
+You can upgrade your personal deployment to invite-only multi-user mode with zero data loss — your existing 5,500+ analyzed games stay intact under your Admin account.
+
+### 1. Generate a BYOK Encryption Key
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T backend \
+  python -m app.auth_cli generate-byok-key
+```
+
+### 2. Configure Email Delivery (Gmail App Password or Resend)
+
+- **Gmail SMTP (works immediately with no custom domain):**
+  1. Enable 2-Step Verification on your Google account, then create a 16-character **App Password** under Google Account → Security → App passwords.
+  2. Set in `.env.prod`:
+     ```env
+     EMAIL_PROVIDER=smtp
+     EMAIL_FROM="ChessCoach <yourname@gmail.com>"
+     SMTP_HOST=smtp.gmail.com
+     SMTP_PORT=587
+     SMTP_USERNAME=yourname@gmail.com
+     SMTP_PASSWORD=<16-char-app-password>
+     SMTP_USE_TLS=true
+     ```
+- **Resend HTTPS API (recommended once you have a custom domain):**
+  ```env
+  EMAIL_PROVIDER=resend
+  EMAIL_FROM="ChessCoach <no-reply@yourdomain.com>"
+  RESEND_API_KEY=re_...
+  ```
+
+### 3. Enable Multi-User Mode & Promote Your Existing Account to Admin
+
+1. Update `.env.prod`:
+   ```env
+   AUTH_MODE=multiuser
+   APP_PUBLIC_URL=https://your-live-domain
+   ADMIN_NOTIFY_EMAIL=yourname@gmail.com
+   BYOK_ENCRYPTION_KEY=<output-from-step-1>
+   MEMBER_DAILY_AI_QUOTA=20
+   MEMBER_MAX_QUEUED_JOBS=25
+   MEMBER_MAX_SYNC_ARCHIVES=24
+   MEMBER_MAX_SYNC_GAMES=2000
+   ```
+2. Rebuild and start (runs migration `0009_invite_only_multiuser` automatically):
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build backend worker web
+   ```
+3. Promote your existing `local` owner row (preserving all your games, drills, and coaching history) to Admin:
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend \
+     python -m app.auth_cli setup-admin --email yourname@gmail.com --display-name "Your Name"
+   ```
+4. Sign in with your email and password, then open **Account menu → Admin Console** to review invite requests, send direct invites, copy fallback single-use links, or manage member quotas.

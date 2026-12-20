@@ -15,8 +15,8 @@ from app.coaching.service import (
     CoachService,
     CoachValidationError,
 )
-from app.config import Settings
-from app.models import User
+from app.config import DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_COMPATIBLE_MODEL, Settings
+from app.models import User, UserLLMCredential
 from app.schemas import (
     AskCoachResponse,
     AskGameCoachRequest,
@@ -85,10 +85,24 @@ def _raise_http_for_coach_error(exc: Exception) -> None:
 
 @router.get("/status", response_model=CoachStatusResponse)
 def get_coach_status(
-    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
 ) -> CoachStatusResponse:
-    """Safe non-secret coaching availability metadata (FR-002)."""
+    """Safe non-secret coaching availability metadata (honoring per-user BYOK if configured)."""
+    if settings.is_byok_enabled():
+        cred = db.get(UserLLMCredential, user.id)
+        if cred is not None:
+            provider = "gemini" if cred.provider == "gemini" else "openai_compatible"
+            default_model = (
+                DEFAULT_GEMINI_MODEL if provider == "gemini" else DEFAULT_OPENAI_COMPATIBLE_MODEL
+            )
+            return CoachStatusResponse(
+                configured=True,
+                provider_label=provider,
+                model_name=cred.model or default_model,
+                setup_hint=None,
+            )
     info = settings.coach_status_info()
     return CoachStatusResponse.model_validate(info)
 

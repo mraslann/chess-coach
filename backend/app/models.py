@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -58,12 +59,33 @@ class UTCDateTime(TypeDecorator[datetime]):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("role IN ('admin', 'member')", name="ck_users_role"),
+        CheckConstraint("session_version >= 1", name="ck_users_session_version"),
+        CheckConstraint(
+            "ai_daily_quota_override IS NULL OR ai_daily_quota_override >= 0",
+            name="ck_users_ai_daily_quota_override",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     display_name: Mapped[str] = mapped_column(
         String(120), nullable=False, default=DEFAULT_LOCAL_USER_NAME
     )
+    email: Mapped[str | None] = mapped_column(String(254), unique=True, nullable=True, index=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    role: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="member", server_default="member"
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    session_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    ai_daily_quota_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
     linked_accounts: Mapped[list[LinkedAccount]] = relationship(
@@ -96,6 +118,17 @@ class User(Base):
     )
     training_attempts: Mapped[list[TrainingAttempt]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
+    )
+    llm_credential: Mapped[UserLLMCredential | None] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+    ai_usage_days: Mapped[list[AIUsageDaily]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    auth_tokens: Mapped[list[AuthToken]] = relationship(
+        back_populates="user",
+        foreign_keys="AuthToken.user_id",
+        cascade="all, delete-orphan",
     )
 
 
@@ -1175,6 +1208,118 @@ class TrainingAttempt(Base):
     user: Mapped[User] = relationship(back_populates="training_attempts")
     linked_account: Mapped[LinkedAccount] = relationship(back_populates="training_attempts")
     drill: Mapped[TrainingDrill] = relationship(back_populates="attempts")
+
+
+class InviteRequest(Base):
+    """Public invite request awaiting admin review (Spec 011)."""
+
+    __tablename__ = "invite_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'declined')",
+            name="ck_invite_requests_status",
+        ),
+        Index("ix_invite_requests_status_created", "status", desc("created_at")),
+        Index("ix_invite_requests_email", "email"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    chesscom_username: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default="pending"
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    reviewed_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class AuthToken(Base):
+    """Hashed single-use invite and password-reset tokens (plaintext NEVER persisted)."""
+
+    __tablename__ = "auth_tokens"
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('invite', 'password_reset')",
+            name="ck_auth_tokens_purpose",
+        ),
+        Index("ix_auth_tokens_email_purpose", "email", "purpose"),
+        Index("ix_auth_tokens_expires_at", "expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    purpose: Mapped[str] = mapped_column(String(24), nullable=False)
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    invite_request_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("invite_requests.id", ondelete="SET NULL"), nullable=True
+    )
+    prefill_chesscom_username: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+    user: Mapped[User | None] = relationship(
+        back_populates="auth_tokens",
+        foreign_keys=[user_id],
+    )
+
+
+class UserLLMCredential(Base):
+    """Per-user encrypted Bring-Your-Own-Key (BYOK) LLM provider settings (Spec 011)."""
+
+    __tablename__ = "user_llm_credentials"
+    __table_args__ = (
+        CheckConstraint(
+            "provider IN ('gemini', 'openai_compatible')",
+            name="ck_user_llm_credentials_provider",
+        ),
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str] = mapped_column(String(24), nullable=False)
+    api_key_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    key_hint: Mapped[str] = mapped_column(String(16), nullable=False)
+    base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="llm_credential")
+
+
+class AIUsageDaily(Base):
+    """Daily UTC request counter for shared-key AI Coach quota enforcement (Spec 011)."""
+
+    __tablename__ = "ai_usage_daily"
+    __table_args__ = (
+        CheckConstraint("request_count >= 0", name="ck_ai_usage_daily_request_count"),
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    usage_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    request_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="ai_usage_days")
 
 
 @event.listens_for(Game, "before_insert")

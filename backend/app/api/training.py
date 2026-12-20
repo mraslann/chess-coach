@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session, defer, selectinload
 
 from app.analytics.endgame_playbook import STRATEGIC_MOTIF_CATALOG
 from app.analytics.partitioning import ensure_utc
-from app.api import get_app_settings, get_current_user, get_db_session
+from app.api import (
+    enforce_interactive_rate_limit,
+    get_app_settings,
+    get_current_user,
+    get_db_session,
+)
 from app.coaching.rating_profile import resolve_coaching_level_profile
 from app.config import Settings
 from app.engine.interactive_evaluator import (
@@ -156,6 +161,7 @@ async def grade_game_quiz_attempt(
     evaluator: InteractivePositionEvaluator = Depends(get_interactive_evaluator),
 ) -> MoveGradeResponse | Response:
     """Grade a candidate move or reveal on a specific mistake ply in a game (FR-004, P1-1, P1-2)."""
+    enforce_interactive_rate_limit(request, user, settings)
     game = db.scalar(
         select(Game)
         .options(
@@ -616,6 +622,7 @@ async def submit_drill_attempt(
     evaluator: InteractivePositionEvaluator = Depends(get_interactive_evaluator),
 ) -> DrillAttemptResponse | Response:
     """Grade single-move or 2-move drill attempt, update SM-2 & log TrainingAttempt."""
+    enforce_interactive_rate_limit(request, user, settings)
     row = db.execute(
         select(TrainingDrill, Game.opening_name)
         .join(Game, TrainingDrill.game_id == Game.id)
@@ -884,6 +891,7 @@ async def sparring_step(
     evaluator: InteractivePositionEvaluator = Depends(get_interactive_evaluator),
 ) -> SparringStepResponse | Response:
     """Execute one stateless bounded sparring step against calibrated local Stockfish (FR-008)."""
+    enforce_interactive_rate_limit(request, user, settings)
     profile = resolve_coaching_level_profile(db, user.id)
 
     drill: TrainingDrill | None = None

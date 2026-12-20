@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api import get_app_settings, get_db_session, resolve_authenticated_subject
+from app.api import get_app_settings, get_db_session, resolve_authenticated_user
 from app.config import Settings
 from app.engine.health import EngineHealthResult
 from app.schemas import (
@@ -93,8 +93,8 @@ def get_health(
     if not infra_ok:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
-    show_details = settings.auth_mode == "local" or bool(
-        resolve_authenticated_subject(request, settings)
+    show_details = settings.auth_mode == "local" or (
+        resolve_authenticated_user(request, db, settings) is not None
     )
     if not show_details:
         response.headers["Cache-Control"] = "no-store"

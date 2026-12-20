@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from sqlalchemy import func, or_, select
@@ -17,7 +17,7 @@ from app.coaching.rating_profile import (
     resolve_active_coaching_band_fast,
 )
 from app.config import Settings
-from app.models import AnalysisJob, AnalysisSettings, Game, GameAnalysisSummary, utc_now
+from app.models import AnalysisJob, AnalysisSettings, Game, GameAnalysisSummary, User, utc_now
 from app.schemas import (
     AnalysisStatusResponse,
     BatchEnqueueResponse,
@@ -32,6 +32,31 @@ _MAX_ERROR_MESSAGE_LEN = 500
 _MIN_ALLOWED_DEPTH = 8
 _MAX_ALLOWED_DEPTH = 26
 _DEEP_PRESET_THRESHOLD = 18
+
+
+class QueueCapExceededError(RuntimeError):
+    """Raised when a non-admin member exceeds their active analysis queue cap."""
+
+
+def _member_active_queue_cap(db: Session, user_id: int, settings: Settings) -> int | None:
+    if settings.auth_mode != "multiuser":
+        return None
+    user = db.get(User, user_id)
+    if user is not None and user.role == "admin":
+        return None
+    return int(settings.member_max_queued_jobs)
+
+
+def _count_active_jobs_for_user(db: Session, user_id: int) -> int:
+    return int(
+        db.scalar(
+            select(func.count(AnalysisJob.id)).where(
+                AnalysisJob.user_id == user_id,
+                AnalysisJob.status.in_(ACTIVE_JOB_STATUSES),
+            )
+        )
+        or 0
+    )
 
 
 def _normalize_preset(raw: str | None) -> DepthPreset:
@@ -373,6 +398,13 @@ def enqueue_game_analysis(
                 action="already_analyzed",
             )
 
+    active_cap = _member_active_queue_cap(db, user_id, settings)
+    if active_cap is not None and _count_active_jobs_for_user(db, user_id) >= active_cap:
+        raise QueueCapExceededError(
+            f"You already have {active_cap} games queued for analysis. "
+            "Wait for a few to finish before queuing more."
+        )
+
     job = _build_queued_job(
         user_id=user_id,
         game_id=game.id,
@@ -459,6 +491,10 @@ def enqueue_batch_analysis(
         stmt = stmt.limit(50)
 
     candidates = list(db.scalars(stmt).all())
+    active_cap = _member_active_queue_cap(db, user_id, settings)
+    remaining_slots = (
+        max(0, active_cap - len(active_game_ids)) if active_cap is not None else None
+    )
     enqueued_count = 0
     already_queued_count = 0
     now = now_fn()
@@ -467,6 +503,8 @@ def enqueue_batch_analysis(
         if game.id in active_game_ids:
             already_queued_count += 1
             continue
+        if remaining_slots is not None and enqueued_count >= remaining_slots:
+            break
         try:
             with db.begin_nested():
                 db.add(
@@ -545,11 +583,22 @@ def auto_enqueue_imported_games(
         ).all()
     )
 
+    active_cap = _member_active_queue_cap(db, user_id, settings)
+    remaining_slots = (
+        max(0, active_cap - _count_active_jobs_for_user(db, user_id))
+        if active_cap is not None
+        else None
+    )
+    if remaining_slots is not None and remaining_slots <= 0:
+        return 0
+
     enqueued = 0
     now = now_fn()
     for game in candidates:
         if game.id in active_game_ids:
             continue
+        if remaining_slots is not None and enqueued >= remaining_slots:
+            break
         try:
             with db.begin_nested():
                 db.add(
@@ -645,13 +694,44 @@ def claim_next_analysis_job(
         .exists()
     )
 
+    eligible_filter = (
+        AnalysisJob.status == "queued",
+        or_(AnalysisJob.priority > 0, ~paused_user_exists),
+    )
+
+    # Round-robin fairness across distinct users with eligible queued jobs:
+    # pick the user whose most recent analysis job started longest ago (or never),
+    # then claim their highest-priority oldest queued job.
+    eligible_user_ids = list(
+        db.scalars(select(AnalysisJob.user_id).where(*eligible_filter).distinct()).all()
+    )
+    if not eligible_user_ids:
+        return None
+
+    target_user_id: int | None = None
+    if len(eligible_user_ids) > 1:
+        last_started_rows = db.execute(
+            select(AnalysisJob.user_id, func.max(AnalysisJob.started_at))
+            .where(AnalysisJob.user_id.in_(eligible_user_ids))
+            .group_by(AnalysisJob.user_id)
+        ).all()
+        epoch = datetime(1970, 1, 1, tzinfo=UTC)
+        last_started_by_uid: dict[int, datetime] = {}
+        for uid, ts in last_started_rows:
+            if ts is None:
+                last_started_by_uid[int(uid)] = epoch
+            else:
+                last_started_by_uid[int(uid)] = (
+                    ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts.astimezone(UTC)
+                )
+        eligible_user_ids.sort(key=lambda uid: (last_started_by_uid.get(int(uid), epoch), int(uid)))
+        target_user_id = int(eligible_user_ids[0])
+
+    stmt = select(AnalysisJob).where(*eligible_filter)
+    if target_user_id is not None:
+        stmt = stmt.where(AnalysisJob.user_id == target_user_id)
     stmt = (
-        select(AnalysisJob)
-        .where(
-            AnalysisJob.status == "queued",
-            or_(AnalysisJob.priority > 0, ~paused_user_exists),
-        )
-        .order_by(
+        stmt.order_by(
             AnalysisJob.priority.desc(),
             AnalysisJob.created_at.asc(),
             AnalysisJob.id.asc(),
@@ -661,6 +741,19 @@ def claim_next_analysis_job(
     )
 
     job = db.scalar(stmt)
+    if job is None and target_user_id is not None:
+        # Fallback if another worker grabbed target_user_id's last job concurrently
+        job = db.scalar(
+            select(AnalysisJob)
+            .where(*eligible_filter)
+            .order_by(
+                AnalysisJob.priority.desc(),
+                AnalysisJob.created_at.asc(),
+                AnalysisJob.id.asc(),
+            )
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
     if job is None:
         return None
 

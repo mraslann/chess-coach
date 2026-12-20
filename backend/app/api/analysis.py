@@ -6,12 +6,14 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, 
 from sqlalchemy.orm import Session
 
 from app.analysis.queue import (
+    QueueCapExceededError,
     enqueue_batch_analysis,
     enqueue_game_analysis,
     get_analysis_status,
     update_analysis_settings,
 )
 from app.api import (
+    enforce_interactive_rate_limit,
     get_app_settings,
     get_current_user,
     get_db_session,
@@ -90,6 +92,11 @@ def trigger_game_analysis(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Game not found.",
         ) from None
+    except QueueCapExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from None
 
 
 @router.post("/batch", response_model=BatchEnqueueResponse)
@@ -113,9 +120,11 @@ def trigger_batch_analysis(
 async def evaluate_position_endpoint(
     payload: EvaluatePositionRequest,
     request: Request,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
     evaluator: InteractivePositionEvaluator = Depends(get_interactive_evaluator),
 ) -> EvaluatePositionResponse | Response:
+    enforce_interactive_rate_limit(request, user, settings)
     try:
         result = await evaluator.evaluate(
             root_fen=payload.root_fen,

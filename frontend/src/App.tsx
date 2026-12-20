@@ -26,6 +26,8 @@ import {
   EMPTY_GAME_FILTERS,
   type AnalysisStatus,
   type AuthMode,
+  type AuthStatusResponse,
+  type AuthUserRead,
   type BatchAnalysisScope,
   type CoachingBand,
   type CoachingLevelSetting,
@@ -46,6 +48,8 @@ import {
   type TrainingCategoryFilter,
   type WorkspaceTab,
 } from "./api/types";
+import { AccountSettingsModal } from "./components/AccountSettingsModal";
+import { AdminConsoleModal } from "./components/AdminConsoleModal";
 import { BoardStage } from "./components/BoardStage";
 import {
   FloatingCoachDrawer,
@@ -53,8 +57,10 @@ import {
   type LiveGameCoachContext,
 } from "./components/coach/FloatingCoachDrawer";
 import { GameRail } from "./components/GameRail";
+import { InviteAcceptView } from "./components/InviteAcceptView";
 import { OnboardingView } from "./components/OnboardingView";
 import { OverviewView } from "./components/overview/OverviewView";
+import { ResetPasswordView } from "./components/ResetPasswordView";
 import { SignInView } from "./components/SignInView";
 import type { LiveStudyCoachContext } from "./components/study/InteractiveStudyBoard";
 import {
@@ -153,13 +159,19 @@ function resolveActiveBandInfo(
 
 interface AuthenticatedWorkspaceProps {
   authMode: AuthMode;
+  authUser: AuthUserRead | null;
   onSignOut: () => Promise<void>;
+  onForceSignedOut: () => void;
 }
 
 function AuthenticatedWorkspace({
   authMode,
+  authUser,
   onSignOut,
+  onForceSignedOut,
 }: AuthenticatedWorkspaceProps) {
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
+  const [adminConsoleOpen, setAdminConsoleOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [coachStatus, setCoachStatus] = useState<CoachStatusResponse | null>(
@@ -1631,6 +1643,9 @@ function AuthenticatedWorkspace({
           void refreshAnalysisStatus();
         }}
         authMode={authMode}
+        authUser={authUser}
+        onOpenAccountSettings={() => setAccountSettingsOpen(true)}
+        onOpenAdminConsole={() => setAdminConsoleOpen(true)}
         onSignOut={onSignOut}
       />
 
@@ -1860,17 +1875,62 @@ function AuthenticatedWorkspace({
           onUnlink={handleUnlink}
         />
       )}
+
+      {authMode === "multiuser" && (
+        <AccountSettingsModal
+          open={accountSettingsOpen}
+          onOpenChange={setAccountSettingsOpen}
+          user={authUser}
+          onAccountDeleted={onForceSignedOut}
+          onSignedOutAll={onForceSignedOut}
+          onByokChanged={() => {
+            void getCoachStatus()
+              .then((st) => setCoachStatus(st))
+              .catch(() => {});
+          }}
+        />
+      )}
+
+      {authMode === "multiuser" && authUser?.role === "admin" && (
+        <AdminConsoleModal
+          open={adminConsoleOpen}
+          onOpenChange={setAdminConsoleOpen}
+        />
+      )}
     </div>
   );
+}
+
+function parseAuthTokenRoute():
+  | { kind: "invite"; token: string }
+  | { kind: "reset"; token: string }
+  | null {
+  if (typeof window === "undefined") return null;
+  const pathname = window.location.pathname;
+  const params = new URLSearchParams(window.location.search);
+  const token = (params.get("token") || "").trim();
+  if (!token) return null;
+  if (pathname === "/invite") return { kind: "invite", token };
+  if (pathname === "/reset-password") return { kind: "reset", token };
+  return null;
 }
 
 export function App() {
   const [authChecking, setAuthChecking] = useState(true);
   const [authMode, setAuthMode] = useState<AuthMode>("local");
+  const [authUser, setAuthUser] = useState<AuthUserRead | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [authBootError, setAuthBootError] = useState<string | null>(null);
   const [bootRetryNonce, setBootRetryNonce] = useState(0);
+  const [tokenRoute, setTokenRoute] = useState(parseAuthTokenRoute);
+
+  const clearTokenRouteToRoot = useCallback(() => {
+    setTokenRoute(null);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", "/");
+    }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1881,6 +1941,7 @@ export function App() {
       .then((res) => {
         if (controller.signal.aborted) return;
         setAuthMode(res.auth_mode);
+        setAuthUser(res.user ?? null);
         setAuthenticated(res.authenticated);
         setSessionExpired(false);
       })
@@ -1902,6 +1963,7 @@ export function App() {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setAuthenticated(false);
+      setAuthUser(null);
       setSessionExpired(true);
     });
     return () => setUnauthorizedHandler(null);
@@ -1914,8 +1976,15 @@ export function App() {
       // Clear client session view even on transient network errors.
     } finally {
       setAuthenticated(false);
+      setAuthUser(null);
       setSessionExpired(false);
     }
+  }, []);
+
+  const handleForceSignedOut = useCallback(() => {
+    setAuthenticated(false);
+    setAuthUser(null);
+    setSessionExpired(false);
   }, []);
 
   if (authChecking) {
@@ -1954,11 +2023,39 @@ export function App() {
     );
   }
 
+  if (authMode === "multiuser" && tokenRoute?.kind === "invite") {
+    return (
+      <InviteAcceptView
+        token={tokenRoute.token}
+        onAccepted={(res) => {
+          clearTokenRouteToRoot();
+          setAuthUser(res.user ?? null);
+          setSessionExpired(false);
+          setAuthenticated(true);
+        }}
+        onBackToSignIn={clearTokenRouteToRoot}
+      />
+    );
+  }
+
+  if (authMode === "multiuser" && tokenRoute?.kind === "reset") {
+    return (
+      <ResetPasswordView
+        token={tokenRoute.token}
+        onBackToSignIn={clearTokenRouteToRoot}
+      />
+    );
+  }
+
   if (!authenticated) {
     return (
       <SignInView
+        authMode={authMode}
         sessionExpired={sessionExpired}
-        onAuthenticated={() => {
+        onAuthenticated={(res?: AuthStatusResponse) => {
+          if (res?.user !== undefined) {
+            setAuthUser(res.user ?? null);
+          }
           setSessionExpired(false);
           setAuthenticated(true);
         }}
@@ -1967,7 +2064,12 @@ export function App() {
   }
 
   return (
-    <AuthenticatedWorkspace authMode={authMode} onSignOut={handleSignOut} />
+    <AuthenticatedWorkspace
+      authMode={authMode}
+      authUser={authUser}
+      onSignOut={handleSignOut}
+      onForceSignedOut={handleForceSignedOut}
+    />
   );
 }
 

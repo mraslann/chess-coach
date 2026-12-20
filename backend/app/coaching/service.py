@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 from app.analytics.habits_service import get_player_habits
 from app.analytics.overview_service import get_player_overview
 from app.analytics.partitioning import ensure_utc
+from app.auth.byok_crypto import ByokCryptoError, decrypt_api_key
 from app.coaching.clock_diagnostics import (
     compute_game_clock_diagnostics,
     format_human_move_label,
@@ -33,6 +34,7 @@ from app.coaching.prompts import (
 )
 from app.coaching.providers import (
     CoachLLMProvider,
+    CoachProviderError,
     LLMMessage,
     build_coach_provider,
 )
@@ -56,12 +58,15 @@ from app.engine.interactive_evaluator import (
     build_validated_board,
 )
 from app.models import (
+    AIUsageDaily,
     CoachingMessage,
     CoachingThread,
     Game,
     GameCoachingReview,
     LinkedAccount,
     OverviewCoachBrief,
+    User,
+    UserLLMCredential,
     utc_now,
 )
 from app.schemas import (
@@ -728,6 +733,97 @@ class CoachService:
     def _resolve_provider(self) -> CoachLLMProvider:
         return self._provider_factory(self._settings)
 
+    def _resolve_provider_for_user(self, user_id: int) -> CoachLLMProvider:
+        """Resolve per-user BYOK provider (uncapped) or shared provider with daily quota."""
+        with self._session_factory() as db:
+            user = db.get(User, user_id)
+            cred = db.get(UserLLMCredential, user_id)
+
+            # 1. Per-user BYOK key takes precedence & bypasses shared daily quota
+            if cred is not None and self._settings.is_byok_enabled():
+                try:
+                    decrypted_key = decrypt_api_key(
+                        cred.api_key_encrypted, self._settings.byok_encryption_key or ""
+                    )
+                except ByokCryptoError as exc:
+                    raise CoachProviderError(
+                        code="byok_decrypt_error",
+                        user_message=(
+                            "Your saved personal API key could not be read. "
+                            "Re-save it in Account Settings -> AI Coach (BYOK)."
+                        ),
+                        retryable=False,
+                        http_status=502,
+                    ) from exc
+
+                if cred.provider == "gemini":
+                    byok_settings = self._settings.model_copy(
+                        update={
+                            "llm_provider": "gemini",
+                            "gemini_api_key": decrypted_key,
+                            "llm_model": cred.model or self._settings.llm_model,
+                        }
+                    )
+                else:
+                    byok_settings = self._settings.model_copy(
+                        update={
+                            "llm_provider": "openai_compatible",
+                            "llm_base_url": cred.base_url or "https://api.openai.com/v1",
+                            "llm_api_key": decrypted_key,
+                            "llm_model": cred.model or self._settings.llm_model,
+                        }
+                    )
+                return self._provider_factory(byok_settings)
+
+            # 2. Shared server key: instantiate first so unconfigured servers don't burn quota
+            provider = self._provider_factory(self._settings)
+
+            # Enforce daily UTC quota for non-admin members in multiuser mode
+            if (
+                self._settings.auth_mode == "multiuser"
+                and user is not None
+                and user.role != "admin"
+            ):
+                daily_quota = (
+                    user.ai_daily_quota_override
+                    if user.ai_daily_quota_override is not None
+                    else self._settings.member_daily_ai_quota
+                )
+                today = utc_now().date()
+                usage = db.get(AIUsageDaily, (user.id, today))
+                used = usage.request_count if usage is not None else 0
+                if used >= daily_quota:
+                    byok_tip = (
+                        " Add your own Gemini or OpenAI key in Account Settings -> AI Coach "
+                        "(BYOK) for unlimited coaching, or try again tomorrow."
+                        if self._settings.is_byok_enabled()
+                        else " Try again tomorrow."
+                    )
+                    raise CoachProviderError(
+                        code="daily_ai_quota_exceeded",
+                        user_message=(
+                            f"You've reached today's shared AI Coach limit "
+                            f"({daily_quota}/day).{byok_tip}"
+                        ),
+                        retryable=False,
+                        http_status=429,
+                    )
+                if usage is None:
+                    db.add(
+                        AIUsageDaily(
+                            user_id=user.id,
+                            usage_date=today,
+                            request_count=1,
+                            updated_at=utc_now(),
+                        )
+                    )
+                else:
+                    usage.request_count += 1
+                    usage.updated_at = utc_now()
+                db.commit()
+
+            return provider
+
     async def _acquire_inflight(self, key: str) -> None:
         async with self._inflight_lock:
             if key in self._inflight_keys:
@@ -826,7 +922,7 @@ class CoachService:
                     "deterministic Stockfish analysis, endgame type, and clock diagnostics."
                 )
 
-            provider = self._resolve_provider()
+            provider = self._resolve_provider_for_user(user_id)
 
             # Execute bounded tool-calling loop with zero DB sessions held across LLM calls
             tool_ctx = ToolExecutionContext(
@@ -1095,7 +1191,7 @@ class CoachService:
                     f"{_wrap_untrusted_user_question(cleaned_q)}"
                 )
 
-            provider = self._resolve_provider()
+            provider = self._resolve_provider_for_user(user_id)
             tool_ctx = ToolExecutionContext(
                 session_factory=self._session_factory,
                 user_id=user_id,
@@ -1398,7 +1494,7 @@ class CoachService:
                 if state.brief is not None and not force_refresh:
                     return state.brief
 
-            provider = self._resolve_provider()
+            provider = self._resolve_provider_for_user(user_id)
             user_prompt = (
                 f"Generate a Coach Brief for the Overview slice "
                 f"time_class={time_class}, color={color}, rated={rated}, window={window}. "
@@ -1592,7 +1688,7 @@ class CoachService:
                         raise CoachNotFoundError("Overview coaching thread not found.")
                     history_messages = _build_fenced_history(list(existing_thread.messages))
 
-            provider = self._resolve_provider()
+            provider = self._resolve_provider_for_user(user_id)
             ctx_line = _resolve_allowlisted_page_context_line(page_context)
 
             user_prompt = (
@@ -1844,7 +1940,7 @@ class CoachService:
                         raise CoachNotFoundError("Study coaching thread not found.")
                     history_messages = _build_fenced_history(list(existing_thread.messages))
 
-            provider = self._resolve_provider()
+            provider = self._resolve_provider_for_user(user_id)
             context_header = json.dumps(
                 {
                     "guide_type": guide_type,

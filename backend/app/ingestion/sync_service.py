@@ -10,13 +10,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.config import Settings
 from app.ingestion.base import ArchiveInfo, PlatformAdapter
 from app.ingestion.pgn_parser import parse_chesscom_game
-from app.models import ArchiveSyncState, Game, GamePly, LinkedAccount, SyncRun, utc_now
+from app.models import ArchiveSyncState, Game, GamePly, LinkedAccount, SyncRun, User, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,7 @@ class _AccountSnapshot:
     user_id: int
     platform: str
     normalized_username: str
+    is_member_capped: bool = False
 
 
 @dataclass(frozen=True)
@@ -89,11 +91,13 @@ class SyncManager:
         adapter_factory: Callable[[], PlatformAdapter],
         now_fn: Callable[[], datetime] = utc_now,
         on_games_imported: Callable[[Session, int, list[int]], int] | None = None,
+        settings: Settings | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._adapter_factory = adapter_factory
         self._now_fn = now_fn
         self._on_games_imported = on_games_imported
+        self._settings = settings
         self._state_lock = threading.Lock()
         self._active_tasks: dict[int, asyncio.Task[None]] = {}
 
@@ -190,6 +194,14 @@ class SyncManager:
         if task is not None:
             await task
 
+    async def cancel_account_sync(self, linked_account_id: int) -> None:
+        """Cancel and await any active sync task for a single linked account."""
+        with self._state_lock:
+            task = self._active_tasks.get(linked_account_id)
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def cancel_all(self) -> None:
         """Cancel and await any active tasks during application shutdown."""
         with self._state_lock:
@@ -236,11 +248,18 @@ class SyncManager:
             sync_run.status = "running"
             db.commit()
 
+            user_obj = db.get(User, account.user_id)
+            is_member_capped = bool(
+                self._settings is not None
+                and self._settings.auth_mode == "multiuser"
+                and (user_obj is None or user_obj.role != "admin")
+            )
             account_snapshot = _AccountSnapshot(
                 id=account.id,
                 user_id=account.user_id,
                 platform=account.platform,
                 normalized_username=account.normalized_username,
+                is_member_capped=is_member_capped,
             )
             states_by_url = {
                 state.archive_url: ArchiveStateSnapshot(
@@ -261,6 +280,10 @@ class SyncManager:
                 return
             sync_run.archives_total = total
             db.commit()
+
+    def _count_user_games(self, user_id: int) -> int:
+        with self._session_factory() as db:
+            return int(db.scalar(select(func.count(Game.id)).where(Game.user_id == user_id)) or 0)
 
     def _increment_archives_unchanged(self, sync_run_id: int, delta: int) -> None:
         if delta <= 0:
@@ -356,8 +379,16 @@ class SyncManager:
         seen_in_batch: set[str] = set()
         standard_games_in_archive = 0
         new_game_rows: list[Game] = []
+        remaining_game_cap: int | None = None
+        if account.is_member_capped and self._settings is not None:
+            existing_total = int(
+                db.scalar(select(func.count(Game.id)).where(Game.user_id == account.user_id)) or 0
+            )
+            remaining_game_cap = max(0, self._settings.member_max_sync_games - existing_total)
 
         for raw_game in raw_games:
+            if remaining_game_cap is not None and len(new_game_rows) >= remaining_game_cap:
+                break
             if not isinstance(raw_game, dict):
                 sync_run.games_failed += 1
                 continue
@@ -585,10 +616,18 @@ class SyncManager:
         try:
             async with adapter:
                 archives = await adapter.list_archives(account_snapshot.normalized_username)
+                if account_snapshot.is_member_capped and self._settings is not None:
+                    archives = archives[: self._settings.member_max_sync_archives]
                 await asyncio.to_thread(self._record_archives_total, sync_run_id, len(archives))
 
                 pending_unchanged = 0
                 for archive in archives:
+                    if account_snapshot.is_member_capped and self._settings is not None:
+                        cur_games = await asyncio.to_thread(
+                            self._count_user_games, account_snapshot.user_id
+                        )
+                        if cur_games >= self._settings.member_max_sync_games:
+                            break
                     state = states_by_url.get(archive.archive_url)
 
                     # Routine incremental sync skips already-synced closed historical months

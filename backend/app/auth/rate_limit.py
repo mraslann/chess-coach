@@ -170,3 +170,60 @@ class LoginRateLimiter:
         """Clear failure history upon successful login."""
         with self._lock:
             self.entries.pop(client_ip, None)
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe, memory-bounded general sliding-window rate limiter (Spec 011)."""
+
+    def __init__(
+        self,
+        *,
+        max_requests: int,
+        window_sec: int,
+        max_tracked_keys: int = MAX_TRACKED_IPS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.max_requests = max(1, int(max_requests))
+        self.window_sec = max(1, int(window_sec))
+        self.max_tracked_keys = max_tracked_keys
+        self._clock = clock
+        self._lock = threading.Lock()
+        self.entries: dict[str, deque[float]] = {}
+
+    def _prune_locked(self, key: str, now: float) -> deque[float] | None:
+        dq = self.entries.get(key)
+        if dq is None:
+            return None
+        cutoff = now - self.window_sec
+        while dq and dq[0] <= cutoff:
+            dq.popleft()
+        if not dq:
+            self.entries.pop(key, None)
+            return None
+        return dq
+
+    def _sweep_if_full_locked(self, now: float) -> None:
+        if len(self.entries) < self.max_tracked_keys:
+            return
+        cutoff = now - self.window_sec
+        expired = [k for k, dq in self.entries.items() if not dq or dq[-1] <= cutoff]
+        for k in expired:
+            self.entries.pop(k, None)
+        while len(self.entries) >= self.max_tracked_keys:
+            oldest_key = min(self.entries, key=lambda k: self.entries[k][-1])
+            self.entries.pop(oldest_key, None)
+
+    def consume(self, key: str) -> tuple[bool, int]:
+        """Consume one request slot for `key`, returning `(allowed, retry_after_sec)`."""
+        with self._lock:
+            now = self._clock()
+            dq = self._prune_locked(key, now)
+            if dq is not None and len(dq) >= self.max_requests:
+                retry_after = max(1, math.ceil(dq[0] + self.window_sec - now))
+                return False, retry_after
+            if dq is None:
+                self._sweep_if_full_locked(now)
+                dq = deque()
+                self.entries[key] = dq
+            dq.append(now)
+            return True, 0

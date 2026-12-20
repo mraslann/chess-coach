@@ -1,8 +1,104 @@
-export type AuthMode = "local" | "password";
+export type AuthMode = "local" | "password" | "multiuser";
+
+export interface AuthUserRead {
+  id: number;
+  email: string | null;
+  display_name: string;
+  role: "admin" | "member";
+}
 
 export interface AuthStatusResponse {
   auth_mode: AuthMode;
   authenticated: boolean;
+  user?: AuthUserRead | null;
+  byok_enabled?: boolean | null;
+}
+
+export interface GenericMessageResponse {
+  ok: boolean;
+  message: string;
+}
+
+export interface InvitePreviewResponse {
+  valid: boolean;
+  email: string | null;
+  prefill_chesscom_username: string | null;
+  expires_at: string | null;
+}
+
+export interface AcceptInviteResponse extends AuthStatusResponse {
+  auto_linked_username: string | null;
+  auto_link_note: string | null;
+}
+
+export interface UserAiSettingsResponse {
+  byok_enabled: boolean;
+  has_byok: boolean;
+  byok_provider: "gemini" | "openai_compatible" | null;
+  byok_key_hint: string | null;
+  byok_base_url: string | null;
+  byok_model: string | null;
+  shared_ai_available: boolean;
+  is_unlimited: boolean;
+  daily_quota: number | null;
+  used_today: number;
+  remaining_today: number | null;
+}
+
+export interface InviteRequestRead {
+  id: number;
+  email: string;
+  chesscom_username: string | null;
+  note: string | null;
+  status: "pending" | "approved" | "declined";
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export interface InviteRequestListResponse {
+  items: InviteRequestRead[];
+}
+
+export interface ApproveInviteResponse {
+  request: InviteRequestRead;
+  invite_url: string;
+  email_sent: boolean;
+  email_error: string | null;
+}
+
+export interface DirectInviteResponse {
+  email: string;
+  invite_url: string;
+  email_sent: boolean;
+  email_error: string | null;
+}
+
+export interface AdminUserRead {
+  id: number;
+  slug: string;
+  email: string | null;
+  display_name: string;
+  role: "admin" | "member";
+  is_active: boolean;
+  linked_username: string | null;
+  games_count: number;
+  ai_requests_today: number;
+  ai_daily_quota_override: number | null;
+  effective_daily_quota: number | null;
+  has_byok: boolean;
+  last_login_at: string | null;
+  created_at: string;
+}
+
+export interface AdminUserListResponse {
+  items: AdminUserRead[];
+}
+
+export interface AdminResetLinkResponse {
+  email: string;
+  reset_url: string;
+  email_sent: boolean;
+  email_error: string | null;
 }
 
 export type SyncMode = "incremental" | "full";

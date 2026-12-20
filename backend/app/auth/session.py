@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from app.config import Settings
 
 TOKEN_VERSION: Literal[1] = 1
+MULTIUSER_TOKEN_VERSION: Literal[2] = 2
 CLOCK_SKEW_TOLERANCE_SEC = 60
 MAX_TOKEN_BYTES = 1024
 _B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -26,6 +27,15 @@ _B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 class SessionTokenPayload:
     version: Literal[1]
     subject: str
+    issued_at: int
+    expires_at: int
+
+
+@dataclass(frozen=True)
+class MultiUserSessionPayload:
+    version: Literal[2]
+    user_id: int
+    session_version: int
     issued_at: int
     expires_at: int
 
@@ -143,6 +153,112 @@ def verify_session_token(
     return SessionTokenPayload(
         version=TOKEN_VERSION,
         subject=subject,
+        issued_at=iat,
+        expires_at=exp,
+    )
+
+
+def derive_multiuser_signing_key(*, secret: str) -> bytes:
+    """Derive a domain-separated signing key for v2 multi-user session cookies."""
+    return hmac.new(
+        secret.encode("utf-8"),
+        b"chesscoach-multiuser-session-v2",
+        hashlib.sha256,
+    ).digest()
+
+
+def create_multiuser_session_token(
+    *,
+    user_id: int,
+    session_version: int,
+    secret: str,
+    ttl_days: int,
+    now: int | None = None,
+) -> str:
+    """Create a signed v2 session cookie bound to `(user_id, session_version)`."""
+    if user_id < 1 or session_version < 1:
+        raise ValueError("user_id and session_version must be positive integers.")
+
+    iat = int(time.time()) if now is None else int(now)
+    exp = iat + int(ttl_days) * 86400
+    payload_json = json.dumps(
+        {
+            "v": MULTIUSER_TOKEN_VERSION,
+            "uid": int(user_id),
+            "sv": int(session_version),
+            "iat": iat,
+            "exp": exp,
+        },
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    payload_b64 = _b64url_encode(payload_json)
+    signing_key = derive_multiuser_signing_key(secret=secret)
+    signature = hmac.new(signing_key, payload_b64.encode("ascii"), hashlib.sha256).digest()
+    return f"{payload_b64}.{_b64url_encode(signature)}"
+
+
+def verify_multiuser_session_token(
+    token: str | None,
+    *,
+    secret: str,
+    now: int | None = None,
+) -> MultiUserSessionPayload | None:
+    """Verify a v2 multi-user session token's signature, schema, and expiry."""
+    if not token or len(token) > MAX_TOKEN_BYTES or "." not in token:
+        return None
+    parts = token.split(".")
+    if len(parts) != 2:
+        return None
+    payload_b64, sig_b64 = parts
+    if not payload_b64 or not sig_b64:
+        return None
+
+    try:
+        provided_sig = _b64url_decode(sig_b64)
+        payload_bytes = _b64url_decode(payload_b64)
+    except Exception:
+        return None
+
+    signing_key = derive_multiuser_signing_key(secret=secret)
+    expected_sig = hmac.new(signing_key, payload_b64.encode("ascii"), hashlib.sha256).digest()
+    if not hmac.compare_digest(provided_sig, expected_sig):
+        return None
+
+    try:
+        data = json.loads(payload_bytes.decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+
+    version = data.get("v")
+    uid = data.get("uid")
+    sv = data.get("sv")
+    iat = data.get("iat")
+    exp = data.get("exp")
+
+    if (
+        version != MULTIUSER_TOKEN_VERSION
+        or type(uid) is not int
+        or uid < 1
+        or type(sv) is not int
+        or sv < 1
+        or type(iat) is not int
+        or type(exp) is not int
+    ):
+        return None
+
+    current = int(time.time()) if now is None else int(now)
+    if iat > current + CLOCK_SKEW_TOLERANCE_SEC:
+        return None
+    if exp <= current or exp < iat:
+        return None
+
+    return MultiUserSessionPayload(
+        version=MULTIUSER_TOKEN_VERSION,
+        user_id=uid,
+        session_version=sv,
         issued_at=iat,
         expires_at=exp,
     )

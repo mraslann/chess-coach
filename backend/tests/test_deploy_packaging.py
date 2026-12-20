@@ -47,6 +47,9 @@ def test_prod_compose_enforces_security_and_resource_invariants() -> None:
     )
     assert "AUTH_PASSWORD_HASH" not in worker_active_lines
     assert "AUTH_SESSION_SECRET" not in worker_active_lines
+    assert "BYOK_ENCRYPTION_KEY" not in worker_active_lines
+    assert "SMTP_PASSWORD" not in worker_active_lines
+    assert "RESEND_API_KEY" not in worker_active_lines
     assert "/proc/1/cmdline" in worker_active_lines
     assert "pgrep" not in worker_active_lines
 

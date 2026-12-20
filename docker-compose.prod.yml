@@ -41,9 +41,9 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chesscoach}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}@db:5432/${POSTGRES_DB:-chesscoach}
       # Empty default in prod so localhost:5173 is NEVER trusted.
       CORS_ORIGINS: ${CORS_ORIGINS:-}
-      # Fail-closed personal authentication (defaults to password in prod!).
+      # Fail-closed authentication (supports password or multiuser in prod).
       AUTH_MODE: ${AUTH_MODE:-password}
-      AUTH_PASSWORD_HASH: ${AUTH_PASSWORD_HASH:?Set AUTH_PASSWORD_HASH in .env.prod}
+      AUTH_PASSWORD_HASH: ${AUTH_PASSWORD_HASH:-}
       AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:?Set AUTH_SESSION_SECRET in .env.prod}
       AUTH_SESSION_TTL_DAYS: ${AUTH_SESSION_TTL_DAYS:-30}
       AUTH_COOKIE_NAME: ${AUTH_COOKIE_NAME:-chesscoach_session}
@@ -53,6 +53,27 @@ services:
       AUTH_TRUSTED_PROXIES: ${AUTH_TRUSTED_PROXIES:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-}
       ENABLE_API_DOCS: ${ENABLE_API_DOCS:-false}
+      # Spec 011: Invite-only multi-user, email delivery, BYOK encryption & member caps
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      ADMIN_NOTIFY_EMAIL: ${ADMIN_NOTIFY_EMAIL:-}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://chess.yourdomain.com}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-console}
+      EMAIL_FROM: "${EMAIL_FROM:-ChessCoach <no-reply@chesscoach.local>}"
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      BYOK_ENCRYPTION_KEY: ${BYOK_ENCRYPTION_KEY:-}
+      INVITE_TOKEN_TTL_DAYS: ${INVITE_TOKEN_TTL_DAYS:-7}
+      RESET_TOKEN_TTL_MINUTES: ${RESET_TOKEN_TTL_MINUTES:-60}
+      MEMBER_DAILY_AI_QUOTA: ${MEMBER_DAILY_AI_QUOTA:-20}
+      MEMBER_MAX_QUEUED_JOBS: ${MEMBER_MAX_QUEUED_JOBS:-25}
+      MEMBER_MAX_SYNC_ARCHIVES: ${MEMBER_MAX_SYNC_ARCHIVES:-24}
+      MEMBER_MAX_SYNC_GAMES: ${MEMBER_MAX_SYNC_GAMES:-2000}
+      INTERACTIVE_RATE_LIMIT_PER_MIN: ${INTERACTIVE_RATE_LIMIT_PER_MIN:-60}
       # Stockfish & analysis tuning
       STOCKFISH_PATH: ${STOCKFISH_PATH:-/usr/games/stockfish}
       STOCKFISH_THREADS: ${STOCKFISH_THREADS:-2}

@@ -114,8 +114,8 @@ class Settings(BaseSettings):
     tablebase_base_url: str = Field(default="https://tablebase.lichess.ovh/standard")
     tablebase_timeout_sec: float = Field(default=2.5, ge=0.2, le=2.5)
 
-    # Spec 010: Personal authentication & cloud proxy configuration (validated in create_app())
-    auth_mode: Literal["local", "password"] = Field(default="local")
+    # Spec 010/011: Personal & invite-only multi-user authentication & cloud proxy config
+    auth_mode: Literal["local", "password", "multiuser"] = Field(default="local")
     auth_password_hash: str | None = Field(default=None)
     auth_session_secret: str | None = Field(default=None)
     auth_session_ttl_days: int = Field(default=30, ge=1, le=365)
@@ -129,6 +129,31 @@ class Settings(BaseSettings):
     auth_allowed_origins: str = Field(default="")
     enable_api_docs: bool | None = Field(default=None)
 
+    # Spec 011: Invite-only multi-user admin bootstrap, email delivery, BYOK & member caps
+    admin_email: str | None = Field(default=None)
+    admin_password_hash: str | None = Field(default=None)
+    admin_notify_email: str | None = Field(default=None)
+    app_public_url: str = Field(default="http://localhost:5173")
+
+    email_provider: Literal["console", "smtp", "resend"] = Field(default="console")
+    email_from: str = Field(default="ChessCoach <no-reply@chesscoach.local>")
+    smtp_host: str | None = Field(default=None)
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = Field(default=None)
+    smtp_password: str | None = Field(default=None)
+    smtp_use_tls: bool = Field(default=True)
+    resend_api_key: str | None = Field(default=None)
+
+    byok_encryption_key: str | None = Field(default=None)
+    invite_token_ttl_days: int = Field(default=7, ge=1, le=30)
+    reset_token_ttl_minutes: int = Field(default=60, ge=10, le=1440)
+
+    member_daily_ai_quota: int = Field(default=20, ge=0, le=10000)
+    member_max_queued_jobs: int = Field(default=25, ge=1, le=5000)
+    member_max_sync_archives: int = Field(default=24, ge=1, le=240)
+    member_max_sync_games: int = Field(default=2000, ge=50, le=50000)
+    interactive_rate_limit_per_min: int = Field(default=60, ge=5, le=1000)
+
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
@@ -139,6 +164,19 @@ class Settings(BaseSettings):
         if self.enable_api_docs is not None:
             return self.enable_api_docs
         return self.auth_mode == "local"
+
+    def is_auth_enforced(self) -> bool:
+        return self.auth_mode in ("password", "multiuser")
+
+    def is_byok_enabled(self) -> bool:
+        return bool((self.byok_encryption_key or "").strip())
+
+    def effective_admin_notify_email(self) -> str | None:
+        raw = (self.admin_notify_email or "").strip() or (self.admin_email or "").strip()
+        return raw.lower() if raw else None
+
+    def normalized_public_url(self) -> str:
+        return (self.app_public_url or "http://localhost:5173").strip().rstrip("/")
 
     def depth_for_preset(self, preset: str) -> int:
         return self.stockfish_deep_depth if preset == "deep" else self.stockfish_standard_depth

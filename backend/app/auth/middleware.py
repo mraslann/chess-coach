@@ -7,7 +7,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from app.auth.rate_limit import extract_effective_origin, normalize_origin
-from app.auth.session import verify_session_token
+from app.auth.session import verify_multiuser_session_token, verify_session_token
 
 _PUBLIC_API_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
@@ -16,8 +16,20 @@ _PUBLIC_API_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("/api/auth/status", "GET"),
         ("/api/auth/login", "POST"),
         ("/api/auth/logout", "POST"),
+        ("/api/auth/request-invite", "POST"),
+        ("/api/auth/accept-invite", "POST"),
+        ("/api/auth/forgot-password", "POST"),
+        ("/api/auth/reset-password", "POST"),
     }
 )
+
+
+def _is_public_api_route(path: str, method: str) -> bool:
+    if (path, method) in _PUBLIC_API_ROUTES:
+        return True
+    return method == "GET" and path.startswith("/api/auth/invite/") and len(path) > len(
+        "/api/auth/invite/"
+    )
 
 _STATE_CHANGING_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -64,7 +76,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         settings = request.app.state.settings
-        if settings.auth_mode != "password":
+        if settings.auth_mode == "local":
             return await call_next(request)
 
         path = request.url.path
@@ -75,15 +87,34 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # 1. Verify session cookie (populates request.state for both protected & public routes)
         cookie_token = request.cookies.get(settings.auth_cookie_name)
-        payload = None
-        if cookie_token and settings.auth_session_secret and settings.auth_password_hash:
-            payload = verify_session_token(
-                cookie_token,
-                secret=settings.auth_session_secret.strip(),
-                password_hash=settings.auth_password_hash.strip(),
-            )
-        request.state.auth_user_slug = payload.subject if payload is not None else None
-        request.state.authenticated = payload is not None
+        request.state.auth_user_slug = None
+        request.state.auth_user_id = None
+        request.state.auth_session_version = None
+        request.state.authenticated = False
+
+        if settings.auth_mode == "password":
+            if cookie_token and settings.auth_session_secret and settings.auth_password_hash:
+                payload = verify_session_token(
+                    cookie_token,
+                    secret=settings.auth_session_secret.strip(),
+                    password_hash=settings.auth_password_hash.strip(),
+                )
+                if payload is not None:
+                    request.state.auth_user_slug = payload.subject
+                    request.state.authenticated = True
+        elif (
+            settings.auth_mode == "multiuser"
+            and cookie_token
+            and settings.auth_session_secret
+        ):
+                mu_payload = verify_multiuser_session_token(
+                    cookie_token,
+                    secret=settings.auth_session_secret.strip(),
+                )
+                if mu_payload is not None:
+                    request.state.auth_user_id = mu_payload.user_id
+                    request.state.auth_session_version = mu_payload.session_version
+                    request.state.authenticated = True
 
         # 2. CSRF Origin/Referer/Sec-Fetch-Site defense on all state-changing API requests
         if method in _STATE_CHANGING_METHODS and not _is_csrf_origin_valid(request):
@@ -99,7 +130,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             )
 
         # 3. Allowlist check — every other /api/* route fails closed with 401
-        if (path, method) not in _PUBLIC_API_ROUTES and not request.state.authenticated:
+        if not _is_public_api_route(path, method) and not request.state.authenticated:
             return JSONResponse(
                 status_code=401,
                 content={

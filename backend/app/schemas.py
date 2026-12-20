@@ -50,13 +50,161 @@ class HealthResponse(BaseModel):
     ai_model: str | None = None
 
 
+class AuthUserRead(BaseModel):
+    id: int
+    email: str | None = None
+    display_name: str
+    role: Literal["admin", "member"]
+
+
 class AuthStatusResponse(BaseModel):
-    auth_mode: Literal["local", "password"]
+    auth_mode: Literal["local", "password", "multiuser"]
     authenticated: bool
+    user: AuthUserRead | None = None
+    byok_enabled: bool | None = None
 
 
 class LoginRequest(BaseModel):
+    email: str | None = Field(default=None, max_length=254)
     password: str = Field(min_length=1, max_length=512)
+
+
+class GenericMessageResponse(BaseModel):
+    ok: bool = True
+    message: str
+
+
+class InviteRequestCreate(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    chesscom_username: str | None = Field(default=None, max_length=100)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class InvitePreviewResponse(BaseModel):
+    valid: bool
+    email: str | None = None
+    prefill_chesscom_username: str | None = None
+    expires_at: datetime | None = None
+
+
+class AcceptInviteRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+    password: str = Field(min_length=8, max_length=256)
+    display_name: str | None = Field(default=None, max_length=120)
+    chesscom_username: str | None = Field(default=None, max_length=100)
+
+
+class AcceptInviteResponse(AuthStatusResponse):
+    auto_linked_username: str | None = None
+    auto_link_note: str | None = None
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
+class UserAiSettingsResponse(BaseModel):
+    byok_enabled: bool
+    has_byok: bool
+    byok_provider: Literal["gemini", "openai_compatible"] | None = None
+    byok_key_hint: str | None = None
+    byok_base_url: str | None = None
+    byok_model: str | None = None
+    shared_ai_available: bool
+    is_unlimited: bool
+    daily_quota: int | None = None
+    used_today: int = 0
+    remaining_today: int | None = None
+
+
+class SaveByokRequest(BaseModel):
+    provider: Literal["gemini", "openai_compatible"]
+    api_key: str = Field(min_length=8, max_length=512)
+    base_url: str | None = Field(default=None, max_length=500)
+    model: str | None = Field(default=None, max_length=120)
+
+
+class InviteRequestRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    chesscom_username: str | None = None
+    note: str | None = None
+    status: Literal["pending", "approved", "declined"]
+    created_at: datetime
+    reviewed_at: datetime | None = None
+
+
+class InviteRequestListResponse(BaseModel):
+    items: list[InviteRequestRead]
+
+
+class ApproveInviteResponse(BaseModel):
+    request: InviteRequestRead
+    invite_url: str
+    email_sent: bool
+    email_error: str | None = None
+
+
+class DirectInviteRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    chesscom_username: str | None = Field(default=None, max_length=100)
+
+
+class DirectInviteResponse(BaseModel):
+    email: str
+    invite_url: str
+    email_sent: bool
+    email_error: str | None = None
+
+
+class AdminUserRead(BaseModel):
+    id: int
+    slug: str
+    email: str | None = None
+    display_name: str
+    role: Literal["admin", "member"]
+    is_active: bool
+    linked_username: str | None = None
+    games_count: int = 0
+    ai_requests_today: int = 0
+    ai_daily_quota_override: int | None = None
+    effective_daily_quota: int | None = None
+    has_byok: bool = False
+    last_login_at: datetime | None = None
+    created_at: datetime
+
+
+class AdminUserListResponse(BaseModel):
+    items: list[AdminUserRead]
+
+
+class AdminUserUpdateRequest(BaseModel):
+    is_active: bool | None = None
+    ai_daily_quota_override: int | None = Field(default=None, ge=0, le=10000)
+    clear_quota_override: bool = False
+
+
+class AdminResetLinkResponse(BaseModel):
+    email: str
+    reset_url: str
+    email_sent: bool
+    email_error: str | None = None
 
 
 class SyncRunRead(BaseModel):

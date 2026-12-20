@@ -3,6 +3,7 @@ import * as Popover from "@radix-ui/react-popover";
 import type {
   AnalysisStatus,
   AuthMode,
+  AuthUserRead,
   BatchAnalysisScope,
   CoachingLevelSetting,
   HealthResponse,
@@ -43,6 +44,9 @@ interface TopStudioBarProps {
   onEnqueueBatchAnalysis: (scope: BatchAnalysisScope) => Promise<void>;
   onOpenAccountMenu?: () => void;
   authMode?: AuthMode;
+  authUser?: AuthUserRead | null;
+  onOpenAccountSettings?: () => void;
+  onOpenAdminConsole?: () => void;
   onSignOut?: () => Promise<void> | void;
 }
 
@@ -144,6 +148,9 @@ export function TopStudioBar({
   onEnqueueBatchAnalysis,
   onOpenAccountMenu,
   authMode = "local",
+  authUser = null,
+  onOpenAccountSettings,
+  onOpenAdminConsole,
   onSignOut,
 }: TopStudioBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
@@ -561,19 +568,47 @@ export function TopStudioBar({
                     </select>
                   </div>
 
-                  {/* Quiet Sign out (strictly visible only when password mode is enabled) */}
-                  {authMode === "password" && onSignOut && (
-                    <div className="p-1.5 border-b border-[#272420]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAccountOpen(false);
-                          void onSignOut();
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#EFECE6] hover:bg-[#24221E] transition-colors cursor-pointer"
-                      >
-                        Sign out
-                      </button>
+                  {/* Account settings, Admin console & Sign out */}
+                  {authMode !== "local" && (
+                    <div className="p-1.5 border-b border-[#272420] space-y-0.5">
+                      {authMode === "multiuser" && onOpenAccountSettings && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountOpen(false);
+                            onOpenAccountSettings();
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#EFECE6] hover:bg-[#24221E] transition-colors cursor-pointer"
+                        >
+                          Account &amp; AI Key (BYOK)
+                        </button>
+                      )}
+                      {authMode === "multiuser" &&
+                        authUser?.role === "admin" &&
+                        onOpenAdminConsole && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountOpen(false);
+                              onOpenAdminConsole();
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#E2BD7C] hover:bg-[#24221E] transition-colors cursor-pointer"
+                          >
+                            Admin Console
+                          </button>
+                        )}
+                      {onSignOut && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountOpen(false);
+                            void onSignOut();
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#EFECE6] hover:bg-[#24221E] transition-colors cursor-pointer"
+                        >
+                          Sign out
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -597,17 +632,41 @@ export function TopStudioBar({
           </div>
         )}
 
-        {/* Quiet Sign out when authenticated in password mode prior to linking Chess.com */}
-        {!account && authMode === "password" && onSignOut && (
-          <button
-            type="button"
-            onClick={() => {
-              void onSignOut();
-            }}
-            className="h-8 px-2.5 rounded-[4px] hover:bg-[#211F1B] text-xs font-semibold text-[#9A948A] hover:text-[#EFECE6] transition-colors cursor-pointer shrink-0"
-          >
-            Sign out
-          </button>
+        {/* Quiet Account / Admin / Sign out when authenticated prior to linking Chess.com */}
+        {!account && authMode !== "local" && (
+          <div className="flex items-center gap-1 shrink-0">
+            {authMode === "multiuser" && onOpenAccountSettings && (
+              <button
+                type="button"
+                onClick={onOpenAccountSettings}
+                className="h-8 px-2.5 rounded-[4px] hover:bg-[#211F1B] text-xs font-semibold text-[#C9C3B8] hover:text-[#EFECE6] transition-colors cursor-pointer"
+              >
+                Account &amp; AI Key
+              </button>
+            )}
+            {authMode === "multiuser" &&
+              authUser?.role === "admin" &&
+              onOpenAdminConsole && (
+                <button
+                  type="button"
+                  onClick={onOpenAdminConsole}
+                  className="h-8 px-2.5 rounded-[4px] hover:bg-[#211F1B] text-xs font-semibold text-[#E2BD7C] hover:text-[#EFECE6] transition-colors cursor-pointer"
+                >
+                  Admin
+                </button>
+              )}
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={() => {
+                  void onSignOut();
+                }}
+                className="h-8 px-2.5 rounded-[4px] hover:bg-[#211F1B] text-xs font-semibold text-[#9A948A] hover:text-[#EFECE6] transition-colors cursor-pointer"
+              >
+                Sign out
+              </button>
+            )}
+          </div>
         )}
         </div>
       </header>
