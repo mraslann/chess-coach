@@ -71,7 +71,9 @@ export function UnlinkAccountDialog({
             </span>{" "}
             locally imported{" "}
             {account.games_count === 1 ? "game" : "games"} from this workspace.
-            Your original games on Chess.com are untouched.
+            Your original games on{" "}
+            {account.platform === "lichess" ? "Lichess" : "Chess.com"} are
+            untouched.
           </Dialog.Description>
 
           {unlinkError && (

@@ -532,11 +532,10 @@ def tool_get_game_context(
             .where(
                 Game.id == game_id,
                 Game.user_id == ctx.user_id,
-                Game.linked_account_id == ctx.linked_account_id,
             )
         )
         if game is None:
-            return {"ok": False, "error": "Game not found for the active linked account."}
+            return {"ok": False, "error": "Game not found for the current user."}
         plies = list(game.plies)
         summary = game.analysis_summary
         error_patterns = list(game.error_patterns)

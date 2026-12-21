@@ -158,6 +158,7 @@ def build_drilldown_descriptor(
     time_class: SpecificTimeClass | None,
     color: Literal["white", "black"] | None,
     rated_scope: RatedScope,
+    platform: Literal["chesscom", "lichess", "pgn"] | None = None,
     window_slice: WindowSlice = "overall",
     opening_family: str | None = None,
     result: Literal["win", "loss", "draw"] | None = None,
@@ -220,6 +221,7 @@ def build_drilldown_descriptor(
     return {
         "label": label,
         "expected_count": expected_count,
+        "platform": platform,
         "time_class": time_class,
         "color": color,
         "rated": True if rated_scope == "rated_only" else None,

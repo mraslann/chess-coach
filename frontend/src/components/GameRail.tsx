@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, RefreshCw, Upload, X } from "lucide-react";
 import type {
   GameDrilldownDescriptor,
   GameFiltersState,
@@ -9,6 +9,7 @@ import type {
 } from "../api/types";
 import {
   formatNumber,
+  formatPlatformLabel,
   formatShortLocalDate,
   formatTimeControl,
   isDateRangeInvalid,
@@ -37,6 +38,7 @@ interface GameRailProps {
   onPageChange: (nextPage: number) => void;
   onRetryLoad: () => void;
   onSyncNow: () => void;
+  onOpenUploadPgn?: () => void;
   className?: string;
 }
 
@@ -80,6 +82,7 @@ export function GameRail({
   onPageChange,
   onRetryLoad,
   onSyncNow,
+  onOpenUploadPgn,
   className = "",
 }: GameRailProps) {
   const [searchInput, setSearchInput] = useState(filters.search);
@@ -173,6 +176,18 @@ export function GameRail({
             </button>
           )}
         </div>
+
+        {onOpenUploadPgn && (
+          <button
+            type="button"
+            onClick={onOpenUploadPgn}
+            aria-label="Upload PGN games"
+            title="Upload PGN / OTB games"
+            className="h-7 px-1.5 rounded-[4px] text-[#9A948A] hover:text-[#EFECE6] hover:bg-[#22201C] transition-colors inline-flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        )}
 
         <FilterPopover
           filters={filters}
@@ -362,10 +377,16 @@ export function GameRail({
                   </span>
                 </div>
 
-                {/* Line 2: opening (+ Unrated) + accuracy % (when analyzed) + time control */}
+                {/* Line 2: opening (+ Source tag + Unrated) + accuracy % (when analyzed) + time control */}
                 <div className="mt-1 pl-[18px] flex items-center justify-between gap-2 text-xs">
                   <span className="text-[#9A948A] truncate">
                     {openingLabel}
+                    {game.platform !== "chesscom" && (
+                      <span className="text-[#7D776E]">
+                        {" "}
+                        · {formatPlatformLabel(game.platform)}
+                      </span>
+                    )}
                     {!game.rated && (
                       <span className="text-[#68635B]"> · Unrated</span>
                     )}

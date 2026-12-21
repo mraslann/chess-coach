@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     chesscom_api_base_url: str = Field(default="https://api.chess.com")
     chesscom_min_request_interval_sec: float = Field(default=1.05, ge=0.0)
     chesscom_max_retries: int = Field(default=4, ge=0, le=10)
+    lichess_api_base_url: str = Field(default="https://lichess.org")
+    lichess_min_request_interval_sec: float = Field(default=1.5, ge=0.0)
+    lichess_max_retries: int = Field(default=3, ge=0, le=10)
 
     # Spec 005: Provider-agnostic 2-adapter AI Coaching configuration (zero-key baseline)
     llm_provider: str = Field(default="auto")

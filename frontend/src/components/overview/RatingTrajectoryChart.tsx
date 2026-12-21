@@ -12,6 +12,7 @@ import {
   formatLocalDate,
   formatNumber,
   formatPct,
+  formatPlatformLabel,
   formatShortLocalDate,
   formatSignedDelta,
   formatTimeClass,
@@ -24,6 +25,7 @@ interface RatingTrajectoryChartProps {
   timeControlBreakdown: TimeControlBreakdownItem[];
   windowType: OverviewWindowType;
   showPoolSelector: boolean;
+  showPlatformLabel?: boolean;
   onSelectPool: (timeClass: TimeClass) => void;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
 }
@@ -102,6 +104,7 @@ export function RatingTrajectoryChart({
   timeControlBreakdown,
   windowType,
   showPoolSelector,
+  showPlatformLabel = false,
   onSelectPool,
   onDrilldown,
 }: RatingTrajectoryChartProps) {
@@ -282,6 +285,9 @@ export function RatingTrajectoryChart({
                 </span>
                 <span className="text-[14px] text-[#9A948A]">
                   {activePoolLabel}
+                  {showPlatformLabel && trajectory.rating_platform
+                    ? ` · ${formatPlatformLabel(trajectory.rating_platform)}`
+                    : ""}
                 </span>
                 {trajectory.recent_net_change !== null && (
                   <>

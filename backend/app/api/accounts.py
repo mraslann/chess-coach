@@ -14,6 +14,7 @@ from app.api import (
     get_current_user,
     get_db_session,
     get_db_session_factory,
+    get_lichess_adapter,
     get_platform_adapter,
     get_sync_manager,
 )
@@ -27,10 +28,12 @@ from app.ingestion.chesscom import (
     UserAgentNotConfiguredError,
     normalize_chesscom_username,
 )
+from app.ingestion.lichess import LichessAdapter, normalize_lichess_username
 from app.ingestion.sync_service import SyncManager
 from app.models import Game, LinkedAccount, SyncRun, User
 from app.schemas import (
     ConnectChessComRequest,
+    ConnectLichessRequest,
     LinkedAccountListResponse,
     LinkedAccountRead,
     SyncRunRead,
@@ -112,7 +115,10 @@ def list_accounts(
 ) -> LinkedAccountListResponse:
     accounts = db.scalars(
         select(LinkedAccount)
-        .where(LinkedAccount.user_id == user.id)
+        .where(
+            LinkedAccount.user_id == user.id,
+            LinkedAccount.platform.in_(("chesscom", "lichess")),
+        )
         .order_by(LinkedAccount.id.asc())
     ).all()
     return LinkedAccountListResponse(
@@ -143,7 +149,12 @@ async def connect_chesscom_account(
     def _precheck_existing_account() -> int:
         with session_factory() as db:
             existing_account = db.scalar(
-                select(LinkedAccount).where(LinkedAccount.user_id == user.id).limit(1)
+                select(LinkedAccount)
+                .where(
+                    LinkedAccount.user_id == user.id,
+                    LinkedAccount.platform == "chesscom",
+                )
+                .limit(1)
             )
             if existing_account is not None:
                 raise HTTPException(
@@ -170,7 +181,12 @@ async def connect_chesscom_account(
 
     with session_factory() as db:
         existing_account = db.scalar(
-            select(LinkedAccount).where(LinkedAccount.user_id == user_id).limit(1)
+            select(LinkedAccount)
+            .where(
+                LinkedAccount.user_id == user_id,
+                LinkedAccount.platform == "chesscom",
+            )
+            .limit(1)
         )
         if existing_account is not None:
             raise HTTPException(
@@ -213,6 +229,106 @@ async def connect_chesscom_account(
 
 
 @router.post(
+    "/lichess",
+    response_model=LinkedAccountRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def connect_lichess_account(
+    payload: ConnectLichessRequest,
+    user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_db_session_factory),
+    lichess_adapter: LichessAdapter = Depends(get_lichess_adapter),
+    sync_manager: SyncManager = Depends(get_sync_manager),
+) -> LinkedAccountRead:
+    """Connect a public Lichess account (zero OAuth) and launch initial sync."""
+    try:
+        normalize_lichess_username(payload.username)
+    except InvalidUsernameError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    def _precheck_existing_lichess() -> int:
+        with session_factory() as db:
+            existing = db.scalar(
+                select(LinkedAccount)
+                .where(
+                    LinkedAccount.user_id == user.id,
+                    LinkedAccount.platform == "lichess",
+                )
+                .limit(1)
+            )
+            if existing is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Unlink your current Lichess account before connecting another.",
+                )
+            return user.id
+
+    user_id = await asyncio.to_thread(_precheck_existing_lichess)
+
+    try:
+        async with lichess_adapter:
+            profile = await lichess_adapter.validate_player(payload.username)
+    except InvalidUsernameError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except PlayerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except RateLimitExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+    except UpstreamServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    with session_factory() as db:
+        existing = db.scalar(
+            select(LinkedAccount)
+            .where(
+                LinkedAccount.user_id == user_id,
+                LinkedAccount.platform == "lichess",
+            )
+            .limit(1)
+        )
+        if existing is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unlink your current Lichess account before connecting another.",
+            )
+
+        account = LinkedAccount(
+            user_id=user_id,
+            platform=profile.platform,
+            normalized_username=profile.normalized_username,
+            display_username=profile.display_username,
+            platform_profile_url=profile.profile_url,
+        )
+        db.add(account)
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unlink your current Lichess account before connecting another.",
+            ) from exc
+        db.refresh(account)
+
+        sync_run, _ = sync_manager.start_sync(
+            db,
+            user_id=user_id,
+            linked_account_id=account.id,
+            mode="incremental",
+        )
+
+        return _serialize_linked_account(
+            db,
+            account,
+            sync_manager,
+            latest_run=sync_run,
+            games_count=0,
+        )
+
+
+@router.post(
     "/{account_id}/sync",
     response_model=SyncTriggerResponse,
     status_code=status.HTTP_202_ACCEPTED,
@@ -226,9 +342,14 @@ async def trigger_account_sync(
     settings: Settings = Depends(get_app_settings),
     sync_manager: SyncManager = Depends(get_sync_manager),
 ) -> SyncTriggerResponse:
-    _require_configured_user_agent(settings)
-
     account = _get_user_account_or_404(db, user.id, account_id)
+    if account.platform == "chesscom":
+        _require_configured_user_agent(settings)
+    if account.platform not in ("chesscom", "lichess"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Manual PGN uploads do not support remote sync.",
+        )
     mode = payload.mode if payload is not None else "incremental"
 
     try:

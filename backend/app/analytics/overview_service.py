@@ -49,7 +49,9 @@ from app.analytics.terminations import (
     map_termination_category,
 )
 from app.models import Game, GameAnalysisSummary, utc_now
-from app.schemas import OverviewResponse
+from app.schemas import OverviewResponse, PlatformFilter, SpecificPlatform
+
+PLATFORM_TIE_ORDER: tuple[str, ...] = ("chesscom", "lichess", "pgn")
 
 WINNING_CONVERSION_THRESHOLD = 85.0
 WORSE_DEFENSE_THRESHOLD = 20.0
@@ -104,6 +106,7 @@ class OverviewGameRow:
     normal_clock_accuracy_sum: float | None
     peak_win_prob: float | None
     worst_win_prob: float | None
+    platform: str = "chesscom"
 
     @property
     def player_rating(self) -> int | None:
@@ -342,13 +345,20 @@ def _fetch_overview_rows(
     time_class: TimeClassFilter,
     color: ColorFilter,
     rated: RatedScope,
-) -> tuple[list[OverviewGameRow], int, int]:
+    platform: PlatformFilter = "all",
+) -> tuple[list[OverviewGameRow], int, int, list[str]]:
     """Fetch slim scalar Game + GameAnalysisSummary projection in one indexed query."""
     total_archive_games = int(
         db.scalar(select(func.count(Game.id)).where(Game.user_id == user_id)) or 0
     )
+    raw_platforms = set(
+        db.scalars(select(Game.platform).where(Game.user_id == user_id).distinct()).all()
+    )
+    available_platforms = [p for p in PLATFORM_TIE_ORDER if p in raw_platforms]
 
     base_filters = [Game.user_id == user_id]
+    if platform != "all":
+        base_filters.append(Game.platform == platform)
     if time_class != "all":
         base_filters.append(Game.time_class == time_class)
     if color != "both":
@@ -366,6 +376,7 @@ def _fetch_overview_rows(
     stmt = (
         select(
             Game.id,
+            Game.platform,
             Game.played_at,
             Game.time_class,
             Game.rated,
@@ -447,10 +458,11 @@ def _fetch_overview_rows(
             normal_clock_accuracy_sum=r.normal_clock_accuracy_sum,
             peak_win_prob=r.peak_win_prob,
             worst_win_prob=r.worst_win_prob,
+            platform=str(r.platform or "chesscom"),
         )
         for r in raw_rows
     ]
-    return rows, total_archive_games, unrated_games_in_slice
+    return rows, total_archive_games, unrated_games_in_slice, available_platforms
 
 
 def compute_overview_from_rows(
@@ -464,6 +476,8 @@ def compute_overview_from_rows(
     computed_at: datetime,
     total_archive_games: int,
     unrated_games_in_slice: int,
+    platform: PlatformFilter = "all",
+    available_platforms: list[str] | None = None,
 ) -> OverviewResponse:
     """Pure deterministic computation of full OverviewResponse from projected rows."""
     recent_rows, baseline_rows, bounds = partition_rows(
@@ -475,6 +489,7 @@ def compute_overview_from_rows(
 
     base_tc: SpecificTimeClass | None = None if time_class == "all" else time_class
     base_color: Literal["white", "black"] | None = None if color == "both" else color
+    base_platform: SpecificPlatform | None = None if platform == "all" else platform
     window_label = WINDOW_LABELS[window]
 
     def make_dd(
@@ -499,6 +514,7 @@ def compute_overview_from_rows(
             label=label,
             expected_count=expected_count,
             bounds=bounds,
+            platform=base_platform,
             time_class=tc,
             color=col,
             rated_scope=rated,
@@ -639,7 +655,7 @@ def compute_overview_from_rows(
             }
         )
 
-    # Single-pool Rating Trajectory (FR-005)
+    # Single-pool Rating Trajectory (FR-005) — never mix rating scales across platforms
     recent_ids = {r.id for r in recent_rows}
     samples_by_pool: dict[SpecificTimeClass, list[RatingGameSample]] = {
         "rapid": [],
@@ -647,9 +663,31 @@ def compute_overview_from_rows(
         "bullet": [],
         "daily": [],
     }
+    rated_counts_by_platform: dict[str, int] = defaultdict(int)
+    for r in overall_rows:
+        if r.player_rating is not None and r.time_class in samples_by_pool:
+            rated_counts_by_platform[r.platform] += 1
+
+    chosen_rating_platform: str | None = None
+    if rated_counts_by_platform:
+        if platform != "all":
+            chosen_rating_platform = (
+                platform if rated_counts_by_platform.get(platform, 0) > 0 else None
+            )
+        else:
+            chosen_rating_platform = max(
+                rated_counts_by_platform.keys(),
+                key=lambda p: (
+                    rated_counts_by_platform[p],
+                    -(PLATFORM_TIE_ORDER.index(p) if p in PLATFORM_TIE_ORDER else 99),
+                ),
+            )
+
     # Iterate chronologically oldest-first: reverse of rows_newest_first
     for r in reversed(overall_rows):
         if r.player_rating is None or r.time_class not in samples_by_pool:
+            continue
+        if chosen_rating_platform is not None and r.platform != chosen_rating_platform:
             continue
         tc_key: SpecificTimeClass = r.time_class  # type: ignore[assignment]
         samples_by_pool[tc_key].append(
@@ -668,6 +706,7 @@ def compute_overview_from_rows(
     )
     rating_trajectory_payload = {
         "active_time_class": rating_traj.active_time_class,
+        "rating_platform": chosen_rating_platform if rating_traj.total_rated_games > 0 else None,
         "available_pools": rating_traj.available_pools,
         "current_rating": rating_traj.current_rating,
         "period_high": rating_traj.period_high,
@@ -1734,6 +1773,12 @@ def compute_overview_from_rows(
         eligible_overall_accuracy_delta=eligible_acc_delta,
     )
 
+    resolved_available_platforms = (
+        available_platforms
+        if available_platforms is not None
+        else [p for p in PLATFORM_TIE_ORDER if any(r.platform == p for r in overall_rows)]
+    )
+
     payload = {
         "filters": {
             "time_class": time_class,
@@ -1741,6 +1786,7 @@ def compute_overview_from_rows(
             "rated": rated,
             "window": window,
             "rating_time_class": rating_time_class,
+            "platform": platform,
         },
         "partition": partition_payload,
         "key_signals": [s.to_dict() for s in ranked_signals],
@@ -1763,6 +1809,7 @@ def compute_overview_from_rows(
             "defense": defense_payload,
             "time_management": time_management_payload,
         },
+        "available_platforms": resolved_available_platforms,
     }
     return OverviewResponse.model_validate(payload)
 
@@ -1776,15 +1823,17 @@ def get_player_overview(
     rated: RatedScope = "rated_only",
     window: WindowType = "last_30_games",
     rating_time_class: SpecificTimeClass | None = None,
+    platform: PlatformFilter = "all",
     computed_at: datetime | None = None,
 ) -> OverviewResponse:
     """Query the database once and compute the complete deterministic OverviewResponse."""
-    rows, total_archive_games, unrated_games_in_slice = _fetch_overview_rows(
+    rows, total_archive_games, unrated_games_in_slice, available_platforms = _fetch_overview_rows(
         db,
         user_id=user_id,
         time_class=time_class,
         color=color,
         rated=rated,
+        platform=platform,
     )
     return compute_overview_from_rows(
         rows,
@@ -1796,4 +1845,6 @@ def get_player_overview(
         computed_at=computed_at or utc_now(),
         total_archive_games=total_archive_games,
         unrated_games_in_slice=unrated_games_in_slice,
+        platform=platform,
+        available_platforms=available_platforms,
     )

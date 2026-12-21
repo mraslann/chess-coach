@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
 from app.ingestion.base import ArchiveInfo, PlatformAdapter
+from app.ingestion.lichess import LichessAdapter
+from app.ingestion.lichess_parser import parse_lichess_game
 from app.ingestion.pgn_parser import parse_chesscom_game
 from app.models import ArchiveSyncState, Game, GamePly, LinkedAccount, SyncRun, User, utc_now
 
@@ -89,12 +91,14 @@ class SyncManager:
         *,
         session_factory: sessionmaker[Session],
         adapter_factory: Callable[[], PlatformAdapter],
+        lichess_adapter_factory: Callable[[], LichessAdapter] | None = None,
         now_fn: Callable[[], datetime] = utc_now,
         on_games_imported: Callable[[Session, int, list[int]], int] | None = None,
         settings: Settings | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._adapter_factory = adapter_factory
+        self._lichess_adapter_factory = lichess_adapter_factory
         self._now_fn = now_fn
         self._on_games_imported = on_games_imported
         self._settings = settings
@@ -284,6 +288,199 @@ class SyncManager:
     def _count_user_games(self, user_id: int) -> int:
         with self._session_factory() as db:
             return int(db.scalar(select(func.count(Game.id)).where(Game.user_id == user_id)) or 0)
+
+    def _latest_game_played_at_ms(self, linked_account_id: int) -> int | None:
+        with self._session_factory() as db:
+            latest = db.scalar(
+                select(func.max(Game.played_at)).where(
+                    Game.linked_account_id == linked_account_id
+                )
+            )
+            if latest is None:
+                return None
+            utc_dt = latest.replace(tzinfo=UTC) if latest.tzinfo is None else latest.astimezone(UTC)
+            return int(utc_dt.timestamp() * 1000)
+
+    def _persist_lichess_games(
+        self,
+        sync_run_id: int,
+        account: _AccountSnapshot,
+        raw_games: list[dict[str, Any]],
+        checked_at: datetime,
+    ) -> list[int]:
+        with self._session_factory() as db:
+            sync_run = db.get(SyncRun, sync_run_id)
+            if sync_run is None or db.get(LinkedAccount, account.id) is None:
+                return []
+
+            raw_ids = [
+                str(g.get("id") or "").strip()
+                for g in raw_games
+                if isinstance(g, dict) and str(g.get("id") or "").strip()
+            ]
+            existing_ids: set[str] = set()
+            if raw_ids:
+                existing_ids = set(
+                    db.scalars(
+                        select(Game.external_game_id).where(
+                            Game.user_id == account.user_id,
+                            Game.platform == "lichess",
+                            Game.external_game_id.in_(raw_ids),
+                        )
+                    ).all()
+                )
+
+            remaining_cap: int | None = None
+            if account.is_member_capped and self._settings is not None:
+                cur_total = int(
+                    db.scalar(select(func.count(Game.id)).where(Game.user_id == account.user_id))
+                    or 0
+                )
+                remaining_cap = max(0, self._settings.member_max_sync_games - cur_total)
+
+            seen_in_batch: set[str] = set()
+            new_rows: list[Game] = []
+            for raw_game in raw_games:
+                if remaining_cap is not None and len(new_rows) >= remaining_cap:
+                    break
+                if not isinstance(raw_game, dict):
+                    sync_run.games_failed += 1
+                    continue
+                ext_id = str(raw_game.get("id") or "").strip()
+                if ext_id and (ext_id in seen_in_batch or ext_id in existing_ids):
+                    sync_run.games_skipped_duplicate += 1
+                    continue
+                outcome = parse_lichess_game(
+                    raw_game,
+                    normalized_username=account.normalized_username,
+                )
+                if outcome.status == "skipped_variant":
+                    sync_run.games_skipped_variant += 1
+                    continue
+                if outcome.status == "failed" or outcome.game is None:
+                    sync_run.games_failed += 1
+                    continue
+
+                parsed = outcome.game
+                seen_in_batch.add(parsed.external_game_id)
+                existing_ids.add(parsed.external_game_id)
+                game_row = Game(
+                    user_id=account.user_id,
+                    linked_account_id=account.id,
+                    platform=parsed.platform,
+                    external_game_id=parsed.external_game_id,
+                    external_url=parsed.external_url,
+                    started_at=parsed.started_at,
+                    played_at=parsed.played_at,
+                    time_class=parsed.time_class,
+                    time_control=parsed.time_control,
+                    rated=parsed.rated,
+                    rules=parsed.rules,
+                    initial_fen=parsed.initial_fen,
+                    player_color=parsed.player_color,
+                    white_username=parsed.white_username,
+                    white_rating=parsed.white_rating,
+                    black_username=parsed.black_username,
+                    black_rating=parsed.black_rating,
+                    player_result=parsed.player_result,
+                    termination=parsed.termination,
+                    eco_code=parsed.eco_code,
+                    opening_name=parsed.opening_name,
+                    opening_family_key=parsed.opening_family_key,
+                    ply_count=parsed.ply_count,
+                    pgn=parsed.pgn,
+                    analysis_status="pending",
+                    created_at=checked_at,
+                )
+                game_row.plies = [
+                    GamePly(
+                        ply_number=ply.ply_number,
+                        side_to_move=ply.side_to_move,
+                        san=ply.san,
+                        uci=ply.uci,
+                        fen=ply.fen,
+                        clock_remaining_sec=ply.clock_remaining_sec,
+                        time_spent_sec=ply.time_spent_sec,
+                    )
+                    for ply in parsed.plies
+                ]
+                db.add(game_row)
+                new_rows.append(game_row)
+                sync_run.games_imported += 1
+
+            if new_rows:
+                db.flush()
+            sync_run.archives_total = 1
+            sync_run.archives_processed = 1
+            db.commit()
+            return [row.id for row in new_rows]
+
+    async def _execute_lichess_sync_run(
+        self,
+        sync_run_id: int,
+        account_snapshot: _AccountSnapshot,
+        mode: str,
+    ) -> SyncRun | None:
+        if self._lichess_adapter_factory is None:
+            if self._settings is None:
+                return await asyncio.to_thread(
+                    self._finalize_sync_run_error,
+                    sync_run_id,
+                    "Lichess adapter is not configured.",
+                    [],
+                )
+            adapter = LichessAdapter(self._settings)
+        else:
+            adapter = self._lichess_adapter_factory()
+
+        imported_game_ids: list[int] = []
+        try:
+            since_ms: int | None = None
+            if mode == "incremental":
+                latest_ms = await asyncio.to_thread(
+                    self._latest_game_played_at_ms, account_snapshot.id
+                )
+                if latest_ms is not None:
+                    since_ms = latest_ms + 1
+
+            max_games: int | None = None
+            if account_snapshot.is_member_capped and self._settings is not None:
+                cur_games = await asyncio.to_thread(
+                    self._count_user_games, account_snapshot.user_id
+                )
+                remaining = max(0, self._settings.member_max_sync_games - cur_games)
+                if remaining <= 0:
+                    return await asyncio.to_thread(
+                        self._finalize_sync_run_success, sync_run_id, []
+                    )
+                max_games = remaining
+
+            async with adapter:
+                raw_games = await adapter.fetch_games_ndjson(
+                    account_snapshot.normalized_username,
+                    since_ms=since_ms,
+                    max_games=max_games,
+                )
+            imported_game_ids = await asyncio.to_thread(
+                self._persist_lichess_games,
+                sync_run_id,
+                account_snapshot,
+                raw_games,
+                self._now_fn(),
+            )
+            return await asyncio.to_thread(
+                self._finalize_sync_run_success, sync_run_id, imported_game_ids
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Lichess sync run %s failed: %s", sync_run_id, exc)
+            return await asyncio.to_thread(
+                self._finalize_sync_run_error,
+                sync_run_id,
+                str(exc),
+                imported_game_ids,
+            )
 
     def _increment_archives_unchanged(self, sync_run_id: int, delta: int) -> None:
         if delta <= 0:
@@ -609,6 +806,9 @@ class SyncManager:
             return await asyncio.to_thread(self._load_sync_run, sync_run_id)
 
         account_snapshot, mode, states_by_url = begin_result
+        if account_snapshot.platform == "lichess":
+            return await self._execute_lichess_sync_run(sync_run_id, account_snapshot, mode)
+
         adapter = self._adapter_factory()
         now_at_start = self._now_fn()
         imported_game_ids: list[int] = []

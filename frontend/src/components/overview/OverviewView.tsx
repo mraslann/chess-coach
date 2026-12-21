@@ -17,6 +17,7 @@ import type {
   OverviewResponse,
   OverviewTimeClassFilter,
   OverviewWindowType,
+  PlatformFilter,
   PlayerColor,
   TimeClass,
   WindowPartitionSummary,
@@ -57,6 +58,13 @@ interface OverviewViewProps {
   onOpenStudyGuide?: (slug: string) => void;
   onPracticeTheme?: (themeKey: string) => void;
 }
+
+const PLATFORM_OPTIONS: { value: PlatformFilter; label: string }[] = [
+  { value: "all", label: "All sources" },
+  { value: "chesscom", label: "Chess.com" },
+  { value: "lichess", label: "Lichess" },
+  { value: "pgn", label: "Uploaded PGN" },
+];
 
 const TIME_CLASS_OPTIONS: { value: OverviewTimeClassFilter; label: string }[] =
   [
@@ -160,8 +168,14 @@ export function OverviewView({
   const habitsLoadedKeyRef = useRef<string | null>(null);
   const hasHabitsDataRef = useRef(false);
 
+  const activePlatform: PlatformFilter = filters.platform ?? "all";
+  const availablePlatforms = data?.available_platforms ?? [];
+  const showSourceSelector =
+    availablePlatforms.length > 1 || activePlatform !== "all";
+
   const overviewMatchesFilters =
     data !== null &&
+    (data.filters.platform ?? "all") === activePlatform &&
     data.filters.time_class === filters.time_class &&
     data.filters.color === filters.color &&
     data.filters.rated === filters.rated &&
@@ -178,6 +192,7 @@ export function OverviewView({
     : null;
 
   const habitsSliceVersionKey = [
+    activePlatform,
     filters.time_class,
     filters.color,
     filters.rated,
@@ -252,6 +267,9 @@ export function OverviewView({
   ]);
 
   const mobileFilterSummary = [
+    activePlatform !== "all"
+      ? PLATFORM_OPTIONS.find((o) => o.value === activePlatform)?.label
+      : null,
     formatWindowLabel(filters.window),
     filters.time_class !== "all"
       ? TIME_CLASS_OPTIONS.find((o) => o.value === filters.time_class)?.label
@@ -345,6 +363,39 @@ export function OverviewView({
               mobileFiltersOpen ? "grid grid-cols-2" : "hidden"
             } md:flex flex-wrap items-center gap-2`}
           >
+            {showSourceSelector && (
+              <>
+                <label htmlFor="overview-filter-platform" className="sr-only">
+                  Source
+                </label>
+                <select
+                  id="overview-filter-platform"
+                  aria-label="Source"
+                  value={activePlatform}
+                  onChange={(e) =>
+                    onFiltersChange({
+                      ...filters,
+                      platform: e.target.value as PlatformFilter,
+                      rating_time_class: null,
+                    })
+                  }
+                  className={FILTER_SELECT_CLASS}
+                >
+                  {PLATFORM_OPTIONS.filter(
+                    (opt) =>
+                      opt.value === "all" ||
+                      opt.value === activePlatform ||
+                      availablePlatforms.length === 0 ||
+                      availablePlatforms.includes(opt.value)
+                  ).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+
             <label htmlFor="overview-filter-time-class" className="sr-only">
               Time control
             </label>
@@ -629,6 +680,7 @@ export function OverviewView({
                       timeControlBreakdown={data.archive.time_control_breakdown}
                       windowType={filters.window}
                       showPoolSelector={filters.time_class === "all"}
+                      showPlatformLabel={availablePlatforms.length > 1}
                       onSelectPool={handleSelectRatingPool}
                       onDrilldown={onDrilldown}
                     />

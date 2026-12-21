@@ -34,6 +34,8 @@ import type {
   GameQuizResponse,
   GenericMessageResponse,
   HealthResponse,
+  ImportPgnRequest,
+  ImportPgnResponse,
   InvitePreviewResponse,
   InviteRequestListResponse,
   InviteRequestRead,
@@ -511,6 +513,36 @@ export async function connectChessCom(
   });
 }
 
+export async function connectLichess(
+  username: string
+): Promise<LinkedAccountSummary> {
+  return requestJson<LinkedAccountSummary>("/api/accounts/lichess", {
+    method: "POST",
+    body: JSON.stringify({ username: username.trim() }),
+  });
+}
+
+export async function importPgn(
+  payload: ImportPgnRequest
+): Promise<ImportPgnResponse> {
+  return requestJson<ImportPgnResponse>("/api/games/import-pgn", {
+    method: "POST",
+    body: JSON.stringify({
+      pgn: payload.pgn,
+      player_side_mode: payload.player_side_mode,
+      player_name: payload.player_name?.trim() || null,
+      default_time_class: payload.default_time_class,
+      rated: payload.rated,
+    }),
+  });
+}
+
+export async function deleteUploadedGame(gameId: number): Promise<void> {
+  await requestJson<void>(`/api/games/${gameId}`, {
+    method: "DELETE",
+  });
+}
+
 export async function triggerSync(
   accountId: number,
   mode: SyncMode = "incremental"
@@ -557,6 +589,9 @@ export async function getGames({
   params.set("page_size", String(pageSize));
 
   if (drilldown) {
+    if (drilldown.platform) {
+      params.set("platform", drilldown.platform);
+    }
     if (drilldown.time_class) {
       params.set("time_class", drilldown.time_class);
     }
@@ -645,6 +680,9 @@ export async function getGames({
       params.set("session_bucket", drilldown.session_bucket);
     }
   } else {
+    if (filters.platform) {
+      params.set("platform", filters.platform);
+    }
     if (filters.timeClass) {
       params.set("time_class", filters.timeClass);
     }
@@ -686,6 +724,9 @@ export async function getOverview(
   signal?: AbortSignal
 ): Promise<OverviewResponse> {
   const params = new URLSearchParams();
+  if (filters.platform && filters.platform !== "all") {
+    params.set("platform", filters.platform);
+  }
   params.set("time_class", filters.time_class);
   params.set("color", filters.color);
   params.set("rated", filters.rated);
@@ -703,6 +744,9 @@ export async function getOverviewHabits(
   signal?: AbortSignal
 ): Promise<OverviewHabitsResponse> {
   const params = new URLSearchParams();
+  if (filters.platform && filters.platform !== "all") {
+    params.set("platform", filters.platform);
+  }
   params.set("time_class", filters.time_class);
   params.set("color", filters.color);
   params.set("rated", filters.rated);

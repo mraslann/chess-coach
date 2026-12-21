@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, X } from "lucide-react";
 import {
   connectChessCom,
+  connectLichess,
+  deleteUploadedGame,
   enqueueBatchAnalysis,
   enqueueGameAnalysis,
   getAccounts,
@@ -38,6 +40,7 @@ import {
   type GameFiltersState,
   type GameListItem,
   type HealthResponse,
+  type ImportPgnResponse,
   type LinkedAccountSummary,
   type OverviewFilterSlice,
   type OverviewResponse,
@@ -58,7 +61,7 @@ import {
 } from "./components/coach/FloatingCoachDrawer";
 import { GameRail } from "./components/GameRail";
 import { InviteAcceptView } from "./components/InviteAcceptView";
-import { OnboardingView } from "./components/OnboardingView";
+import { OnboardingView, type OnboardingPlatform } from "./components/OnboardingView";
 import { OverviewView } from "./components/overview/OverviewView";
 import { ResetPasswordView } from "./components/ResetPasswordView";
 import { SignInView } from "./components/SignInView";
@@ -72,6 +75,7 @@ import { TopStudioBar } from "./components/TopStudioBar";
 import type { DrillCoachTarget } from "./components/train/DrillBoardStage";
 import { TrainView } from "./components/train/TrainView";
 import { UnlinkAccountDialog } from "./components/UnlinkAccountDialog";
+import { UploadPgnModal } from "./components/UploadPgnModal";
 import {
   countActiveFilters,
   isDateRangeInvalid,
@@ -178,13 +182,15 @@ function AuthenticatedWorkspace({
     null
   );
 
-  const [account, setAccount] = useState<LinkedAccountSummary | null>(null);
+  const [accounts, setAccounts] = useState<LinkedAccountSummary[]>([]);
+  const account = accounts[0] ?? null;
   const [accountLoading, setAccountLoading] = useState(true);
   const [latestSync, setLatestSync] = useState<SyncRun | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [dismissedSyncRunId, setDismissedSyncRunId] = useState<number | null>(
     null
   );
+  const [uploadPgnOpen, setUploadPgnOpen] = useState(false);
 
   const [analysisStatus, setAnalysisStatus] = useState<AnalysisStatus | null>(
     null
@@ -286,7 +292,9 @@ function AuthenticatedWorkspace({
       ? window.matchMedia("(min-width: 900px)").matches
       : true
   );
-  const [unlinkOpen, setUnlinkOpen] = useState(false);
+  const [unlinkTarget, setUnlinkTarget] =
+    useState<LinkedAccountSummary | null>(null);
+  const unlinkOpen = unlinkTarget !== null;
   const [liveGameCoachContext, setLiveGameCoachContext] =
     useState<LiveGameCoachContext | null>(null);
 
@@ -475,10 +483,13 @@ function AuthenticatedWorkspace({
 
   const refreshAccounts = useCallback(async (signal?: AbortSignal) => {
     try {
-      const accounts = await getAccounts(signal);
-      const primary = accounts[0] ?? null;
-      setAccount(primary);
-      setLatestSync(primary?.latest_sync_run ?? null);
+      const nextAccounts = await getAccounts(signal);
+      setAccounts(nextAccounts);
+      const activeAcc =
+        nextAccounts.find(
+          (a) => a.active_sync || isSyncStatusActive(a.latest_sync_run?.status)
+        ) ?? nextAccounts[0] ?? null;
+      setLatestSync(activeAcc?.latest_sync_run ?? null);
     } catch (err) {
       if (isAbortError(err)) return;
     } finally {
@@ -526,28 +537,61 @@ function AuthenticatedWorkspace({
   }, []);
 
   const accountId = account?.id ?? null;
+  const syncingAccountIdsKey = accounts
+    .filter(
+      (a) => a.active_sync || isSyncStatusActive(a.latest_sync_run?.status)
+    )
+    .map((a) => a.id)
+    .join(",");
   const isSyncing = Boolean(
-    account && (account.active_sync || isSyncStatusActive(latestSync?.status))
+    syncingAccountIdsKey.length > 0 || isSyncStatusActive(latestSync?.status)
   );
 
-  // Live sync progress polling (every 1.2s while queued/running)
+  // Live sync progress polling (every 1.2s while any connected account is queued/running)
   useEffect(() => {
-    if (accountId === null || !isSyncing) {
+    const activeIds = syncingAccountIdsKey
+      ? syncingAccountIdsKey.split(",").map((id) => Number.parseInt(id, 10))
+      : accountId !== null && isSyncStatusActive(latestSync?.status)
+        ? [accountId]
+        : [];
+    if (activeIds.length === 0) {
       return;
     }
 
-    const activeAccountId = accountId;
     let cancelled = false;
     let timeoutId: number | undefined;
 
     async function poll() {
       try {
-        const run = await getLatestSyncRun(activeAccountId);
+        const runs = await Promise.all(
+          activeIds.map(async (id) => ({
+            id,
+            run: await getLatestSyncRun(id),
+          }))
+        );
         if (cancelled) return;
 
-        setLatestSync(run);
+        let anyStillActive = false;
+        let anyFinished = false;
+        let primaryRun: SyncRun | null = null;
 
-        if (run) {
+        setAccounts((prev) =>
+          prev.map((acc) => {
+            const match = runs.find((r) => r.id === acc.id);
+            if (!match || !match.run) return acc;
+            return {
+              ...acc,
+              active_sync: isSyncStatusActive(match.run.status),
+              latest_sync_run: match.run,
+            };
+          })
+        );
+
+        for (const { run } of runs) {
+          if (!run) continue;
+          if (primaryRun === null || isSyncStatusActive(run.status)) {
+            primaryRun = run;
+          }
           const prev = lastSyncProgressRef.current;
           const progressChanged =
             !prev ||
@@ -567,12 +611,24 @@ function AuthenticatedWorkspace({
             }
           }
 
-          if (!isSyncStatusActive(run.status)) {
-            detailCacheRef.current.clear();
-            await refreshAccounts();
-            await refreshAnalysisStatus();
-            setGamesRefreshNonce((n) => n + 1);
-            setOverviewRefreshNonce((n) => n + 1);
+          if (isSyncStatusActive(run.status)) {
+            anyStillActive = true;
+          } else {
+            anyFinished = true;
+          }
+        }
+
+        if (primaryRun) {
+          setLatestSync(primaryRun);
+        }
+
+        if (anyFinished) {
+          detailCacheRef.current.clear();
+          await refreshAccounts();
+          await refreshAnalysisStatus();
+          setGamesRefreshNonce((n) => n + 1);
+          setOverviewRefreshNonce((n) => n + 1);
+          if (!anyStillActive) {
             return;
           }
         }
@@ -597,7 +653,13 @@ function AuthenticatedWorkspace({
         window.clearTimeout(timeoutId);
       }
     };
-  }, [accountId, isSyncing, refreshAccounts, refreshAnalysisStatus]);
+  }, [
+    accountId,
+    syncingAccountIdsKey,
+    latestSync?.status,
+    refreshAccounts,
+    refreshAnalysisStatus,
+  ]);
 
   // Fetch initial analysis status whenever an account is linked
   useEffect(() => {
@@ -923,83 +985,125 @@ function AuthenticatedWorkspace({
   }, [account, activeTab, games, selectedGameId, unlinkOpen]);
 
   const handleConnect = useCallback(
-    async (username: string) => {
-      const created = await connectChessCom(username);
+    async (username: string, platform: OnboardingPlatform = "chesscom") => {
+      const hadAccountBefore = accounts.length > 0;
+      const created =
+        platform === "lichess"
+          ? await connectLichess(username)
+          : await connectChessCom(username);
       detailCacheRef.current.clear();
-      hasLoadedOverviewRef.current = false;
-      setAccount(created);
+      setAccounts((prev) => [
+        ...prev.filter((a) => a.id !== created.id),
+        created,
+      ]);
       setLatestSync(created.latest_sync_run);
       setSyncError(null);
       setDismissedSyncRunId(null);
       setAnalysisPopoverError(null);
       setStageAnalyzeError(null);
-      setActiveTab("overview");
-      setStudyPhase("all");
-      setStudyGuide(null);
-      setTrainCategory("all");
-      setTrainTheme(null);
-      setGamePly(null);
-      pinnedGameIdRef.current = null;
-      setStudyModalTarget(null);
-      setTabStudyContext(null);
-      setModalStudyContext(null);
-      setLiveDrillCoachContext(null);
-      setStudyCoachOpenRequest(null);
-      setDrillCoachOpenRequest(null);
-      setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
-      setOverviewData(null);
-      setFilters(EMPTY_GAME_FILTERS);
-      setActiveDrilldown(null);
-      setPage(1);
-      setRailOpen(true);
-      setMobileView("list");
+      if (!hadAccountBefore) {
+        hasLoadedOverviewRef.current = false;
+        setActiveTab("overview");
+        setStudyPhase("all");
+        setStudyGuide(null);
+        setTrainCategory("all");
+        setTrainTheme(null);
+        setGamePly(null);
+        pinnedGameIdRef.current = null;
+        setStudyModalTarget(null);
+        setTabStudyContext(null);
+        setModalStudyContext(null);
+        setLiveDrillCoachContext(null);
+        setStudyCoachOpenRequest(null);
+        setDrillCoachOpenRequest(null);
+        setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
+        setOverviewData(null);
+        setFilters(EMPTY_GAME_FILTERS);
+        setActiveDrilldown(null);
+        setPage(1);
+        setRailOpen(true);
+        setMobileView("list");
+        prevAnalysisRef.current = null;
+      }
       lastSyncProgressRef.current = null;
-      prevAnalysisRef.current = null;
       await refreshAccounts();
       await refreshAnalysisStatus();
       setGamesRefreshNonce((n) => n + 1);
       setOverviewRefreshNonce((n) => n + 1);
     },
-    [refreshAccounts, refreshAnalysisStatus]
+    [accounts.length, refreshAccounts, refreshAnalysisStatus]
   );
 
-  const handleTriggerSync = useCallback(
-    async (mode: SyncMode) => {
-      if (!account) return;
+  const handleTriggerAccountSync = useCallback(
+    async (targetAccountId: number, mode: SyncMode) => {
       setSyncError(null);
       setDismissedSyncRunId(null);
       try {
-        const run = await triggerSync(account.id, mode);
+        const run = await triggerSync(targetAccountId, mode);
         setLatestSync(run);
-        setAccount((prev) =>
-          prev
-            ? {
-                ...prev,
-                active_sync: isSyncStatusActive(run.status),
-                latest_sync_run: run,
-              }
-            : prev
+        setAccounts((prev) =>
+          prev.map((a) =>
+            a.id === targetAccountId
+              ? {
+                  ...a,
+                  active_sync: isSyncStatusActive(run.status),
+                  latest_sync_run: run,
+                }
+              : a
+          )
         );
       } catch (err) {
         setSyncError(getErrorMessage(err, "Unable to start sync."));
       }
     },
-    [account]
+    []
+  );
+
+  const handleTriggerSync = useCallback(
+    async (mode: SyncMode) => {
+      if (accounts.length === 0) return;
+      const uaOk =
+        health === null ? true : health.chesscom_user_agent.configured;
+      const syncable = accounts.filter(
+        (a) => a.platform === "lichess" || (a.platform === "chesscom" && uaOk)
+      );
+      if (syncable.length === 0) return;
+      setSyncError(null);
+      setDismissedSyncRunId(null);
+      for (const acc of syncable) {
+        await handleTriggerAccountSync(acc.id, mode);
+      }
+    },
+    [accounts, health, handleTriggerAccountSync]
   );
 
   const handleUnlink = useCallback(async () => {
-    if (!account) return;
-    await unlinkAccount(account.id);
+    const target = unlinkTarget ?? account;
+    if (!target) return;
+    await unlinkAccount(target.id);
     detailCacheRef.current.clear();
-    hasLoadedOverviewRef.current = false;
-    setAccount(null);
-    setLatestSync(null);
+    const remaining = await getAccounts().catch(() =>
+      accounts.filter((a) => a.id !== target.id)
+    );
+    setAccounts(remaining);
+    setUnlinkTarget(null);
     setSyncError(null);
     setDismissedSyncRunId(null);
-    setAnalysisStatus(null);
     setAnalysisPopoverError(null);
     setStageAnalyzeError(null);
     lastSyncProgressRef.current = null;
+
+    if (remaining.length > 0) {
+      setLatestSync(remaining[0].latest_sync_run ?? null);
+      await refreshAnalysisStatus();
+      setGamesRefreshNonce((n) => n + 1);
+      setOverviewRefreshNonce((n) => n + 1);
+      return;
+    }
+
+    hasLoadedOverviewRef.current = false;
+    setLatestSync(null);
+    setAnalysisStatus(null);
     prevAnalysisRef.current = null;
     setActiveTab("overview");
     setStudyPhase("all");
@@ -1032,7 +1136,58 @@ function AuthenticatedWorkspace({
       total_pages: 0,
     });
     setGamesError(null);
-  }, [account]);
+  }, [account, accounts, refreshAnalysisStatus, unlinkTarget]);
+
+  const handlePgnImported = useCallback(
+    (_res: ImportPgnResponse) => {
+      detailCacheRef.current.clear();
+      void refreshAnalysisStatus();
+      setGamesRefreshNonce((n) => n + 1);
+      setOverviewRefreshNonce((n) => n + 1);
+    },
+    [refreshAnalysisStatus]
+  );
+
+  const handleOpenImportedGame = useCallback(
+    (gameId: number) => {
+      pinnedGameIdRef.current = gameId;
+      setActiveDrilldown(null);
+      setFilters(EMPTY_GAME_FILTERS);
+      setPage(1);
+      setSelectedGameId(gameId);
+      setGamePly(null);
+      setActiveTab("games");
+      setMobileView("board");
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "games",
+          gameId,
+          gamePly: null,
+          mobileView: "board",
+          drilldown: null,
+        },
+        "push"
+      );
+    },
+    [commitNavHistory]
+  );
+
+  const handleDeleteUploadedGame = useCallback(
+    async (gameId: number) => {
+      await deleteUploadedGame(gameId);
+      detailCacheRef.current.delete(gameId);
+      if (selectedGameIdRef.current === gameId) {
+        pinnedGameIdRef.current = null;
+        setSelectedGameId(null);
+        setSelectedDetail(null);
+      }
+      await refreshAnalysisStatus();
+      setGamesRefreshNonce((n) => n + 1);
+      setOverviewRefreshNonce((n) => n + 1);
+    },
+    [refreshAnalysisStatus]
+  );
 
   const handleRequestAnalyze = useCallback(
     async (
@@ -1623,6 +1778,7 @@ function AuthenticatedWorkspace({
       {/* Single 52px Top Studio Bar (+ 2px brass hairline directly below while syncing) */}
       <TopStudioBar
         account={account}
+        accounts={accounts}
         activeTab={activeTab}
         onSelectTab={handleSelectWorkspaceTab}
         latestSync={latestSync}
@@ -1636,7 +1792,13 @@ function AuthenticatedWorkspace({
         onBrandClick={handleBrandClick}
         onToggleRail={handleToggleRail}
         onTriggerSync={handleTriggerSync}
-        onRequestUnlink={() => setUnlinkOpen(true)}
+        onTriggerAccountSync={handleTriggerAccountSync}
+        onRequestUnlink={() => {
+          if (account) setUnlinkTarget(account);
+        }}
+        onRequestUnlinkAccount={(target) => setUnlinkTarget(target)}
+        onConnectAccount={handleConnect}
+        onOpenUploadPgn={() => setUploadPgnOpen(true)}
         onUpdateAnalysisSettings={handleUpdateAnalysisSettings}
         onEnqueueBatchAnalysis={handleEnqueueBatchAnalysis}
         onOpenAccountMenu={() => {
@@ -1795,6 +1957,7 @@ function AuthenticatedWorkspace({
             onSyncNow={() => {
               void handleTriggerSync("incremental");
             }}
+            onOpenUploadPgn={() => setUploadPgnOpen(true)}
             className={railVisibilityClass}
           />
 
@@ -1824,6 +1987,7 @@ function AuthenticatedWorkspace({
             onBackToList={handleBackToList}
             onLiveCoachContextChange={setLiveGameCoachContext}
             onOpenOpeningGuide={handleOpenOpeningGuideModal}
+            onDeleteUploadedGame={handleDeleteUploadedGame}
             emptyReason={emptyStageReason}
             className={stageVisibilityClass}
           />
@@ -1867,12 +2031,25 @@ function AuthenticatedWorkspace({
       )}
 
       {/* Unlink Confirmation Dialog */}
-      {account && (
+      {unlinkTarget && (
         <UnlinkAccountDialog
-          account={account}
+          account={unlinkTarget}
           open={unlinkOpen}
-          onOpenChange={setUnlinkOpen}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setUnlinkTarget(null);
+          }}
           onUnlink={handleUnlink}
+        />
+      )}
+
+      {/* Manual PGN / OTB Upload Modal (available only after connecting an account) */}
+      {account && (
+        <UploadPgnModal
+          open={uploadPgnOpen}
+          onOpenChange={setUploadPgnOpen}
+          defaultPlayerHint={accounts.map((a) => a.display_username).join(", ")}
+          onImported={handlePgnImported}
+          onOpenGame={handleOpenImportedGame}
         />
       )}
 

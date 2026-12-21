@@ -6,10 +6,12 @@ import math
 from datetime import UTC, date, datetime, time
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.analysis.queue import auto_enqueue_imported_games
 from app.analytics.overview_service import (
     WINNING_CONVERSION_THRESHOLD,
     WORSE_DEFENSE_THRESHOLD,
@@ -23,8 +25,19 @@ from app.analytics.terminations import (
     KNOWN_DECISIVE_CODES,
     KNOWN_DRAW_CODES,
 )
-from app.api import get_current_user, get_db_session
-from app.models import AnalysisJob, Game, GameAnalysisSummary, GameErrorPattern, User
+from app.api import get_app_settings, get_current_user, get_db_session
+from app.config import Settings
+from app.ingestion.pgn_importer import parse_manual_pgn_batch
+from app.models import (
+    AnalysisJob,
+    Game,
+    GameAnalysisSummary,
+    GameErrorPattern,
+    GamePly,
+    LinkedAccount,
+    User,
+    utc_now,
+)
 from app.schemas import (
     ConversionBucket,
     DefenseBucket,
@@ -37,6 +50,9 @@ from app.schemas import (
     GamePhase,
     GamePlyRead,
     GameSummary,
+    ImportPgnRequest,
+    ImportPgnResponse,
+    PlatformFilter,
     ReachableEndgameTypeLiteral,
     SessionBucket,
     StrategicMotifLiteral,
@@ -112,6 +128,7 @@ def _to_utc(dt: datetime) -> datetime:
 
 @router.get("", response_model=GameListResponse)
 def list_games(
+    platform: PlatformFilter | None = Query(default=None),
     time_class: Literal["bullet", "blitz", "rapid", "daily"] | None = Query(default=None),
     color: Literal["white", "black"] | None = Query(default=None),
     result: Literal["win", "loss", "draw"] | None = Query(default=None),
@@ -175,6 +192,8 @@ def list_games(
     filters = [Game.user_id == user.id]
     needs_summary_join = False
 
+    if platform is not None and platform != "all":
+        filters.append(Game.platform == platform)
     if time_class is not None:
         filters.append(Game.time_class == time_class)
     if color is not None:
@@ -498,3 +517,204 @@ def get_game_detail(
         analysis_error=analysis_error,
         analysis_target_depth=analysis_target_depth,
     )
+
+
+@router.post("/import-pgn", response_model=ImportPgnResponse)
+def import_pgn_games(
+    payload: ImportPgnRequest,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+) -> ImportPgnResponse:
+    """Import 1..50 manual/OTB PGN games for a user who already has a connected chess account."""
+    connected_accounts = db.scalars(
+        select(LinkedAccount).where(
+            LinkedAccount.user_id == user.id,
+            LinkedAccount.platform.in_(("chesscom", "lichess")),
+        )
+    ).all()
+    if not connected_accounts:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Connect a Chess.com or Lichess account before uploading PGN games.",
+        )
+
+    match_names: list[str] = []
+    if payload.player_name and payload.player_name.strip():
+        match_names.append(payload.player_name.strip())
+    for acc in connected_accounts:
+        if acc.display_username:
+            match_names.append(acc.display_username)
+        if acc.normalized_username:
+            match_names.append(acc.normalized_username)
+    if user.display_name and user.display_name.strip().lower() not in ("local player", "admin"):
+        match_names.append(user.display_name.strip())
+
+    batch = parse_manual_pgn_batch(
+        payload.pgn,
+        player_side_mode=payload.player_side_mode,
+        match_names=match_names,
+        default_time_class=payload.default_time_class,
+        rated=payload.rated,
+    )
+
+    if not batch.games and batch.errors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=batch.errors[0],
+        )
+
+    pgn_account = db.scalar(
+        select(LinkedAccount).where(
+            LinkedAccount.user_id == user.id,
+            LinkedAccount.platform == "pgn",
+        )
+    )
+    if pgn_account is None:
+        pgn_account = LinkedAccount(
+            user_id=user.id,
+            platform="pgn",
+            normalized_username="manual-pgn",
+            display_username="Uploaded PGNs",
+            platform_profile_url=None,
+        )
+        db.add(pgn_account)
+        db.flush()
+
+    max_member_games = (
+        settings.member_max_sync_games
+        if settings.auth_mode == "multiuser" and user.role != "admin"
+        else 0
+    )
+    current_user_games = (
+        int(db.scalar(select(func.count(Game.id)).where(Game.user_id == user.id)) or 0)
+        if max_member_games > 0
+        else 0
+    )
+
+    candidate_ids = [g.external_game_id for g in batch.games]
+    existing_ids: set[str] = set()
+    if candidate_ids:
+        existing_ids = set(
+            db.scalars(
+                select(Game.external_game_id).where(
+                    Game.user_id == user.id,
+                    Game.platform == "pgn",
+                    Game.external_game_id.in_(candidate_ids),
+                )
+            ).all()
+        )
+
+    imported_ids: list[int] = []
+    duplicate_count = 0
+    errors = list(batch.errors)
+    now = utc_now()
+
+    for parsed in batch.games:
+        if parsed.external_game_id in existing_ids:
+            duplicate_count += 1
+            continue
+        if max_member_games > 0 and current_user_games >= max_member_games:
+            errors.append(
+                f"Member game limit reached ({max_member_games:,} games). "
+                "Remaining PGN games were skipped."
+            )
+            break
+
+        try:
+            with db.begin_nested():
+                game = Game(
+                    user_id=user.id,
+                    linked_account_id=pgn_account.id,
+                    platform="pgn",
+                    external_game_id=parsed.external_game_id,
+                    external_url="",
+                    played_at=parsed.played_at,
+                    time_class=parsed.time_class,
+                    time_control=parsed.time_control,
+                    rated=parsed.rated,
+                    rules=parsed.rules,
+                    initial_fen=parsed.initial_fen,
+                    player_color=parsed.player_color,
+                    white_username=parsed.white_username,
+                    white_rating=parsed.white_rating,
+                    black_username=parsed.black_username,
+                    black_rating=parsed.black_rating,
+                    player_result=parsed.player_result,
+                    termination=parsed.termination,
+                    eco_code=parsed.eco_code,
+                    opening_name=parsed.opening_name,
+                    opening_family_key=parsed.opening_family_key,
+                    pgn=parsed.pgn,
+                    ply_count=parsed.ply_count,
+                    analysis_status="pending",
+                )
+                db.add(game)
+                db.flush()
+                for ply in parsed.plies:
+                    db.add(
+                        GamePly(
+                            game_id=game.id,
+                            ply_number=ply.ply_number,
+                            side_to_move=ply.side_to_move,
+                            san=ply.san,
+                            uci=ply.uci,
+                            fen=ply.fen,
+                            clock_remaining_sec=ply.clock_remaining_sec,
+                            time_spent_sec=ply.time_spent_sec,
+                        )
+                    )
+                existing_ids.add(parsed.external_game_id)
+                imported_ids.append(game.id)
+                current_user_games += 1
+        except IntegrityError:
+            duplicate_count += 1
+
+    if imported_ids:
+        pgn_account.last_synced_at = now
+    db.commit()
+
+    enqueued_count = 0
+    if imported_ids:
+        try:
+            enqueued_count = auto_enqueue_imported_games(
+                db, user.id, imported_ids, settings=settings
+            )
+        except Exception:
+            db.rollback()
+
+    return ImportPgnResponse(
+        imported_count=len(imported_ids),
+        duplicate_count=duplicate_count,
+        skipped_variant_count=batch.skipped_variants,
+        error_count=len(errors),
+        errors=errors[:20],
+        imported_game_ids=imported_ids,
+        enqueued_count=enqueued_count,
+    )
+
+
+@router.delete("/{game_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+def delete_uploaded_game(
+    game_id: int,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> Response:
+    """Delete a single manually uploaded PGN game owned by the current user."""
+    game = db.scalar(select(Game).where(Game.id == game_id, Game.user_id == user.id))
+    if game is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Game not found.",
+        )
+    if game.platform != "pgn":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Only manually uploaded PGN games can be deleted individually. "
+                "Unlink a connected account to remove synced games."
+            ),
+        )
+    db.delete(game)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -241,6 +241,17 @@ def _truncate_str(value: str, max_len: int) -> str:
 
 
 def _active_linked_account(db: Session, user_id: int) -> LinkedAccount | None:
+    primary = db.scalar(
+        select(LinkedAccount)
+        .where(
+            LinkedAccount.user_id == user_id,
+            LinkedAccount.platform.in_(("chesscom", "lichess")),
+        )
+        .order_by(LinkedAccount.id.asc())
+        .limit(1)
+    )
+    if primary is not None:
+        return primary
     return db.scalar(
         select(LinkedAccount)
         .where(LinkedAccount.user_id == user_id)
@@ -843,16 +854,12 @@ class CoachService:
         user_id: int,
         game_id: int,
     ) -> GameCoachingReviewStateResponse:
-        account = _active_linked_account(db, user_id)
-        if account is None:
-            raise CoachNotFoundError("No linked account found.")
         game = db.scalar(
             select(Game)
             .options(selectinload(Game.analysis_summary), selectinload(Game.coaching_review))
             .where(
                 Game.id == game_id,
                 Game.user_id == user_id,
-                Game.linked_account_id == account.id,
             )
         )
         if game is None:
@@ -883,9 +890,6 @@ class CoachService:
         await self._acquire_inflight(inflight_key)
         try:
             with self._session_factory() as db:
-                account = _active_linked_account(db, user_id)
-                if account is None:
-                    raise CoachNotFoundError("No linked account found.")
                 game = db.scalar(
                     select(Game)
                     .options(
@@ -896,7 +900,6 @@ class CoachService:
                     .where(
                         Game.id == game_id,
                         Game.user_id == user_id,
-                        Game.linked_account_id == account.id,
                     )
                 )
                 if game is None:
@@ -912,7 +915,7 @@ class CoachService:
                 if game.coaching_review is not None and not force_refresh:
                     return _serialize_game_review(game.coaching_review, game)
 
-                linked_account_id = account.id
+                linked_account_id = game.linked_account_id
                 _, active_band = resolve_active_coaching_band_fast(db, user_id)
                 depth_snapshot = game.analysis_summary.analysis_depth
                 analyzed_at_snapshot = game.analysis_summary.analyzed_at
@@ -1019,14 +1022,10 @@ class CoachService:
         user_id: int,
         game_id: int,
     ) -> list[CoachingThreadRead]:
-        account = _active_linked_account(db, user_id)
-        if account is None:
-            raise CoachNotFoundError("No linked account found.")
         game = db.scalar(
             select(Game).where(
                 Game.id == game_id,
                 Game.user_id == user_id,
-                Game.linked_account_id == account.id,
             )
         )
         if game is None:
@@ -1036,7 +1035,7 @@ class CoachService:
             .options(selectinload(CoachingThread.messages))
             .where(
                 CoachingThread.user_id == user_id,
-                CoachingThread.linked_account_id == account.id,
+                CoachingThread.linked_account_id == game.linked_account_id,
                 CoachingThread.scope == "game",
                 CoachingThread.game_id == game_id,
             )
@@ -1052,14 +1051,10 @@ class CoachService:
         game_id: int,
         title: str | None = None,
     ) -> CoachingThreadRead:
-        account = _active_linked_account(db, user_id)
-        if account is None:
-            raise CoachNotFoundError("No linked account found.")
         game = db.scalar(
             select(Game).where(
                 Game.id == game_id,
                 Game.user_id == user_id,
-                Game.linked_account_id == account.id,
             )
         )
         if game is None:
@@ -1067,7 +1062,7 @@ class CoachService:
         now = utc_now()
         thread = CoachingThread(
             user_id=user_id,
-            linked_account_id=account.id,
+            linked_account_id=game.linked_account_id,
             scope="game",
             game_id=game.id,
             slice_key=None,
@@ -1099,16 +1094,12 @@ class CoachService:
         await self._acquire_inflight(inflight_key)
         try:
             with self._session_factory() as db:
-                account = _active_linked_account(db, user_id)
-                if account is None:
-                    raise CoachNotFoundError("No linked account found.")
                 game = db.scalar(
                     select(Game)
                     .options(selectinload(Game.plies))
                     .where(
                         Game.id == game_id,
                         Game.user_id == user_id,
-                        Game.linked_account_id == account.id,
                     )
                 )
                 if game is None:
@@ -1160,7 +1151,7 @@ class CoachService:
                         .where(
                             CoachingThread.id == thread_id,
                             CoachingThread.user_id == user_id,
-                            CoachingThread.linked_account_id == account.id,
+                            CoachingThread.linked_account_id == game.linked_account_id,
                             CoachingThread.scope == "game",
                             CoachingThread.game_id == game_id,
                         )
@@ -1169,7 +1160,7 @@ class CoachService:
                         raise CoachNotFoundError("Coaching thread not found.")
                     history_messages = _build_fenced_history(list(existing_thread.messages))
 
-                linked_account_id = account.id
+                linked_account_id = game.linked_account_id
                 _, active_band = resolve_active_coaching_band_fast(db, user_id)
                 full_moves_uci = [p.uci for p in plies[:anchor_ply]] + cleaned_var_uci
                 context_header = json.dumps(

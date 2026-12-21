@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
+import { Loader2, Plus, Upload } from "lucide-react";
+import { getErrorMessage } from "../api/client";
 import type {
   AnalysisStatus,
   AuthMode,
@@ -14,14 +16,16 @@ import type {
 } from "../api/types";
 import {
   formatNumber,
+  formatPlatformLabel,
   formatRelativeSyncTime,
   isSyncStatusActive,
 } from "../utils/format";
-import { safeChessComHref } from "../utils/safeUrl";
+import { safeExternalGameHref } from "../utils/safeUrl";
 import { BrandMark } from "./BrandMark";
 
 interface TopStudioBarProps {
   account: LinkedAccountSummary | null;
+  accounts?: LinkedAccountSummary[];
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
   latestSync: SyncRun | null;
@@ -35,7 +39,14 @@ interface TopStudioBarProps {
   onBrandClick: () => void;
   onToggleRail: () => void;
   onTriggerSync: (mode: SyncMode) => Promise<void>;
+  onTriggerAccountSync?: (accountId: number, mode: SyncMode) => Promise<void>;
   onRequestUnlink: () => void;
+  onRequestUnlinkAccount?: (account: LinkedAccountSummary) => void;
+  onConnectAccount?: (
+    username: string,
+    platform: "chesscom" | "lichess"
+  ) => Promise<void>;
+  onOpenUploadPgn?: () => void;
   onUpdateAnalysisSettings: (payload: {
     background_paused?: boolean;
     default_depth?: number;
@@ -130,6 +141,7 @@ function getEngineStatusDisplay(
 
 export function TopStudioBar({
   account,
+  accounts,
   activeTab,
   onSelectTab,
   latestSync,
@@ -143,7 +155,11 @@ export function TopStudioBar({
   onBrandClick,
   onToggleRail,
   onTriggerSync,
+  onTriggerAccountSync,
   onRequestUnlink,
+  onRequestUnlinkAccount,
+  onConnectAccount,
+  onOpenUploadPgn,
   onUpdateAnalysisSettings,
   onEnqueueBatchAnalysis,
   onOpenAccountMenu,
@@ -154,13 +170,38 @@ export function TopStudioBar({
   onSignOut,
 }: TopStudioBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
+  const [addingPlatform, setAddingPlatform] = useState<
+    "chesscom" | "lichess" | null
+  >(null);
+  const [addUsername, setAddUsername] = useState("");
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+
+  const connectedAccounts =
+    accounts && accounts.length > 0 ? accounts : account ? [account] : [];
+  const hasChessCom = connectedAccounts.some((a) => a.platform === "chesscom");
+  const hasLichess = connectedAccounts.some((a) => a.platform === "lichess");
+  const missingPlatform: "chesscom" | "lichess" | null = !hasLichess
+    ? "lichess"
+    : !hasChessCom
+      ? "chesscom"
+      : null;
 
   const isSyncing = Boolean(
-    account && (account.active_sync || isSyncStatusActive(latestSync?.status))
+    connectedAccounts.some(
+      (a) => a.active_sync || isSyncStatusActive(a.latest_sync_run?.status)
+    ) || isSyncStatusActive(latestSync?.status)
   );
   const syncStatus = latestSync?.status ?? null;
   const hasSyncProblem =
-    !isSyncing && (syncStatus === "partial" || syncStatus === "failed");
+    !isSyncing &&
+    (syncStatus === "partial" ||
+      syncStatus === "failed" ||
+      connectedAccounts.some(
+        (a) =>
+          a.latest_sync_run?.status === "partial" ||
+          a.latest_sync_run?.status === "failed"
+      ));
 
   const progressPercent =
     isSyncing && latestSync && latestSync.archives_total > 0
@@ -176,24 +217,41 @@ export function TopStudioBar({
       : null;
 
   const syncDotClass = getSyncDotClass(isSyncing, hasSyncProblem);
-  const syncButtonTitle = getSyncButtonTitle(userAgentConfigured, isSyncing);
-
-  const profileUrl =
-    safeChessComHref(account?.platform_profile_url) ||
-    (account
-      ? `https://www.chess.com/member/${encodeURIComponent(account.display_username)}`
-      : null);
-
-  const syncMetaText = getSyncMetaText(
-    account,
-    latestSync,
-    isSyncing,
-    hasSyncProblem
+  const canSyncAnyAccount = connectedAccounts.some(
+    (a) => a.platform === "lichess" || userAgentConfigured
   );
+  const syncButtonTitle = getSyncButtonTitle(canSyncAnyAccount, isSyncing);
+
   const { label: engineLabel, colorClass: engineColorClass } =
     getEngineStatusDisplay(health, healthError);
 
-  const syncDisabled = isSyncing || !userAgentConfigured;
+  const syncDisabled = isSyncing || !canSyncAnyAccount;
+
+  async function handleSubmitAddAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!addingPlatform || !onConnectAccount) return;
+    const trimmed = addUsername.trim();
+    if (!trimmed) {
+      setAddError(`Enter your ${formatPlatformLabel(addingPlatform)} username.`);
+      return;
+    }
+    setAddBusy(true);
+    setAddError(null);
+    try {
+      await onConnectAccount(trimmed, addingPlatform);
+      setAddUsername("");
+      setAddingPlatform(null);
+    } catch (err) {
+      setAddError(
+        getErrorMessage(
+          err,
+          `Could not connect ${formatPlatformLabel(addingPlatform)} account.`
+        )
+      );
+    } finally {
+      setAddBusy(false);
+    }
+  }
 
   const backgroundPaused = analysisStatus?.background_paused ?? false;
   const coachingLevel: CoachingLevelSetting =
@@ -317,7 +375,7 @@ export function TopStudioBar({
                 </svg>
                 <span>Games</span>
                 <span className="tabular text-[#6F6A62]">
-                  {formatNumber(account.games_count)}
+                  {formatNumber(totalCount)}
                 </span>
               </button>
             </div>
@@ -383,81 +441,233 @@ export function TopStudioBar({
                   side="bottom"
                   align="end"
                   sideOffset={8}
-                  className="z-50 w-[276px] max-w-[calc(100vw-2rem)] bg-[#1A1916] border border-[#322E28] rounded-[6px] shadow-2xl overflow-hidden text-[#EFECE6]"
+                  className="z-50 w-[288px] max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-72px)] overflow-y-auto bg-[#1A1916] border border-[#322E28] rounded-[6px] shadow-2xl text-[#EFECE6]"
                 >
-                  {/* Account profile & sync summary */}
-                  <div className="p-3.5 border-b border-[#272420]">
-                    <div className="flex items-center justify-between gap-2">
-                      {profileUrl ? (
-                        <a
-                          href={profileUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[13.5px] font-bold text-[#EFECE6] hover:text-[#C89B54] transition-colors truncate"
-                        >
-                          {account.display_username} ↗
-                        </a>
-                      ) : (
-                        <span className="text-[13.5px] font-bold text-[#EFECE6] truncate">
-                          {account.display_username}
-                        </span>
-                      )}
-                      <span className="text-xs text-[#7D776E] shrink-0">
-                        Chess.com
-                      </span>
-                    </div>
-                    <p
-                      className={`mt-1 text-xs tabular leading-snug ${
-                        hasSyncProblem ? "text-[#E39A9A]" : "text-[#8E887E]"
-                      }`}
-                    >
-                      {syncMetaText}
-                    </p>
+                  {/* Connected chess accounts (Chess.com & Lichess side-by-side) */}
+                  <div className="divide-y divide-[#272420] border-b border-[#272420]">
+                    {connectedAccounts.map((acc) => {
+                      const accRun =
+                        acc.id === account.id
+                          ? (latestSync ?? acc.latest_sync_run)
+                          : acc.latest_sync_run;
+                      const accSyncing = Boolean(
+                        acc.active_sync || isSyncStatusActive(accRun?.status)
+                      );
+                      const accProblem =
+                        !accSyncing &&
+                        (accRun?.status === "partial" ||
+                          accRun?.status === "failed");
+                      const accProfileUrl =
+                        safeExternalGameHref(acc.platform_profile_url) ||
+                        (acc.platform === "lichess"
+                          ? `https://lichess.org/@/${encodeURIComponent(acc.display_username)}`
+                          : `https://www.chess.com/member/${encodeURIComponent(acc.display_username)}`);
+                      const accSyncDisabled =
+                        accSyncing ||
+                        (acc.platform === "chesscom" && !userAgentConfigured);
+                      const accMeta = getSyncMetaText(
+                        acc,
+                        accRun,
+                        accSyncing,
+                        accProblem
+                      );
+
+                      return (
+                        <div key={acc.id} className="p-3 space-y-2">
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              {accProfileUrl ? (
+                                <a
+                                  href={accProfileUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[13.5px] font-bold text-[#EFECE6] hover:text-[#C89B54] transition-colors truncate"
+                                >
+                                  {acc.display_username} ↗
+                                </a>
+                              ) : (
+                                <span className="text-[13.5px] font-bold text-[#EFECE6] truncate">
+                                  {acc.display_username}
+                                </span>
+                              )}
+                              <span className="text-xs text-[#7D776E] shrink-0">
+                                {formatPlatformLabel(acc.platform)}
+                              </span>
+                            </div>
+                            <p
+                              className={`mt-0.5 text-xs tabular leading-snug ${
+                                accProblem ? "text-[#E39A9A]" : "text-[#8E887E]"
+                              }`}
+                            >
+                              {accMeta}
+                            </p>
+                          </div>
+
+                          <div className="-mx-1.5 flex items-center gap-1 flex-wrap">
+                            <button
+                              type="button"
+                              disabled={accSyncDisabled}
+                              onClick={() => {
+                                setAccountOpen(false);
+                                if (onTriggerAccountSync) {
+                                  void onTriggerAccountSync(
+                                    acc.id,
+                                    "incremental"
+                                  );
+                                } else {
+                                  void onTriggerSync("incremental");
+                                }
+                              }}
+                              className="px-2 py-1 rounded-[4px] text-xs font-semibold text-[#EFECE6] hover:bg-[#24221E] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            >
+                              Sync latest
+                            </button>
+                            <button
+                              type="button"
+                              disabled={accSyncDisabled}
+                              onClick={() => {
+                                setAccountOpen(false);
+                                if (onTriggerAccountSync) {
+                                  void onTriggerAccountSync(acc.id, "full");
+                                } else {
+                                  void onTriggerSync("full");
+                                }
+                              }}
+                              className="px-2 py-1 rounded-[4px] text-xs text-[#B6B0A6] hover:bg-[#24221E] hover:text-[#EFECE6] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            >
+                              Full refresh
+                            </button>
+                            <button
+                              type="button"
+                              disabled={accSyncing}
+                              onClick={() => {
+                                setAccountOpen(false);
+                                if (onRequestUnlinkAccount) {
+                                  onRequestUnlinkAccount(acc);
+                                } else {
+                                  onRequestUnlink();
+                                }
+                              }}
+                              className="ml-auto px-2 py-1 rounded-[4px] text-xs text-[#CA6C6C] hover:bg-[#2A1F1E] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            >
+                              Unlink…
+                            </button>
+                          </div>
+                          {accSyncing && (
+                            <p className="text-[11px] text-[#7D776E]">
+                              Wait for active sync to finish to unlink
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  {/* Account actions */}
-                  <div className="p-1.5 border-b border-[#272420] space-y-0.5">
-                    <button
-                      type="button"
-                      disabled={syncDisabled}
-                      onClick={() => {
-                        setAccountOpen(false);
-                        void onTriggerSync("incremental");
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#EFECE6] hover:bg-[#24221E] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
-                    >
-                      Sync latest games
-                    </button>
-                    <button
-                      type="button"
-                      disabled={syncDisabled}
-                      onClick={() => {
-                        setAccountOpen(false);
-                        void onTriggerSync("full");
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs text-[#B6B0A6] hover:bg-[#24221E] hover:text-[#EFECE6] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
-                    >
-                      Full archive refresh
-                    </button>
-                    <div>
-                      <button
-                        type="button"
-                        disabled={isSyncing}
-                        onClick={() => {
-                          setAccountOpen(false);
-                          onRequestUnlink();
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs text-[#CA6C6C] hover:bg-[#2A1F1E] disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
-                      >
-                        Unlink account…
-                      </button>
-                      {isSyncing && (
-                        <p className="px-2.5 pb-1 text-[11px] text-[#7D776E]">
-                          Wait for active sync to finish
-                        </p>
+                  {/* Secondary account connect & manual PGN upload */}
+                  {((missingPlatform && onConnectAccount) ||
+                    onOpenUploadPgn) && (
+                    <div className="p-1.5 border-b border-[#272420] space-y-0.5">
+                      {missingPlatform && onConnectAccount && !addingPlatform && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddingPlatform(missingPlatform);
+                            setAddUsername("");
+                            setAddError(null);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#C89B54] hover:bg-[#24221E] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            Connect {formatPlatformLabel(missingPlatform)}…
+                          </span>
+                        </button>
+                      )}
+
+                      {addingPlatform && onConnectAccount && (
+                        <form
+                          onSubmit={(e) => {
+                            void handleSubmitAddAccount(e);
+                          }}
+                          className="px-2 py-2 space-y-1.5 bg-[#151412] rounded-[4px] border border-[#2C2924]"
+                        >
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-[#B6B0A6]">
+                            <span>
+                              Connect {formatPlatformLabel(addingPlatform)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={addBusy}
+                              onClick={() => {
+                                setAddingPlatform(null);
+                                setAddError(null);
+                              }}
+                              className="text-[#8E887E] hover:text-[#EFECE6]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={addUsername}
+                              onChange={(e) => {
+                                setAddUsername(e.target.value);
+                                if (addError) setAddError(null);
+                              }}
+                              disabled={addBusy}
+                              placeholder={
+                                addingPlatform === "lichess"
+                                  ? "Lichess username"
+                                  : "Chess.com username"
+                              }
+                              spellCheck={false}
+                              className="flex-1 min-w-0 h-7 px-2 rounded-[3px] bg-[#1A1916] border border-[#322E28] focus:border-[#C89B54] text-xs text-[#EFECE6] placeholder-[#5E5952] focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              disabled={addBusy}
+                              className="h-7 px-2.5 rounded-[3px] bg-[#C89B54] hover:bg-[#D5AA64] text-[#121110] text-xs font-bold inline-flex items-center justify-center shrink-0 disabled:opacity-60 cursor-pointer"
+                            >
+                              {addBusy ? (
+                                <Loader2
+                                  className="w-3 h-3 motion-safe:animate-spin"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                "Add"
+                              )}
+                            </button>
+                          </div>
+                          {addError && (
+                            <p
+                              role="alert"
+                              className="text-[11px] leading-snug text-[#E39A9A]"
+                            >
+                              {addError}
+                            </p>
+                          )}
+                        </form>
+                      )}
+
+                      {onOpenUploadPgn && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountOpen(false);
+                            onOpenUploadPgn();
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#EFECE6] hover:bg-[#24221E] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Upload
+                            className="w-3.5 h-3.5 text-[#8E887E]"
+                            aria-hidden="true"
+                          />
+                          <span>Upload PGN / OTB games…</span>
+                        </button>
                       )}
                     </div>
-                  </div>
+                  )}
 
                   {/* Quiet local analysis controls (zero canvas banners) */}
                   <div className="p-3 border-b border-[#272420] space-y-2.5">
@@ -623,7 +833,7 @@ export function TopStudioBar({
                       </span>
                     </div>
                     <p className="text-[11px] leading-snug text-[#68635B]">
-                      Chess Coach is an independent tool and is not affiliated with Chess.com.
+                      Chess Coach is an independent tool and is not affiliated with Chess.com or Lichess.
                     </p>
                   </div>
                 </Popover.Content>

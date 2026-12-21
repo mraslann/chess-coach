@@ -1,6 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import type {
   GameFiltersState,
+  GamePlatform,
   PlayerColor,
   PlayerResult,
   TimeClass,
@@ -151,6 +152,31 @@ export function FilterPopover({
           </div>
 
           <div className="space-y-2">
+            <div>
+              <label
+                htmlFor="filter-platform"
+                className="block text-[11px] font-semibold text-[#8E887E] mb-1"
+              >
+                Source
+              </label>
+              <select
+                id="filter-platform"
+                value={filters.platform ?? ""}
+                onChange={(e) =>
+                  onChange({
+                    ...filters,
+                    platform: e.target.value as "" | GamePlatform,
+                  })
+                }
+                className={SELECT_CLASS}
+              >
+                <option value="">All sources</option>
+                <option value="chesscom">Chess.com</option>
+                <option value="lichess">Lichess</option>
+                <option value="pgn">Uploaded PGN</option>
+              </select>
+            </div>
+
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label

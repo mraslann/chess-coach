@@ -54,7 +54,7 @@ from app.analytics.sessions import (
     fetch_live_session_metadata,
 )
 from app.models import Game, GameAnalysisSummary, GameErrorPattern, utc_now
-from app.schemas import OverviewHabitsResponse
+from app.schemas import OverviewHabitsResponse, PlatformFilter, SpecificPlatform
 
 MIN_RECURRING_STRATEGIC_GAMES = 3
 MIN_ENDGAME_CONVERSION_GAMES = 8
@@ -209,6 +209,7 @@ def _fetch_habits_rows_and_patterns(
     time_class: TimeClassFilter,
     color: ColorFilter,
     rated: RatedScope,
+    platform: PlatformFilter = "all",
 ) -> tuple[list[HabitsGameRow], list[PatternSampleRow], int, int]:
     """Fetch scalar Game+Summary rows and pattern samples via JOIN games (zero unbounded IN)."""
     total_archive_games = int(
@@ -216,6 +217,8 @@ def _fetch_habits_rows_and_patterns(
     )
 
     base_filters = [Game.user_id == user_id]
+    if platform != "all":
+        base_filters.append(Game.platform == platform)
     if time_class != "all":
         base_filters.append(Game.time_class == time_class)
     if color != "both":
@@ -329,6 +332,7 @@ def compute_habits_from_rows(
     computed_at: datetime,
     total_archive_games: int,
     unrated_games_in_slice: int,
+    platform: PlatformFilter = "all",
 ) -> OverviewHabitsResponse:
     """Pure deterministic computation of OverviewHabitsResponse from projected rows."""
     recent_rows, baseline_rows, bounds = partition_rows(
@@ -341,6 +345,7 @@ def compute_habits_from_rows(
 
     base_tc: SpecificTimeClass | None = None if time_class == "all" else time_class
     base_color: Literal["white", "black"] | None = None if color == "both" else color
+    base_platform: SpecificPlatform | None = None if platform == "all" else platform
 
     def make_dd(
         *,
@@ -380,6 +385,7 @@ def compute_habits_from_rows(
             label=label,
             expected_count=expected_count,
             bounds=bounds,
+            platform=base_platform,
             time_class=base_tc,
             color=base_color,
             rated_scope=rated,
@@ -976,6 +982,7 @@ def compute_habits_from_rows(
             "rated": rated,
             "window": window,
             "rating_time_class": None,
+            "platform": platform,
         },
         "partition": partition_payload,
         "tactical_vs_positional": {
@@ -1012,6 +1019,7 @@ def get_player_habits(
     color: ColorFilter = "both",
     rated: RatedScope = "rated_only",
     window: WindowType = "last_30_games",
+    platform: PlatformFilter = "all",
     computed_at: datetime | None = None,
 ) -> OverviewHabitsResponse:
     """Query DB cleanly (zero ply scans, zero unbounded IN) and compute OverviewHabitsResponse."""
@@ -1022,6 +1030,7 @@ def get_player_habits(
         time_class=time_class,
         color=color,
         rated=rated,
+        platform=platform,
     )
 
     snapshot_max_played_at = rows[0].played_at if rows else None
@@ -1048,4 +1057,5 @@ def get_player_habits(
         computed_at=now,
         total_archive_games=total_archive_games,
         unrated_games_in_slice=unrated_in_slice,
+        platform=platform,
     )

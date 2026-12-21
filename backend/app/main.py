@@ -38,6 +38,7 @@ from app.engine.health import EngineHealthResult, check_stockfish_health
 from app.engine.interactive_evaluator import InteractivePositionEvaluator
 from app.ingestion.base import PlatformAdapter
 from app.ingestion.chesscom import ChessComAdapter
+from app.ingestion.lichess import LichessAdapter
 from app.ingestion.sync_service import SyncManager, reconcile_stale_sync_runs
 from app.notifications.email import EmailSender, build_email_sender
 
@@ -47,6 +48,7 @@ def create_app(
     settings: Settings | None = None,
     session_factory: sessionmaker[Session] | None = None,
     adapter_factory: Callable[[], PlatformAdapter] | None = None,
+    lichess_adapter_factory: Callable[[], LichessAdapter] | None = None,
     sync_manager: SyncManager | None = None,
     engine_health_fn: Callable[[], EngineHealthResult] | None = None,
     interactive_evaluator: InteractivePositionEvaluator | None = None,
@@ -60,9 +62,13 @@ def create_app(
 
     resolved_session_factory = session_factory or get_session_factory()
     resolved_adapter_factory = adapter_factory or (lambda: ChessComAdapter(resolved_settings))
+    resolved_lichess_adapter_factory = lichess_adapter_factory or (
+        lambda: LichessAdapter(resolved_settings)
+    )
     resolved_sync_manager = sync_manager or SyncManager(
         session_factory=resolved_session_factory,
         adapter_factory=resolved_adapter_factory,
+        lichess_adapter_factory=resolved_lichess_adapter_factory,
         on_games_imported=lambda db, uid, gids: auto_enqueue_imported_games(
             db, uid, gids, settings=resolved_settings
         ),
@@ -115,6 +121,7 @@ def create_app(
     application.state.settings = resolved_settings
     application.state.session_factory = resolved_session_factory
     application.state.adapter_factory = resolved_adapter_factory
+    application.state.lichess_adapter_factory = resolved_lichess_adapter_factory
     application.state.sync_manager = resolved_sync_manager
     application.state.engine_health_fn = resolved_engine_health_fn
     application.state.engine_health_cache = HealthProbeCache(resolved_engine_health_fn)

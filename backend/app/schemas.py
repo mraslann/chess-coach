@@ -249,8 +249,30 @@ class ConnectChessComRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=128)
 
 
+class ConnectLichessRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=128)
+
+
 class SyncTriggerRequest(BaseModel):
     mode: Literal["incremental", "full"] = "incremental"
+
+
+class ImportPgnRequest(BaseModel):
+    pgn: str = Field(..., min_length=1, max_length=600_000)
+    player_side_mode: Literal["auto", "white", "black"] = "auto"
+    player_name: str | None = Field(default=None, max_length=100)
+    default_time_class: Literal["bullet", "blitz", "rapid", "daily"] = "rapid"
+    rated: bool = False
+
+
+class ImportPgnResponse(BaseModel):
+    imported_count: int
+    duplicate_count: int
+    skipped_variant_count: int
+    error_count: int
+    errors: list[str] = Field(default_factory=list)
+    imported_game_ids: list[int] = Field(default_factory=list)
+    enqueued_count: int = 0
 
 
 class GameSummary(BaseModel):
@@ -479,6 +501,8 @@ class EvaluatePositionResponse(BaseModel):
 
 TimeClassFilter = Literal["all", "rapid", "blitz", "bullet", "daily"]
 SpecificTimeClass = Literal["rapid", "blitz", "bullet", "daily"]
+PlatformFilter = Literal["all", "chesscom", "lichess", "pgn"]
+SpecificPlatform = Literal["chesscom", "lichess", "pgn"]
 ColorFilter = Literal["both", "white", "black"]
 RatedScope = Literal["rated_only", "all"]
 WindowType = Literal["last_30_games", "last_50_games", "last_30_days", "last_90_days"]
@@ -550,6 +574,7 @@ class OverviewFilterSlice(BaseModel):
     rated: RatedScope = "rated_only"
     window: WindowType = "last_30_games"
     rating_time_class: SpecificTimeClass | None = None
+    platform: PlatformFilter = "all"
 
 
 class WindowPartitionSummary(BaseModel):
@@ -586,6 +611,7 @@ class MetricComparison(BaseModel):
 class GameDrilldownDescriptor(BaseModel):
     label: str
     expected_count: int
+    platform: SpecificPlatform | None = None
     time_class: SpecificTimeClass | None = None
     color: Literal["white", "black"] | None = None
     rated: bool | None = None
@@ -669,6 +695,7 @@ class RatingPointRead(BaseModel):
 
 class RatingTrajectoryRead(BaseModel):
     active_time_class: SpecificTimeClass | None = None
+    rating_platform: str | None = None
     available_pools: list[RatingPoolOption]
     current_rating: int | None = None
     period_high: int | None = None
@@ -892,6 +919,7 @@ class OverviewResponse(BaseModel):
     key_signals: list[KeySignalRead]
     archive: ArchiveTrendsRead
     engine: EngineTrendsRead
+    available_platforms: list[str] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

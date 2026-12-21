@@ -13,6 +13,7 @@ from app.schemas import (
     ColorFilter,
     OverviewHabitsResponse,
     OverviewResponse,
+    PlatformFilter,
     RatedScope,
     SpecificTimeClass,
     TimeClassFilter,
@@ -29,6 +30,7 @@ def read_player_overview(
     rated: RatedScope = Query(default="rated_only"),
     window: WindowType = Query(default="last_30_games"),
     rating_time_class: SpecificTimeClass | None = Query(default=None),
+    platform: PlatformFilter = Query(default="all"),
     db: Session = Depends(get_db_session),
     user: User = Depends(get_current_user),
 ) -> OverviewResponse:
@@ -40,6 +42,7 @@ def read_player_overview(
         rated=rated,
         window=window,
         rating_time_class=rating_time_class,
+        platform=platform,
     )
 
 
@@ -49,6 +52,7 @@ def read_player_habits(
     color: ColorFilter = Query(default="both"),
     rated: RatedScope = Query(default="rated_only"),
     window: WindowType = Query(default="last_30_games"),
+    platform: PlatformFilter = Query(default="all"),
     db: Session = Depends(get_db_session),
     user: User = Depends(get_current_user),
 ) -> OverviewHabitsResponse:
@@ -59,4 +63,5 @@ def read_player_habits(
         color=color,
         rated=rated,
         window=window,
+        platform=platform,
     )

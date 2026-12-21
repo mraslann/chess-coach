@@ -148,6 +148,16 @@ export function formatTermination(code: string | null | undefined): string {
   return lookupLabel(TERMINATION_LABELS, code, "Finished");
 }
 
+export function formatPlatformLabel(
+  platform: string | null | undefined
+): string {
+  const key = (platform || "").trim().toLowerCase();
+  if (key === "chesscom") return "Chess.com";
+  if (key === "lichess") return "Lichess";
+  if (key === "pgn") return "PGN";
+  return key ? key.toUpperCase() : "Chess";
+}
+
 export function formatTimeClass(timeClass: string | null | undefined): string {
   return lookupLabel(TIME_CLASS_LABELS, timeClass, "Standard");
 }
@@ -247,6 +257,7 @@ export function isSyncStatusActive(
 
 export function countNonSearchFilters(filters: GameFiltersState): number {
   return [
+    filters.platform,
     filters.timeClass,
     filters.color,
     filters.result,
@@ -257,6 +268,7 @@ export function countNonSearchFilters(filters: GameFiltersState): number {
 
 export function countActiveFilters(filters: GameFiltersState): number {
   return [
+    filters.platform,
     filters.timeClass,
     filters.color,
     filters.result,

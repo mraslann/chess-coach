@@ -110,8 +110,28 @@ export type SyncStatus =
   | "failed";
 
 export type TimeClass = "bullet" | "blitz" | "rapid" | "daily";
+export type GamePlatform = "chesscom" | "lichess" | "pgn";
+export type PlatformFilter = "all" | GamePlatform;
 export type PlayerColor = "white" | "black";
 export type PlayerResult = "win" | "loss" | "draw";
+
+export interface ImportPgnRequest {
+  pgn: string;
+  player_side_mode: "auto" | "white" | "black";
+  player_name?: string | null;
+  default_time_class: TimeClass;
+  rated: boolean;
+}
+
+export interface ImportPgnResponse {
+  imported_count: number;
+  duplicate_count: number;
+  skipped_variant_count: number;
+  error_count: number;
+  errors: string[];
+  imported_game_ids: number[];
+  enqueued_count: number;
+}
 
 export type DepthPreset = "standard" | "deep";
 export type AnalysisStatusValue =
@@ -387,6 +407,7 @@ export interface PaginatedGamesResponse {
 }
 
 export interface GameFiltersState {
+  platform?: "" | GamePlatform;
   timeClass: "" | TimeClass;
   color: "" | PlayerColor;
   result: "" | PlayerResult;
@@ -396,6 +417,7 @@ export interface GameFiltersState {
 }
 
 export const EMPTY_GAME_FILTERS: GameFiltersState = {
+  platform: "",
   timeClass: "",
   color: "",
   result: "",
@@ -479,6 +501,7 @@ export type SignalCategory =
 export type SignalUnit = "pp" | "%" | "cp" | "per_100_moves" | "per_game";
 
 export interface OverviewFilterSlice {
+  platform?: PlatformFilter;
   time_class: OverviewTimeClassFilter;
   color: OverviewColorFilter;
   rated: OverviewRatedScope;
@@ -487,6 +510,7 @@ export interface OverviewFilterSlice {
 }
 
 export const DEFAULT_OVERVIEW_FILTERS: OverviewFilterSlice = {
+  platform: "all",
   time_class: "all",
   color: "both",
   rated: "rated_only",
@@ -528,6 +552,7 @@ export interface MetricComparison {
 export interface GameDrilldownDescriptor {
   label: string;
   expected_count: number;
+  platform?: GamePlatform | null;
   time_class: TimeClass | null;
   color: PlayerColor | null;
   rated: boolean | null;
@@ -611,6 +636,7 @@ export interface RatingPoint {
 
 export interface RatingTrajectory {
   active_time_class: TimeClass | null;
+  rating_platform?: string | null;
   available_pools: RatingPoolOption[];
   current_rating: number | null;
   period_high: number | null;
@@ -834,6 +860,7 @@ export interface OverviewResponse {
   key_signals: KeySignal[];
   archive: ArchiveTrends;
   engine: EngineTrends;
+  available_platforms?: string[];
 }
 
 // ---------------------------------------------------------------------------

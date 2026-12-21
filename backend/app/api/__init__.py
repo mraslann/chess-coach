@@ -17,6 +17,7 @@ from app.auth.session import (
 from app.config import Settings
 from app.engine.interactive_evaluator import InteractivePositionEvaluator
 from app.ingestion.base import PlatformAdapter
+from app.ingestion.lichess import LichessAdapter
 from app.ingestion.sync_service import SyncManager
 from app.models import DEFAULT_LOCAL_USER_NAME, DEFAULT_LOCAL_USER_SLUG, User
 
@@ -106,6 +107,10 @@ def get_sync_manager(request: Request) -> SyncManager:
 
 def get_platform_adapter(request: Request) -> PlatformAdapter:
     return request.app.state.adapter_factory()
+
+
+def get_lichess_adapter(request: Request) -> LichessAdapter:
+    return request.app.state.lichess_adapter_factory()
 
 
 def get_interactive_evaluator(request: Request) -> InteractivePositionEvaluator:

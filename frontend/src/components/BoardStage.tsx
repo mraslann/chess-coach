@@ -36,7 +36,7 @@ import {
   playChessMoveSound,
   saveSoundEnabled,
 } from "../utils/chessAudio";
-import { safeChessComHref } from "../utils/safeUrl";
+import { safeExternalGameHref } from "../utils/safeUrl";
 import {
   buildMovePairRows,
   buildPvTokens,
@@ -149,6 +149,7 @@ interface BoardStageProps {
   onBackToList?: () => void;
   onLiveCoachContextChange?: (context: LiveGameCoachContext | null) => void;
   onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
+  onDeleteUploadedGame?: (gameId: number) => Promise<void>;
   emptyReason?: EmptyStageReason;
   className?: string;
 }
@@ -280,6 +281,7 @@ export function BoardStage({
   onBackToList,
   onLiveCoachContextChange,
   onOpenOpeningGuide,
+  onDeleteUploadedGame,
   emptyReason = "unselected",
   className = "",
 }: BoardStageProps) {
@@ -318,6 +320,8 @@ export function BoardStage({
 
   // Spec 008: Spoiler-free "Quiz me" mode inside any analyzed game
   const [quizActive, setQuizActive] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deletingUpload, setDeletingUpload] = useState(false);
   const [quizLoading, setQuizLoading] = useState(false);
   const [quizError, setQuizError] = useState<string | null>(null);
   const [quizItems, setQuizItems] = useState<GameQuizItem[]>([]);
@@ -1754,17 +1758,61 @@ export function BoardStage({
                 </button>
               )}
               {(() => {
-                const safeExternalUrl = safeChessComHref(game.external_url);
-                return safeExternalUrl ? (
-                  <a
-                    href={safeExternalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="shrink-0 text-xs font-semibold text-[#8E887E] hover:text-[#EFECE6] transition-colors whitespace-nowrap"
-                  >
-                    Open on Chess.com ↗
-                  </a>
-                ) : null;
+                const safeExternalUrl = safeExternalGameHref(game.external_url);
+                if (safeExternalUrl) {
+                  const externalLabel =
+                    game.platform === "lichess"
+                      ? "Open on Lichess ↗"
+                      : "Open on Chess.com ↗";
+                  return (
+                    <a
+                      href={safeExternalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 text-xs font-semibold text-[#8E887E] hover:text-[#EFECE6] transition-colors whitespace-nowrap"
+                    >
+                      {externalLabel}
+                    </a>
+                  );
+                }
+                if (game.platform === "pgn" && onDeleteUploadedGame) {
+                  const confirming = confirmDeleteId === game.id;
+                  return confirming ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={deletingUpload}
+                        onClick={() => {
+                          setDeletingUpload(true);
+                          void onDeleteUploadedGame(game.id).finally(() => {
+                            setDeletingUpload(false);
+                            setConfirmDeleteId(null);
+                          });
+                        }}
+                        className="px-2 py-0.5 rounded-[3px] bg-[#8E3535] hover:bg-[#A33E3E] text-[11.5px] font-semibold text-[#FAF7F2] transition-colors disabled:opacity-50 cursor-pointer"
+                      >
+                        {deletingUpload ? "Deleting…" : "Confirm delete"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingUpload}
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="text-[11.5px] text-[#8E887E] hover:text-[#EFECE6] transition-colors cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(game.id)}
+                      className="shrink-0 text-xs font-semibold text-[#CA6C6C] hover:text-[#E39A9A] transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Delete upload
+                    </button>
+                  );
+                }
+                return null;
               })()}
             </div>
           </div>
