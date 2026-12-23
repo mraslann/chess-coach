@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.analytics.partitioning import ensure_utc
 from app.api import (
     get_app_settings,
     get_current_user,
@@ -29,9 +31,11 @@ from app.ingestion.chesscom import (
     normalize_chesscom_username,
 )
 from app.ingestion.lichess import LichessAdapter, normalize_lichess_username
-from app.ingestion.sync_service import SyncManager
-from app.models import Game, LinkedAccount, SyncRun, User
+from app.ingestion.sync_service import ACTIVE_SYNC_STATUSES, SyncManager
+from app.models import Game, LinkedAccount, SyncRun, User, utc_now
 from app.schemas import (
+    AutoSyncResponse,
+    AutoSyncSkippedAccount,
     ConnectChessComRequest,
     ConnectLichessRequest,
     LinkedAccountListResponse,
@@ -400,3 +404,91 @@ def delete_account(
             ),
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/auto-sync", response_model=AutoSyncResponse)
+async def trigger_auto_sync(
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+    sync_manager: SyncManager = Depends(get_sync_manager),
+) -> AutoSyncResponse:
+    """Silently trigger incremental sync on stale connected accounts (respects cooldown & prefs)."""
+    if not user.auto_sync_enabled:
+        return AutoSyncResponse(auto_sync_enabled=False)
+
+    accounts = db.scalars(
+        select(LinkedAccount)
+        .where(
+            LinkedAccount.user_id == user.id,
+            LinkedAccount.platform.in_(("chesscom", "lichess")),
+        )
+        .order_by(LinkedAccount.id.asc())
+    ).all()
+
+    now = utc_now()
+    cooldown = timedelta(hours=settings.auto_sync_min_interval_hours)
+    triggered: list[int] = []
+    skipped: list[AutoSyncSkippedAccount] = []
+
+    for acc in accounts:
+        if acc.platform == "chesscom" and not settings.is_user_agent_configured():
+            skipped.append(
+                AutoSyncSkippedAccount(
+                    account_id=acc.id,
+                    platform=acc.platform,
+                    reason="user_agent_not_configured",
+                )
+            )
+            continue
+
+        latest = _get_latest_sync_run(db, acc.id)
+        is_active = sync_manager.is_account_syncing(db, acc.id) or (
+            latest is not None and latest.status in ACTIVE_SYNC_STATUSES
+        )
+        if is_active:
+            skipped.append(
+                AutoSyncSkippedAccount(
+                    account_id=acc.id,
+                    platform=acc.platform,
+                    reason="already_syncing",
+                )
+            )
+            continue
+
+        last_ts = acc.last_synced_at
+        if last_ts is not None and (now - ensure_utc(last_ts)) < cooldown:
+            skipped.append(
+                AutoSyncSkippedAccount(
+                    account_id=acc.id,
+                    platform=acc.platform,
+                    reason="recently_synced",
+                )
+            )
+            continue
+
+        try:
+            _, already_running = sync_manager.start_sync(
+                db,
+                user_id=user.id,
+                linked_account_id=acc.id,
+                mode="incremental",
+            )
+            if already_running:
+                skipped.append(
+                    AutoSyncSkippedAccount(
+                        account_id=acc.id,
+                        platform=acc.platform,
+                        reason="already_syncing",
+                    )
+                )
+            else:
+                triggered.append(acc.id)
+        except LookupError:
+            continue
+
+    return AutoSyncResponse(
+        auto_sync_enabled=True,
+        triggered_account_ids=triggered,
+        skipped=skipped,
+    )

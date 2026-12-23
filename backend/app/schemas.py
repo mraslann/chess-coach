@@ -1853,3 +1853,180 @@ class TrainingImpactResponse(BaseModel):
     mastered_drills_total: int = 0
     themes: list[ThemeImpactItemRead] = Field(default_factory=list)
     suggested_themes: list[SuggestedTrainingThemeRead] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Spec 013: Personal Opening Repertoire Tree, Auto-Sync & Weekly Digest
+# ---------------------------------------------------------------------------
+
+RepertoireRecencyFilter = Literal["all", "last_90_days", "last_30_days"]
+
+
+class UserPreferencesResponse(BaseModel):
+    auto_sync_enabled: bool = True
+    weekly_digest_enabled: bool = False
+    weekly_digest_day: int = Field(default=0, ge=0, le=6)
+    weekly_digest_last_sent_at: datetime | None = None
+    email_digest_available: bool = False
+    user_email: str | None = None
+
+
+class UserPreferencesUpdateRequest(BaseModel):
+    auto_sync_enabled: bool | None = None
+    weekly_digest_enabled: bool | None = None
+    weekly_digest_day: int | None = Field(default=None, ge=0, le=6)
+
+
+class WeeklyDigestSendTestResponse(BaseModel):
+    sent: bool
+    provider: str
+    recipient: str | None = None
+    error: str | None = None
+
+
+class AutoSyncSkippedAccount(BaseModel):
+    account_id: int
+    platform: str
+    reason: str
+
+
+class AutoSyncResponse(BaseModel):
+    auto_sync_enabled: bool
+    triggered_account_ids: list[int] = Field(default_factory=list)
+    skipped: list[AutoSyncSkippedAccount] = Field(default_factory=list)
+
+
+class RepertoireHistoryStep(BaseModel):
+    ply: int
+    san: str
+    uci: str
+
+
+class RepertoireMoveStat(BaseModel):
+    san: str
+    uci: str
+    games: int
+    share_pct: float
+    wins: int
+    draws: int
+    losses: int
+    score_pct: float
+    analyzed_games: int = 0
+    avg_eval_cp_player: float | None = None
+    avg_win_prob_loss: float | None = None
+    mistake_rate_pct: float | None = None
+    best_move_san: str | None = None
+    is_leak: bool = False
+
+
+class RepertoirePositionRead(BaseModel):
+    fen: str
+    turn: Literal["white", "black"]
+    is_player_turn: bool
+    ply: int
+    move_history: list[RepertoireHistoryStep] = Field(default_factory=list)
+    opening_name: str | None = None
+    eco_code: str | None = None
+    games_reaching_position: int = 0
+    wins: int = 0
+    draws: int = 0
+    losses: int = 0
+    score_pct: float | None = None
+
+
+class RepertoireLeakItem(BaseModel):
+    path_uci: list[str]
+    path_san: list[str]
+    ply_number: int
+    played_san: str
+    played_uci: str
+    recommended_san: str | None = None
+    games: int
+    analyzed_games: int
+    avg_win_prob_loss: float
+    mistake_rate_pct: float
+    score_pct: float
+    opening_name: str | None = None
+
+
+class RepertoireSampleGame(BaseModel):
+    game_id: int
+    platform: str
+    played_at: datetime
+    time_class: str
+    opponent_username: str
+    opponent_rating: int | None = None
+    player_result: Literal["win", "loss", "draw"]
+    opening_name: str | None = None
+    ply_at_position: int
+
+
+class RepertoireTreeResponse(BaseModel):
+    color: Literal["white", "black"]
+    platform: PlatformFilter = "all"
+    time_class: TimeClassFilter = "all"
+    rated: RatedScope = "rated_only"
+    recency: RepertoireRecencyFilter = "all"
+    total_matching_games: int = 0
+    position: RepertoirePositionRead
+    moves: list[RepertoireMoveStat] = Field(default_factory=list)
+    recurring_leaks: list[RepertoireLeakItem] = Field(default_factory=list)
+    sample_games: list[RepertoireSampleGame] = Field(default_factory=list)
+
+
+class WeeklyDigestPlatformRatingDelta(BaseModel):
+    platform: str
+    time_class: str
+    games_played: int
+    current_rating: int
+    delta: int | None = None
+
+
+class WeeklyDigestOpeningHighlight(BaseModel):
+    family_key: str
+    display_name: str
+    color: Literal["white", "black"]
+    games: int
+    wins: int
+    draws: int
+    losses: int
+    score_pct: float
+
+
+class WeeklyDigestNotableGame(BaseModel):
+    game_id: int
+    platform: str
+    played_at: datetime
+    opponent_username: str
+    opponent_rating: int | None = None
+    player_color: Literal["white", "black"]
+    player_result: Literal["win", "loss", "draw"]
+    opening_name: str | None = None
+    move_count: int | None = None
+    player_accuracy: float | None = None
+
+
+class WeeklyDigestResponse(BaseModel):
+    period_start: datetime
+    period_end: datetime
+    games_played: int = 0
+    prior_week_games: int = 0
+    wins: int = 0
+    draws: int = 0
+    losses: int = 0
+    score_pct: float | None = None
+    games_by_platform: dict[str, int] = Field(default_factory=dict)
+    rating_deltas: list[WeeklyDigestPlatformRatingDelta] = Field(default_factory=list)
+    analyzed_games: int = 0
+    avg_accuracy: float | None = None
+    prior_avg_accuracy: float | None = None
+    accuracy_delta: float | None = None
+    blunders_per_game: float | None = None
+    bright_spot: str | None = None
+    top_focus: str | None = None
+    top_focus_theme_key: str | None = None
+    best_opening: WeeklyDigestOpeningHighlight | None = None
+    toughest_opening: WeeklyDigestOpeningHighlight | None = None
+    due_drills_count: int = 0
+    mastered_this_week_count: int = 0
+    notable_game: WeeklyDigestNotableGame | None = None

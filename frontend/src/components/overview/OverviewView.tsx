@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw, SlidersHorizontal } from "lucide-react";
+import { Calendar, RefreshCw, SlidersHorizontal } from "lucide-react";
 import {
   getErrorMessage,
   getOverviewHabits,
@@ -7,6 +7,7 @@ import {
 } from "../../api/client";
 import type {
   AnalysisStatus,
+  AuthMode,
   CoachStatusResponse,
   GameDrilldownDescriptor,
   LinkedAccountSummary,
@@ -33,9 +34,11 @@ import { HabitsView } from "./HabitsView";
 import { KeySignalsSection } from "./KeySignalsSection";
 import { OpeningsSection } from "./OpeningsSection";
 import { RatingTrajectoryChart } from "./RatingTrajectoryChart";
+import { WeeklyDigestModal } from "./WeeklyDigestModal";
 
 interface OverviewViewProps {
   account: LinkedAccountSummary;
+  authMode?: AuthMode;
   filters: OverviewFilterSlice;
   onFiltersChange: (next: OverviewFilterSlice) => void;
   data: OverviewResponse | null;
@@ -57,6 +60,8 @@ interface OverviewViewProps {
   onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
   onOpenStudyGuide?: (slug: string) => void;
   onPracticeTheme?: (themeKey: string) => void;
+  onOpenGameAtPly?: (gameId: number, ply: number) => void;
+  onOpenAccountSettings?: () => void;
 }
 
 const PLATFORM_OPTIONS: { value: PlatformFilter; label: string }[] = [
@@ -122,6 +127,7 @@ function buildComparisonSentence(partition: WindowPartitionSummary): string {
 
 export function OverviewView({
   account,
+  authMode = "local",
   filters,
   onFiltersChange,
   data,
@@ -143,7 +149,10 @@ export function OverviewView({
   onOpenOpeningGuide,
   onOpenStudyGuide,
   onPracticeTheme,
+  onOpenGameAtPly,
+  onOpenAccountSettings,
 }: OverviewViewProps) {
+  const [weeklyBriefOpen, setWeeklyBriefOpen] = useState(false);
   const [localSectionTab, setLocalSectionTab] =
     useState<OverviewSectionTab>("summary");
   const sectionTab = controlledSectionTab ?? localSectionTab;
@@ -312,6 +321,14 @@ export function OverviewView({
                 <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#EFECE6]">
                   Overview
                 </h1>
+                <button
+                  type="button"
+                  onClick={() => setWeeklyBriefOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border border-[#2D2923] hover:border-[#C89B54]/60 bg-[#171613] hover:bg-[#1E1C18] text-[12px] font-medium text-[#D6D1C7] hover:text-[#EFECE6] transition-colors cursor-pointer"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-[#C89B54]" aria-hidden="true" />
+                  <span>Weekly Brief</span>
+                </button>
                 {partition && partition.overall_games > 0 && (
                   <span className="text-[13.5px] text-[#8E887E] tabular">
                     {formatNumber(partition.overall_games)}{" "}
@@ -705,8 +722,10 @@ export function OverviewView({
               <OpeningsSection
                 openings={data.archive.openings}
                 colorFilter={filters.color}
+                overviewFilters={filters}
                 onDrilldown={onDrilldown}
                 onOpenOpeningGuide={onOpenOpeningGuide}
+                onOpenGameAtPly={onOpenGameAtPly}
               />
             )}
 
@@ -762,6 +781,21 @@ export function OverviewView({
           </div>
         ) : null}
       </div>
+
+      <WeeklyDigestModal
+        open={weeklyBriefOpen}
+        onOpenChange={setWeeklyBriefOpen}
+        authMode={authMode}
+        onOpenGame={(gid) => onOpenGameAtPly?.(gid, 0)}
+        onStartTraining={(themeKey) => {
+          if (themeKey && onPracticeTheme) {
+            onPracticeTheme(themeKey);
+          } else if (onPracticeTheme) {
+            onPracticeTheme("");
+          }
+        }}
+        onOpenAccountSettings={onOpenAccountSettings}
+      />
     </main>
   );
 }

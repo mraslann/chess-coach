@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.analytics.weekly_digest import build_weekly_digest, render_weekly_digest_email
 from app.api import get_app_settings, get_current_user, get_db_session, get_sync_manager
 from app.auth.byok_crypto import (
     ByokCryptoError,
@@ -32,6 +33,9 @@ from app.schemas import (
     GenericMessageResponse,
     SaveByokRequest,
     UserAiSettingsResponse,
+    UserPreferencesResponse,
+    UserPreferencesUpdateRequest,
+    WeeklyDigestSendTestResponse,
 )
 
 router = APIRouter(prefix="/api/account", tags=["account"])
@@ -292,3 +296,94 @@ def delete_user_byok(
         db.delete(cred)
         db.commit()
     return _build_user_ai_settings(db, user=user, settings=settings)
+
+
+def _serialize_preferences(user: User, settings: Settings) -> UserPreferencesResponse:
+    email_available = settings.auth_mode == "multiuser" and bool((user.email or "").strip())
+    return UserPreferencesResponse(
+        auto_sync_enabled=bool(user.auto_sync_enabled),
+        weekly_digest_enabled=bool(user.weekly_digest_enabled) if email_available else False,
+        weekly_digest_day=int(user.weekly_digest_day),
+        weekly_digest_last_sent_at=user.weekly_digest_last_sent_at,
+        email_digest_available=email_available,
+        user_email=user.email if email_available else None,
+    )
+
+
+@router.get("/preferences", response_model=UserPreferencesResponse)
+def get_user_preferences(
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+) -> UserPreferencesResponse:
+    """Return auto-sync and opt-in weekly digest email preferences for the current user."""
+    return _serialize_preferences(user, settings)
+
+
+@router.patch("/preferences", response_model=UserPreferencesResponse)
+def update_user_preferences(
+    payload: UserPreferencesUpdateRequest,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+) -> UserPreferencesResponse:
+    """Update auto-sync and opt-in weekly digest preferences."""
+    if payload.auto_sync_enabled is not None:
+        user.auto_sync_enabled = payload.auto_sync_enabled
+    if payload.weekly_digest_enabled is not None:
+        if payload.weekly_digest_enabled and (
+            settings.auth_mode != "multiuser" or not (user.email or "").strip()
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Weekly digest emails require an account email address in multi-user mode.",
+            )
+        user.weekly_digest_enabled = payload.weekly_digest_enabled
+    if payload.weekly_digest_day is not None:
+        user.weekly_digest_day = payload.weekly_digest_day
+    db.commit()
+    db.refresh(user)
+    return _serialize_preferences(user, settings)
+
+
+@router.post("/weekly-digest/send-test", response_model=WeeklyDigestSendTestResponse)
+async def send_test_weekly_digest(
+    request: Request,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+) -> WeeklyDigestSendTestResponse:
+    """Send the current user's real 7-day Weekly Coaching Digest immediately (rate-limited)."""
+    recipient = (user.email or "").strip()
+    if settings.auth_mode != "multiuser" or not recipient:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Weekly digest emails require an account email address in multi-user mode.",
+        )
+
+    limiter = getattr(request.app.state, "digest_test_rate_limiter", None)
+    if limiter is not None:
+        allowed, retry_after = limiter.consume(f"digest-test:u:{user.id}")
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    f"Too many test digest emails requested. "
+                    f"Try again in {max(1, retry_after // 60)} minutes."
+                ),
+            )
+
+    digest = build_weekly_digest(db, user_id=user.id)
+    email_payload = render_weekly_digest_email(
+        digest,
+        to_email=recipient,
+        display_name=user.display_name,
+        app_url=settings.app_public_url,
+    )
+    sender = request.app.state.email_sender
+    result = await sender.send(email_payload)
+    return WeeklyDigestSendTestResponse(
+        sent=result.sent,
+        provider=result.provider,
+        recipient=recipient,
+        error=result.error,
+    )

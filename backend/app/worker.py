@@ -6,14 +6,17 @@ SQLAlchemy sessions open while Stockfish searches or while sleeping between poll
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import signal
 import threading
+import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from types import FrameType
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.analysis.pipeline import analyze_game_snapshot, commit_game_analysis
@@ -23,10 +26,13 @@ from app.analysis.queue import (
     recover_stale_analysis_jobs,
     refresh_job_heartbeat,
 )
+from app.analytics.partitioning import ensure_utc
+from app.analytics.weekly_digest import build_weekly_digest, render_weekly_digest_email
 from app.config import Settings, get_settings
 from app.db import get_session_factory
 from app.engine.uci_analyzer import EngineAnalysisError, EngineAnalyzer, UCIEngineAnalyzer
-from app.models import utc_now
+from app.models import User, utc_now
+from app.notifications.email import EmailSender, build_email_sender
 
 logger = logging.getLogger(__name__)
 
@@ -54,13 +60,16 @@ class AnalysisWorker:
         session_factory: sessionmaker[Session],
         settings: Settings,
         analyzer: EngineAnalyzer | None = None,
+        email_sender: EmailSender | None = None,
         now_fn: Callable[[], datetime] = utc_now,
     ) -> None:
         self._session_factory = session_factory
         self._settings = settings
         self._analyzer = analyzer
+        self._email_sender = email_sender
         self._now_fn = now_fn
         self._stop_event = threading.Event()
+        self._last_digest_check_monotonic = 0.0
 
     def _get_analyzer(self) -> EngineAnalyzer:
         if self._analyzer is None:
@@ -177,6 +186,77 @@ class AnalysisWorker:
             )
         return True
 
+    def process_due_weekly_digests(self) -> int:
+        """Send opt-in weekly coaching digest emails due today (strictly multiuser + idempotent)."""
+        if self._settings.auth_mode != "multiuser":
+            return 0
+
+        now = ensure_utc(self._now_fn())
+        min_gap = timedelta(days=6, hours=12)
+        overdue_gap = timedelta(days=7)
+
+        with self._session_factory() as db:
+            candidates = list(
+                db.scalars(
+                    select(User).where(
+                        User.is_active.is_(True),
+                        User.weekly_digest_enabled.is_(True),
+                        User.email.is_not(None),
+                    )
+                ).all()
+            )
+
+        due_users: list[tuple[int, str, str]] = []
+        for u in candidates:
+            email_addr = (u.email or "").strip()
+            if not email_addr:
+                continue
+            last_sent = (
+                ensure_utc(u.weekly_digest_last_sent_at)
+                if u.weekly_digest_last_sent_at
+                else None
+            )
+            if last_sent is not None and (now - last_sent) < min_gap:
+                continue
+            is_preferred_day = now.weekday() == int(u.weekly_digest_day)
+            is_overdue = last_sent is not None and (now - last_sent) >= overdue_gap
+            if is_preferred_day or is_overdue:
+                due_users.append((u.id, email_addr, u.display_name))
+
+        if not due_users:
+            return 0
+
+        sender = self._email_sender or build_email_sender(self._settings)
+        sent_count = 0
+        for uid, email_addr, display_name in due_users:
+            try:
+                with self._session_factory() as db:
+                    digest = build_weekly_digest(db, user_id=uid, now=now)
+                payload = render_weekly_digest_email(
+                    digest,
+                    to_email=email_addr,
+                    display_name=display_name,
+                    app_url=self._settings.app_public_url,
+                )
+                result = asyncio.run(sender.send(payload))
+                if result.sent:
+                    with self._session_factory() as db:
+                        u_row = db.get(User, uid)
+                        if u_row is not None:
+                            u_row.weekly_digest_last_sent_at = now
+                            db.commit()
+                    sent_count += 1
+                    logger.info("Sent weekly coaching digest email to user_id=%s", uid)
+                else:
+                    logger.warning(
+                        "Failed to send weekly digest to user_id=%s: %s",
+                        uid,
+                        result.error,
+                    )
+            except Exception:
+                logger.exception("Unexpected error sending weekly digest for user_id=%s", uid)
+        return sent_count
+
     def run_forever(self) -> None:
         """Poll and process analysis jobs until stopped by SIGINT/SIGTERM."""
         logger.info(
@@ -198,6 +278,16 @@ class AnalysisWorker:
                     did_work = False
 
                 if not did_work:
+                    now_mono = time.monotonic()
+                    if (
+                        now_mono - self._last_digest_check_monotonic
+                        >= self._settings.weekly_digest_check_interval_sec
+                    ):
+                        self._last_digest_check_monotonic = now_mono
+                        try:
+                            self.process_due_weekly_digests()
+                        except Exception:
+                            logger.exception("Weekly digest scheduler check failed.")
                     self._stop_event.wait(self._settings.analysis_worker_poll_interval_sec)
         finally:
             self.close()

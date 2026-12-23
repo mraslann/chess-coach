@@ -66,6 +66,10 @@ class User(Base):
             "ai_daily_quota_override IS NULL OR ai_daily_quota_override >= 0",
             name="ck_users_ai_daily_quota_override",
         ),
+        CheckConstraint(
+            "weekly_digest_day >= 0 AND weekly_digest_day <= 6",
+            name="ck_users_weekly_digest_day",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -85,6 +89,18 @@ class User(Base):
         Integer, nullable=False, default=1, server_default="1"
     )
     ai_daily_quota_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    auto_sync_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    weekly_digest_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    weekly_digest_day: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    weekly_digest_last_sent_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime(), nullable=True
+    )
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
@@ -370,6 +386,7 @@ class GamePly(Base):
     __tablename__ = "game_plies"
     __table_args__ = (
         UniqueConstraint("game_id", "ply_number", name="uq_game_plies_game_ply_number"),
+        Index("ix_game_plies_ply_number_game_id", "ply_number", "game_id"),
         CheckConstraint("ply_number >= 1", name="ck_game_plies_ply_number"),
         CheckConstraint(
             "clock_remaining_sec IS NULL OR clock_remaining_sec >= 0.0",

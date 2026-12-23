@@ -19,6 +19,7 @@ import {
   isAbortError,
   logout,
   setUnauthorizedHandler,
+  triggerAutoSync,
   triggerSync,
   unlinkAccount,
   updateAnalysisSettings,
@@ -512,12 +513,29 @@ function AuthenticatedWorkspace({
     }
   }, []);
 
-  // Initial health, coach status & accounts boot
+  const autoSyncAttemptedRef = useRef(false);
+
+  // Initial health, coach status & accounts boot + silent smart auto-sync once per session
   useEffect(() => {
     const controller = new AbortController();
     void fetchHealth(controller.signal);
     void fetchCoachStatus(controller.signal);
-    void refreshAccounts(controller.signal);
+    void refreshAccounts(controller.signal).then(() => {
+      if (controller.signal.aborted || autoSyncAttemptedRef.current) return;
+      autoSyncAttemptedRef.current = true;
+      void triggerAutoSync()
+        .then((res) => {
+          if (
+            !controller.signal.aborted &&
+            res.triggered_account_ids.length > 0
+          ) {
+            void refreshAccounts();
+          }
+        })
+        .catch(() => {
+          // Silent background convenience — never interrupt user with errors.
+        });
+    });
     return () => controller.abort();
   }, [fetchHealth, fetchCoachStatus, refreshAccounts]);
 
@@ -1870,6 +1888,7 @@ function AuthenticatedWorkspace({
       ) : activeTab === "overview" ? (
         <OverviewView
           account={account}
+          authMode={authMode}
           filters={overviewFilters}
           onFiltersChange={setOverviewFilters}
           data={overviewData}
@@ -1894,7 +1913,19 @@ function AuthenticatedWorkspace({
           onDrilldown={handleOverviewDrilldown}
           onOpenOpeningGuide={handleOpenOpeningGuideModal}
           onOpenStudyGuide={handleOpenPhaseGuideModal}
-          onPracticeTheme={handlePracticeTheme}
+          onPracticeTheme={(themeKey) => {
+            if (themeKey) {
+              handlePracticeTheme(themeKey);
+            } else {
+              handleSelectWorkspaceTab("train");
+            }
+          }}
+          onOpenGameAtPly={handleOpenGameAtPly}
+          onOpenAccountSettings={
+            authMode === "multiuser"
+              ? () => setAccountSettingsOpen(true)
+              : undefined
+          }
         />
       ) : activeTab === "study" ? (
         <StudyView

@@ -7,10 +7,17 @@ import {
   deleteUserByok,
   getErrorMessage,
   getUserAiSettings,
+  getUserPreferences,
   logoutAllDevices,
   saveUserByok,
+  sendTestWeeklyDigest,
+  updateUserPreferences,
 } from "../api/client";
-import type { AuthUserRead, UserAiSettingsResponse } from "../api/types";
+import type {
+  AuthUserRead,
+  UserAiSettingsResponse,
+  UserPreferencesResponse,
+} from "../api/types";
 
 interface AccountSettingsModalProps {
   open: boolean;
@@ -21,7 +28,17 @@ interface AccountSettingsModalProps {
   onByokChanged?: () => void;
 }
 
-type SettingsTab = "account" | "byok" | "privacy";
+type SettingsTab = "account" | "preferences" | "byok" | "privacy";
+
+const WEEKDAY_OPTIONS = [
+  { value: 0, label: "Monday (UTC)" },
+  { value: 1, label: "Tuesday (UTC)" },
+  { value: 2, label: "Wednesday (UTC)" },
+  { value: 3, label: "Thursday (UTC)" },
+  { value: 4, label: "Friday (UTC)" },
+  { value: 5, label: "Saturday (UTC)" },
+  { value: 6, label: "Sunday (UTC)" },
+];
 
 export function AccountSettingsModal({
   open,
@@ -61,10 +78,19 @@ export function AccountSettingsModal({
   const [byokMessage, setByokMessage] = useState<string | null>(null);
   const [byokError, setByokError] = useState<string | null>(null);
 
+  // Auto-sync & opt-in Weekly Digest email preferences (Spec 013)
+  const [prefs, setPrefs] = useState<UserPreferencesResponse | null>(null);
+  const [prefsBusy, setPrefsBusy] = useState(false);
+  const [prefsMessage, setPrefsMessage] = useState<string | null>(null);
+  const [prefsError, setPrefsError] = useState<string | null>(null);
+  const [testEmailBusy, setTestEmailBusy] = useState(false);
+
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     setAiLoading(true);
+    setPrefsMessage(null);
+    setPrefsError(null);
     getUserAiSettings(controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
@@ -79,8 +105,59 @@ export function AccountSettingsModal({
       .finally(() => {
         if (!controller.signal.aborted) setAiLoading(false);
       });
+    getUserPreferences(controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setPrefs(res);
+      })
+      .catch(() => {
+        // Handled quietly in tab UI
+      });
     return () => controller.abort();
   }, [open]);
+
+  async function handleUpdatePrefs(patch: {
+    auto_sync_enabled?: boolean;
+    weekly_digest_enabled?: boolean;
+    weekly_digest_day?: number;
+  }) {
+    if (prefsBusy) return;
+    setPrefsBusy(true);
+    setPrefsMessage(null);
+    setPrefsError(null);
+    try {
+      const updated = await updateUserPreferences(patch);
+      setPrefs(updated);
+      setPrefsMessage("Preferences saved.");
+    } catch (err) {
+      setPrefsError(getErrorMessage(err, "Could not update preferences."));
+    } finally {
+      setPrefsBusy(false);
+    }
+  }
+
+  async function handleSendTestDigest() {
+    if (testEmailBusy) return;
+    setTestEmailBusy(true);
+    setPrefsMessage(null);
+    setPrefsError(null);
+    try {
+      const res = await sendTestWeeklyDigest();
+      if (res.sent) {
+        setPrefsMessage(
+          `Test weekly brief sent to ${res.recipient || user?.email || "your email"}.`
+        );
+      } else {
+        setPrefsError(
+          res.error || "Could not send test digest email right now."
+        );
+      }
+    } catch (err) {
+      setPrefsError(getErrorMessage(err, "Could not send test digest email."));
+    } finally {
+      setTestEmailBusy(false);
+    }
+  }
 
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault();
@@ -214,6 +291,7 @@ export function AccountSettingsModal({
             {(
               [
                 ["account", "Account"],
+                ["preferences", "Sync & Digest"],
                 ["byok", "AI Coach (BYOK)"],
                 ["privacy", "Privacy"],
               ] as const
@@ -234,6 +312,136 @@ export function AccountSettingsModal({
               </button>
             ))}
           </div>
+
+          {tab === "preferences" && (
+            <div className="mt-4 space-y-5">
+              {/* Smart Auto-Sync preference */}
+              <div className="p-3.5 rounded-[5px] border border-[#272420] bg-[#141311] space-y-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-bold text-[#EFECE6]">
+                      Smart Auto-Sync on app open
+                    </h3>
+                    <p className="mt-1 text-xs text-[#8E887E] leading-relaxed">
+                      Quietly pulls new Chess.com and Lichess games when you
+                      open ChessCoach if your last sync was more than 6 hours
+                      ago.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    aria-label="Enable smart auto-sync on app open"
+                    checked={prefs?.auto_sync_enabled ?? true}
+                    disabled={prefsBusy || !prefs}
+                    onChange={(e) => {
+                      void handleUpdatePrefs({
+                        auto_sync_enabled: e.target.checked,
+                      });
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-[#C89B54] cursor-pointer shrink-0"
+                  />
+                </div>
+              </div>
+
+              {/* Opt-in Weekly Coaching Digest Email */}
+              <div className="p-3.5 rounded-[5px] border border-[#272420] bg-[#141311] space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-bold text-[#EFECE6]">
+                      Weekly Coaching Digest Email (opt-in)
+                    </h3>
+                    <p className="mt-1 text-xs text-[#8E887E] leading-relaxed">
+                      Receive a concise weekly progress summary (games played,
+                      per-platform rating change, accuracy trend, focus area,
+                      and due drills) sent to{" "}
+                      <span className="text-[#C9C3B8]">
+                        {prefs?.user_email || user?.email || "your email"}
+                      </span>
+                      .
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    aria-label="Enable weekly coaching digest email"
+                    checked={prefs?.weekly_digest_enabled ?? false}
+                    disabled={
+                      prefsBusy || !prefs || !prefs.email_digest_available
+                    }
+                    onChange={(e) => {
+                      void handleUpdatePrefs({
+                        weekly_digest_enabled: e.target.checked,
+                      });
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-[#C89B54] cursor-pointer shrink-0"
+                  />
+                </div>
+
+                {prefs?.email_digest_available && (
+                  <div className="pt-2 border-t border-[#22201C] flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor="weekly-digest-day"
+                        className="text-xs text-[#9A948A]"
+                      >
+                        Delivery day
+                      </label>
+                      <select
+                        id="weekly-digest-day"
+                        aria-label="Weekly digest delivery day"
+                        value={prefs.weekly_digest_day}
+                        disabled={prefsBusy}
+                        onChange={(e) => {
+                          void handleUpdatePrefs({
+                            weekly_digest_day: Number.parseInt(
+                              e.target.value,
+                              10
+                            ),
+                          });
+                        }}
+                        className="h-8 px-2 rounded-[4px] bg-[#1A1916] border border-[#322E28] focus:border-[#C89B54] text-xs text-[#EFECE6] focus:outline-none"
+                      >
+                        {WEEKDAY_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={testEmailBusy}
+                      onClick={() => {
+                        void handleSendTestDigest();
+                      }}
+                      className="h-8 px-3 rounded-[4px] bg-[#24211D] hover:bg-[#2F2B25] border border-[#34302A] text-xs font-semibold text-[#EFECE6] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      {testEmailBusy ? (
+                        <>
+                          <Loader2
+                            className="w-3.5 h-3.5 motion-safe:animate-spin"
+                            aria-hidden="true"
+                          />
+                          <span>Sending…</span>
+                        </>
+                      ) : (
+                        <span>Send test digest now</span>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {prefsMessage && (
+                <p className="text-xs text-[#7AB88F]">{prefsMessage}</p>
+              )}
+              {prefsError && (
+                <p role="alert" className="text-xs text-[#E39A9A]">
+                  {prefsError}
+                </p>
+              )}
+            </div>
+          )}
 
           {tab === "account" && (
             <div className="mt-4 space-y-6">

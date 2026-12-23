@@ -146,6 +146,10 @@ def create_app(
         max_requests=resolved_settings.interactive_rate_limit_per_min,
         window_sec=60,
     )
+    application.state.digest_test_rate_limiter = SlidingWindowRateLimiter(
+        max_requests=3,
+        window_sec=3600,
+    )
     application.state.email_sender = email_sender or build_email_sender(resolved_settings)
 
     # Starlette wraps middleware LIFO: register AuthMiddleware BEFORE CORSMiddleware

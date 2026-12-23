@@ -4,6 +4,7 @@ import type {
   OpeningFamilyPerformance,
   OpeningRepertoire,
   OverviewColorFilter,
+  OverviewFilterSlice,
   PlayerColor,
 } from "../../api/types";
 import {
@@ -11,15 +12,19 @@ import {
   formatPct,
   formatSignedDelta,
 } from "../../utils/format";
+import { RepertoireTreeView } from "./RepertoireTreeView";
 
 interface OpeningsSectionProps {
   openings: OpeningRepertoire;
   colorFilter: OverviewColorFilter;
+  overviewFilters?: OverviewFilterSlice;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
   onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
+  onOpenGameAtPly?: (gameId: number, ply: number) => void;
 }
 
 type OpeningSortMode = "recent" | "volume" | "weakest" | "strongest";
+type OpeningsSubTab = "families" | "tree";
 
 function sortOpenings(
   rows: OpeningFamilyPerformance[],
@@ -60,11 +65,14 @@ function sortOpenings(
 export function OpeningsSection({
   openings,
   colorFilter,
+  overviewFilters,
   onDrilldown,
   onOpenOpeningGuide,
+  onOpenGameAtPly,
 }: OpeningsSectionProps) {
   const [selectedSide, setSelectedSide] = useState<PlayerColor>("white");
   const [sortMode, setSortMode] = useState<OpeningSortMode>("recent");
+  const [subTab, setSubTab] = useState<OpeningsSubTab>("families");
 
   const activeSide: PlayerColor =
     colorFilter === "white"
@@ -94,6 +102,38 @@ export function OpeningsSection({
           >
             Openings
           </h2>
+
+          {/* Quiet subtab switcher: Families vs. Personal Repertoire Tree */}
+          <div
+            role="tablist"
+            aria-label="Openings view"
+            className="inline-flex items-center p-0.5 rounded-[5px] bg-[#161513] border border-[#25221E] text-xs"
+          >
+            {(
+              [
+                ["families", "Families"],
+                ["tree", "Repertoire Tree"],
+              ] as const
+            ).map(([key, label]) => {
+              const active = subTab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSubTab(key)}
+                  className={`px-2.5 py-1 rounded-[4px] transition-colors cursor-pointer ${
+                    active
+                      ? "bg-[#25221D] text-[#EFECE6] font-semibold"
+                      : "text-[#8E887E] hover:text-[#D5D0C7]"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
 
           {colorFilter === "both" ? (
             <div
@@ -127,26 +167,43 @@ export function OpeningsSection({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="overview-openings-sort" className="sr-only">
-            Sort openings
-          </label>
-          <select
-            id="overview-openings-sort"
-            aria-label="Sort openings"
-            value={sortMode}
-            onChange={(e) => setSortMode(e.target.value as OpeningSortMode)}
-            className="bg-transparent border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] hover:text-[#EFECE6] rounded-[5px] py-[4px] pl-[10px] text-xs text-[#D5D0C7] transition-colors"
-          >
-            <option value="recent">Played recently</option>
-            <option value="volume">Most played</option>
-            <option value="weakest">Lowest score</option>
-            <option value="strongest">Highest score</option>
-          </select>
-        </div>
+        {subTab === "families" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="overview-openings-sort" className="sr-only">
+              Sort openings
+            </label>
+            <select
+              id="overview-openings-sort"
+              aria-label="Sort openings"
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as OpeningSortMode)}
+              className="bg-transparent border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] hover:text-[#EFECE6] rounded-[5px] py-[4px] pl-[10px] text-xs text-[#D5D0C7] transition-colors"
+            >
+              <option value="recent">Played recently</option>
+              <option value="volume">Most played</option>
+              <option value="weakest">Lowest score</option>
+              <option value="strongest">Highest score</option>
+            </select>
+          </div>
+        )}
       </div>
 
-      {visibleRows.length === 0 ? (
+      {subTab === "tree" ? (
+        <RepertoireTreeView
+          color={activeSide}
+          overviewFilters={
+            overviewFilters ?? {
+              platform: "all",
+              time_class: "all",
+              color: colorFilter,
+              rated: "rated_only",
+              window: "last_30_games",
+              rating_time_class: null,
+            }
+          }
+          onOpenGameAtPly={onOpenGameAtPly}
+        />
+      ) : visibleRows.length === 0 ? (
         <p className="py-6 text-[13px] text-[#78726A]">
           No games as {activeSide === "white" ? "White" : "Black"} in this
           filter.

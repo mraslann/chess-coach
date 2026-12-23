@@ -1784,3 +1784,179 @@ export interface TrainingImpactResponse {
   themes: ThemeImpactItem[];
   suggested_themes: SuggestedTrainingTheme[];
 }
+
+// ---------------------------------------------------------------------------
+// Spec 013: Personal Opening Repertoire Tree, Auto-Sync & Weekly Digest
+// ---------------------------------------------------------------------------
+
+export type RepertoireRecencyFilter = "all" | "last_90_days" | "last_30_days";
+
+export interface UserPreferencesResponse {
+  auto_sync_enabled: boolean;
+  weekly_digest_enabled: boolean;
+  weekly_digest_day: number;
+  weekly_digest_last_sent_at: string | null;
+  email_digest_available: boolean;
+  user_email: string | null;
+}
+
+export interface UserPreferencesUpdateRequest {
+  auto_sync_enabled?: boolean;
+  weekly_digest_enabled?: boolean;
+  weekly_digest_day?: number;
+}
+
+export interface WeeklyDigestSendTestResponse {
+  sent: boolean;
+  provider: string;
+  recipient: string | null;
+  error: string | null;
+}
+
+export interface AutoSyncSkippedAccount {
+  account_id: number;
+  platform: string;
+  reason: string;
+}
+
+export interface AutoSyncResponse {
+  auto_sync_enabled: boolean;
+  triggered_account_ids: number[];
+  skipped: AutoSyncSkippedAccount[];
+}
+
+export interface RepertoireHistoryStep {
+  ply: number;
+  san: string;
+  uci: string;
+}
+
+export interface RepertoireMoveStat {
+  san: string;
+  uci: string;
+  games: number;
+  share_pct: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score_pct: number;
+  analyzed_games: number;
+  avg_eval_cp_player: number | null;
+  avg_win_prob_loss: number | null;
+  mistake_rate_pct: number | null;
+  best_move_san: string | null;
+  is_leak: boolean;
+}
+
+export interface RepertoirePositionRead {
+  fen: string;
+  turn: PlayerColor;
+  is_player_turn: boolean;
+  ply: number;
+  move_history: RepertoireHistoryStep[];
+  opening_name: string | null;
+  eco_code: string | null;
+  games_reaching_position: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score_pct: number | null;
+}
+
+export interface RepertoireLeakItem {
+  path_uci: string[];
+  path_san: string[];
+  ply_number: number;
+  played_san: string;
+  played_uci: string;
+  recommended_san: string | null;
+  games: number;
+  analyzed_games: number;
+  avg_win_prob_loss: number;
+  mistake_rate_pct: number;
+  score_pct: number;
+  opening_name: string | null;
+}
+
+export interface RepertoireSampleGame {
+  game_id: number;
+  platform: string;
+  played_at: string;
+  time_class: string;
+  opponent_username: string;
+  opponent_rating: number | null;
+  player_result: PlayerResult;
+  opening_name: string | null;
+  ply_at_position: number;
+}
+
+export interface RepertoireTreeResponse {
+  color: PlayerColor;
+  platform: PlatformFilter;
+  time_class: OverviewTimeClassFilter;
+  rated: OverviewRatedScope;
+  recency: RepertoireRecencyFilter;
+  total_matching_games: number;
+  position: RepertoirePositionRead;
+  moves: RepertoireMoveStat[];
+  recurring_leaks: RepertoireLeakItem[];
+  sample_games: RepertoireSampleGame[];
+}
+
+export interface WeeklyDigestPlatformRatingDelta {
+  platform: string;
+  time_class: string;
+  games_played: number;
+  current_rating: number;
+  delta: number | null;
+}
+
+export interface WeeklyDigestOpeningHighlight {
+  family_key: string;
+  display_name: string;
+  color: PlayerColor;
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score_pct: number;
+}
+
+export interface WeeklyDigestNotableGame {
+  game_id: number;
+  platform: string;
+  played_at: string;
+  opponent_username: string;
+  opponent_rating: number | null;
+  player_color: PlayerColor;
+  player_result: PlayerResult;
+  opening_name: string | null;
+  move_count?: number | null;
+  player_accuracy: number | null;
+}
+
+export interface WeeklyDigestResponse {
+  period_start: string;
+  period_end: string;
+  games_played: number;
+  prior_week_games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score_pct: number | null;
+  games_by_platform: Record<string, number>;
+  rating_deltas: WeeklyDigestPlatformRatingDelta[];
+  analyzed_games: number;
+  avg_accuracy: number | null;
+  prior_avg_accuracy: number | null;
+  accuracy_delta: number | null;
+  blunders_per_game: number | null;
+  bright_spot: string | null;
+  top_focus: string | null;
+  top_focus_theme_key: string | null;
+  best_opening: WeeklyDigestOpeningHighlight | null;
+  toughest_opening: WeeklyDigestOpeningHighlight | null;
+  due_drills_count: number;
+  mastered_this_week_count: number;
+  notable_game: WeeklyDigestNotableGame | null;
+}

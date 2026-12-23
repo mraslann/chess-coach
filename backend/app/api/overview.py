@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.analytics.habits_service import get_player_habits
 from app.analytics.overview_service import get_player_overview
+from app.analytics.repertoire_tree import (
+    InvalidRepertoirePathError,
+    get_repertoire_tree,
+)
+from app.analytics.weekly_digest import build_weekly_digest
 from app.api import get_current_user, get_db_session
 from app.models import User
 from app.schemas import (
@@ -15,8 +22,11 @@ from app.schemas import (
     OverviewResponse,
     PlatformFilter,
     RatedScope,
+    RepertoireRecencyFilter,
+    RepertoireTreeResponse,
     SpecificTimeClass,
     TimeClassFilter,
+    WeeklyDigestResponse,
     WindowType,
 )
 
@@ -65,3 +75,41 @@ def read_player_habits(
         window=window,
         platform=platform,
     )
+
+
+@router.get("/repertoire-tree", response_model=RepertoireTreeResponse)
+def read_repertoire_tree(
+    color: Literal["white", "black"] = Query(default="white"),
+    moves_uci: str | None = Query(default=None, max_length=256),
+    platform: PlatformFilter = Query(default="all"),
+    time_class: TimeClassFilter = Query(default="all"),
+    rated: RatedScope = Query(default="rated_only"),
+    recency: RepertoireRecencyFilter = Query(default="all"),
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> RepertoireTreeResponse:
+    parsed_moves = [m.strip() for m in (moves_uci or "").split(",") if m.strip()]
+    try:
+        return get_repertoire_tree(
+            db,
+            user_id=user.id,
+            color=color,
+            moves_uci=parsed_moves,
+            platform=platform,
+            time_class=time_class,
+            rated=rated,
+            recency=recency,
+        )
+    except InvalidRepertoirePathError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get("/weekly-digest", response_model=WeeklyDigestResponse)
+def read_weekly_digest(
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> WeeklyDigestResponse:
+    return build_weekly_digest(db, user_id=user.id)

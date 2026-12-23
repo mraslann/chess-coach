@@ -10,6 +10,7 @@ import type {
   AskCoachResponse,
   AskStudyCoachRequest,
   AuthStatusResponse,
+  AutoSyncResponse,
   BatchAnalysisScope,
   BatchEnqueueResponse,
   CoachingLevelProfile,
@@ -46,10 +47,15 @@ import type {
   OverviewCoachBriefStateResponse,
   OverviewFilterSlice,
   OverviewHabitsResponse,
+  OverviewRatedScope,
   OverviewResponse,
+  OverviewTimeClassFilter,
   PaginatedGamesResponse,
   PhaseStudyGuideDetail,
+  PlatformFilter,
   PlayerColor,
+  RepertoireRecencyFilter,
+  RepertoireTreeResponse,
   SparringStepRequest,
   SparringStepResponse,
   StudyGuideType,
@@ -60,6 +66,10 @@ import type {
   TrainingImpactResponse,
   TrainingQueueResponse,
   UserAiSettingsResponse,
+  UserPreferencesResponse,
+  UserPreferencesUpdateRequest,
+  WeeklyDigestResponse,
+  WeeklyDigestSendTestResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -1150,4 +1160,82 @@ export async function getTrainingImpact(
   return requestJson<TrainingImpactResponse>("/api/training/impact", {
     signal,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Spec 013: Repertoire Tree, Smart Auto-Sync, Preferences & Weekly Digest
+// ---------------------------------------------------------------------------
+
+export async function triggerAutoSync(): Promise<AutoSyncResponse> {
+  return requestJson<AutoSyncResponse>("/api/accounts/auto-sync", {
+    method: "POST",
+  });
+}
+
+export interface GetRepertoireTreeParams {
+  color: PlayerColor;
+  moves_uci?: string[];
+  platform?: PlatformFilter;
+  time_class?: OverviewTimeClassFilter;
+  rated?: OverviewRatedScope;
+  recency?: RepertoireRecencyFilter;
+  signal?: AbortSignal;
+}
+
+export async function getRepertoireTree({
+  color,
+  moves_uci = [],
+  platform = "all",
+  time_class = "all",
+  rated = "rated_only",
+  recency = "all",
+  signal,
+}: GetRepertoireTreeParams): Promise<RepertoireTreeResponse> {
+  const params = new URLSearchParams();
+  params.set("color", color);
+  if (moves_uci.length > 0) {
+    params.set("moves_uci", moves_uci.join(","));
+  }
+  if (platform !== "all") {
+    params.set("platform", platform);
+  }
+  params.set("time_class", time_class);
+  params.set("rated", rated);
+  params.set("recency", recency);
+  return requestJson<RepertoireTreeResponse>(
+    `/api/overview/repertoire-tree?${params.toString()}`,
+    { signal }
+  );
+}
+
+export async function getWeeklyDigest(
+  signal?: AbortSignal
+): Promise<WeeklyDigestResponse> {
+  return requestJson<WeeklyDigestResponse>("/api/overview/weekly-digest", {
+    signal,
+  });
+}
+
+export async function getUserPreferences(
+  signal?: AbortSignal
+): Promise<UserPreferencesResponse> {
+  return requestJson<UserPreferencesResponse>("/api/account/preferences", {
+    signal,
+  });
+}
+
+export async function updateUserPreferences(
+  payload: UserPreferencesUpdateRequest
+): Promise<UserPreferencesResponse> {
+  return requestJson<UserPreferencesResponse>("/api/account/preferences", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function sendTestWeeklyDigest(): Promise<WeeklyDigestSendTestResponse> {
+  return requestJson<WeeklyDigestSendTestResponse>(
+    "/api/account/weekly-digest/send-test",
+    { method: "POST" }
+  );
 }
