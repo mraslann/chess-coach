@@ -17,6 +17,7 @@ import type {
   CoachingLevelSetting,
   CoachingThreadListResponse,
   CoachingThreadRead,
+  CoachNextStepsResponse,
   CoachStatusResponse,
   DepthPreset,
   DirectInviteResponse,
@@ -54,6 +55,8 @@ import type {
   PhaseStudyGuideDetail,
   PlatformFilter,
   PlayerColor,
+  RepertoireDrillMode,
+  RepertoireDrillResponse,
   RepertoireRecencyFilter,
   RepertoireTreeResponse,
   SparringStepRequest,
@@ -62,6 +65,7 @@ import type {
   StudyHubResponse,
   SyncMode,
   SyncRun,
+  TablebaseLookupResponse,
   TrainingCategoryFilter,
   TrainingImpactResponse,
   TrainingQueueResponse,
@@ -1304,5 +1308,85 @@ export async function sendTestWeeklyDigest(): Promise<WeeklyDigestSendTestRespon
   return requestJson<WeeklyDigestSendTestResponse>(
     "/api/account/weekly-digest/send-test",
     { method: "POST" }
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Spec 016: Active Repertoire Trainer & 7-Piece Syzygy Tablebase
+// ---------------------------------------------------------------------------
+
+export interface GetRepertoireDrillParams {
+  color: PlayerColor;
+  moves_uci?: string[];
+  mode?: RepertoireDrillMode;
+  max_lines?: number;
+  platform?: PlatformFilter;
+  time_class?: OverviewTimeClassFilter;
+  rated?: OverviewRatedScope;
+  recency?: RepertoireRecencyFilter;
+  signal?: AbortSignal;
+}
+
+export async function getRepertoireDrill({
+  color,
+  moves_uci = [],
+  mode = "line",
+  max_lines = 6,
+  platform = "all",
+  time_class = "all",
+  rated = "rated_only",
+  recency = "all",
+  signal,
+}: GetRepertoireDrillParams): Promise<RepertoireDrillResponse> {
+  const params = new URLSearchParams();
+  params.set("color", color);
+  params.set("mode", mode);
+  params.set("max_lines", String(max_lines));
+  if (moves_uci.length > 0) {
+    params.set("moves_uci", moves_uci.join(","));
+  }
+  if (platform !== "all") {
+    params.set("platform", platform);
+  }
+  params.set("time_class", time_class);
+  params.set("rated", rated);
+  params.set("recency", recency);
+  return requestJson<RepertoireDrillResponse>(
+    `/api/overview/repertoire-drill?${params.toString()}`,
+    { signal }
+  );
+}
+
+export async function getTablebaseLookup(
+  fen: string,
+  signal?: AbortSignal
+): Promise<TablebaseLookupResponse> {
+  const params = new URLSearchParams();
+  params.set("fen", fen);
+  return requestJson<TablebaseLookupResponse>(
+    `/api/analysis/tablebase?${params.toString()}`,
+    { signal }
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Spec 017: Trend-Driven Coach Next Steps
+// ---------------------------------------------------------------------------
+
+export async function getCoachNextSteps(
+  filters: OverviewFilterSlice,
+  signal?: AbortSignal
+): Promise<CoachNextStepsResponse> {
+  const params = new URLSearchParams();
+  if (filters.platform && filters.platform !== "all") {
+    params.set("platform", filters.platform);
+  }
+  params.set("time_class", filters.time_class);
+  params.set("color", filters.color);
+  params.set("rated", filters.rated);
+  params.set("window", filters.window);
+  return cachedGetJson<CoachNextStepsResponse>(
+    `/api/overview/next-steps?${params.toString()}`,
+    signal
   );
 }

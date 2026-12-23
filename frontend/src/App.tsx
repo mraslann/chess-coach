@@ -43,6 +43,7 @@ import {
   type BatchAnalysisScope,
   type CoachingBand,
   type CoachingLevelSetting,
+  type CoachNavigationAction,
   type CoachStatusResponse,
   type DepthPreset,
   type GameDetail,
@@ -65,6 +66,8 @@ import type { LiveDrillCoachContext } from "./components/coach/FloatingCoachDraw
 import type { OnboardingPlatform } from "./components/OnboardingView";
 import type { LiveStudyCoachContext } from "./components/study/InteractiveStudyBoard";
 import type { StudyModalTarget } from "./components/study/StudyGuideModal";
+import { hasSeenAppIntro, markAppIntroSeen } from "./components/AppIntroModal";
+import type { RepertoireJumpTarget } from "./components/overview/OpeningsSection";
 import { TopStudioBar } from "./components/TopStudioBar";
 import type { LabSeedPosition } from "./components/train/AnalysisLabView";
 import type { DrillCoachTarget } from "./components/train/DrillBoardStage";
@@ -72,6 +75,11 @@ import type { DrillCoachTarget } from "./components/train/DrillBoardStage";
 const AccountSettingsModal = lazy(() =>
   import("./components/AccountSettingsModal").then((m) => ({
     default: m.AccountSettingsModal,
+  }))
+);
+const AppIntroModal = lazy(() =>
+  import("./components/AppIntroModal").then((m) => ({
+    default: m.AppIntroModal,
   }))
 );
 const AdminConsoleModal = lazy(() =>
@@ -148,6 +156,7 @@ import {
   countActiveFilters,
   isDateRangeInvalid,
   isSyncStatusActive,
+  STANDARD_START_FEN,
 } from "./utils/format";
 import {
   setLiveDrillCoach,
@@ -252,6 +261,9 @@ function AuthenticatedWorkspace({
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
   const [adminConsoleOpen, setAdminConsoleOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [appIntroOpen, setAppIntroOpen] = useState(false);
+  const [repertoireTarget, setRepertoireTarget] =
+    useState<RepertoireJumpTarget | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [coachStatus, setCoachStatus] = useState<CoachStatusResponse | null>(
@@ -1699,6 +1711,114 @@ function AuthenticatedWorkspace({
     [commitNavHistory, clearDrillCoachState]
   );
 
+  const introUserKey = authUser?.id
+    ? `u-${authUser.id}`
+    : account?.normalized_username || "local";
+
+  useEffect(() => {
+    if (!account) return;
+    if (!hasSeenAppIntro(introUserKey)) {
+      setAppIntroOpen(true);
+    }
+  }, [account, introUserKey]);
+
+  const handleCloseAppIntro = useCallback(() => {
+    markAppIntroSeen(introUserKey);
+    setAppIntroOpen(false);
+  }, [introUserKey]);
+
+  const handleCoachNavigationAction = useCallback(
+    (action: CoachNavigationAction) => {
+      switch (action.kind) {
+        case "train_theme": {
+          if (action.theme_key && action.theme_key !== "all") {
+            handlePracticeTheme(action.theme_key);
+          } else {
+            handleSelectWorkspaceTab("train");
+          }
+          break;
+        }
+        case "repertoire_tree": {
+          const targetColor = action.color === "black" ? "black" : "white";
+          setRepertoireTarget({
+            color: targetColor,
+            movesUci: action.moves_uci ?? [],
+            nonce: Date.now(),
+          });
+          setActiveTab("overview");
+          setOverviewSection("openings");
+          commitNavHistory(
+            {
+              ...navStateRef.current,
+              tab: "overview",
+              section: "openings",
+            },
+            "push"
+          );
+          break;
+        }
+        case "study_guide": {
+          if (action.study_slug) {
+            handleOpenStudyGuideInTab("all", action.study_slug);
+          } else {
+            handleSelectWorkspaceTab("study");
+          }
+          break;
+        }
+        case "opening_guide": {
+          if (action.opening_family_key) {
+            handleOpenOpeningGuideModal(
+              action.opening_family_key,
+              action.color === "black" ? "black" : "white"
+            );
+          } else {
+            handleSelectWorkspaceTab("study");
+          }
+          break;
+        }
+        case "games_drilldown": {
+          if (action.drilldown) {
+            handleOverviewDrilldown(action.drilldown);
+          } else {
+            handleSelectWorkspaceTab("games");
+          }
+          break;
+        }
+        case "overview_section": {
+          const sec = action.overview_section ?? "summary";
+          setActiveTab("overview");
+          setOverviewSection(sec);
+          commitNavHistory(
+            {
+              ...navStateRef.current,
+              tab: "overview",
+              section: sec,
+            },
+            "push"
+          );
+          break;
+        }
+        case "analyze": {
+          handleSelectWorkspaceTab("analyze");
+          break;
+        }
+        case "analyze_batch": {
+          void handleEnqueueBatchAnalysis("latest_50");
+          break;
+        }
+      }
+    },
+    [
+      commitNavHistory,
+      handleEnqueueBatchAnalysis,
+      handleOpenOpeningGuideModal,
+      handleOpenStudyGuideInTab,
+      handleOverviewDrilldown,
+      handlePracticeTheme,
+      handleSelectWorkspaceTab,
+    ]
+  );
+
   const handleSelectOverviewSection = useCallback(
     (nextSection: OverviewSectionTab) => {
       if (
@@ -1944,6 +2064,7 @@ function AuthenticatedWorkspace({
         onOpenAccountSettings={() => setAccountSettingsOpen(true)}
         onOpenAdminConsole={() => setAdminConsoleOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenAppGuide={() => setAppIntroOpen(true)}
         onSignOut={onSignOut}
       />
 
@@ -2049,6 +2170,11 @@ function AuthenticatedWorkspace({
             }
           }}
           onOpenGameAtPly={handleOpenGameAtPly}
+          onOpenInAnalyze={(movesUci, label) => {
+            handleOpenInLab(STANDARD_START_FEN, movesUci, label);
+          }}
+          onNavigateCoachAction={handleCoachNavigationAction}
+          repertoireTarget={repertoireTarget}
           onOpenAccountSettings={
             authMode === "multiuser"
               ? () => setAccountSettingsOpen(true)
@@ -2199,7 +2325,13 @@ function AuthenticatedWorkspace({
           onOpenChange={setCoachDrawerOpen}
           coachStatus={coachStatus}
           onDrilldown={handleOverviewDrilldown}
+          onNavigateCoachAction={handleCoachNavigationAction}
         />
+      )}
+
+      {/* Newcomer Welcome & App Guide Modal */}
+      {account && appIntroOpen && (
+        <AppIntroModal open={appIntroOpen} onClose={handleCloseAppIntro} />
       )}
 
       {/* Keyboard Shortcuts Cheat Sheet (`?`) */}

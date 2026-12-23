@@ -178,6 +178,42 @@ export function OnboardingView({
               : "Uses Chess.com's public read-only API. Independent tool, not affiliated with Chess.com."}
           </p>
         </form>
+
+        {/* Quiet newcomer overview of what unlocks */}
+        <div className="mt-7 pt-5 border-t border-[#23201C] space-y-2.5 text-xs">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-[#8E887E]">
+            Inside your study workspace
+          </div>
+          <ul className="space-y-2 text-[#9A948A] leading-relaxed">
+            <li className="flex items-start gap-2">
+              <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-[#C89B54] shrink-0" />
+              <span>
+                <strong className="text-[#D6D1C7] font-medium">
+                  Overview &amp; Repertoire Tree
+                </strong>{" "}
+                — spot rating trends, recurring habits, and opening leaks.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-[#C89B54] shrink-0" />
+              <span>
+                <strong className="text-[#D6D1C7] font-medium">
+                  Games, Study &amp; Train
+                </strong>{" "}
+                — Stockfish + AI review, lessons, and spaced-repetition drills
+                built from your own mistakes.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-[#C89B54] shrink-0" />
+              <span>
+                <strong className="text-[#D6D1C7] font-medium">Analyze</strong>{" "}
+                — visual board editor, 7-piece Syzygy tablebases, and Practice
+                vs. Stockfish.
+              </span>
+            </li>
+          </ul>
+        </div>
       </div>
     </main>
   );

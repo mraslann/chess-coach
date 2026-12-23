@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type {
   GameDrilldownDescriptor,
   OpeningFamilyPerformance,
@@ -14,13 +14,21 @@ import {
 } from "../../utils/format";
 import { RepertoireTreeView } from "./RepertoireTreeView";
 
+export interface RepertoireJumpTarget {
+  color: PlayerColor;
+  movesUci: string[];
+  nonce: number;
+}
+
 interface OpeningsSectionProps {
   openings: OpeningRepertoire;
   colorFilter: OverviewColorFilter;
   overviewFilters?: OverviewFilterSlice;
+  repertoireTarget?: RepertoireJumpTarget | null;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
   onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
   onOpenGameAtPly?: (gameId: number, ply: number) => void;
+  onOpenInAnalyze?: (movesUci: string[], label?: string) => void;
 }
 
 type OpeningSortMode = "recent" | "volume" | "weakest" | "strongest";
@@ -66,13 +74,21 @@ export function OpeningsSection({
   openings,
   colorFilter,
   overviewFilters,
+  repertoireTarget = null,
   onDrilldown,
   onOpenOpeningGuide,
   onOpenGameAtPly,
+  onOpenInAnalyze,
 }: OpeningsSectionProps) {
   const [selectedSide, setSelectedSide] = useState<PlayerColor>("white");
   const [sortMode, setSortMode] = useState<OpeningSortMode>("recent");
   const [subTab, setSubTab] = useState<OpeningsSubTab>("families");
+
+  useEffect(() => {
+    if (!repertoireTarget) return;
+    setSelectedSide(repertoireTarget.color);
+    setSubTab("tree");
+  }, [repertoireTarget]);
 
   const activeSide: PlayerColor =
     colorFilter === "white"
@@ -201,7 +217,13 @@ export function OpeningsSection({
               rating_time_class: null,
             }
           }
+          initialMovesUci={
+            repertoireTarget && repertoireTarget.color === activeSide
+              ? repertoireTarget.movesUci
+              : undefined
+          }
           onOpenGameAtPly={onOpenGameAtPly}
+          onOpenInAnalyze={onOpenInAnalyze}
         />
       ) : visibleRows.length === 0 ? (
         <p className="py-6 text-[13px] text-[#78726A]">

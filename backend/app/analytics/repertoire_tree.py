@@ -24,6 +24,10 @@ from app.models import Game, GamePly, utc_now
 from app.schemas import (
     PlatformFilter,
     RatedScope,
+    RepertoireDrillLine,
+    RepertoireDrillModeLiteral,
+    RepertoireDrillResponse,
+    RepertoireDrillStep,
     RepertoireHistoryStep,
     RepertoireLeakItem,
     RepertoireMoveStat,
@@ -636,4 +640,502 @@ def get_repertoire_tree(
         moves=moves_out,
         recurring_leaks=slice_index.recurring_leaks,
         sample_games=pos_agg.sample_games,
+    )
+
+
+def _get_or_build_slice_index(
+    db: Session,
+    *,
+    user_id: int,
+    color: Literal["white", "black"],
+    platform: PlatformFilter = "all",
+    time_class: TimeClassFilter = "all",
+    rated: RatedScope = "rated_only",
+    recency: RepertoireRecencyFilter = "all",
+    now: datetime | None = None,
+) -> _RepertoireSliceIndex | None:
+    current_time = now or utc_now()
+    slice_filters: list[object] = [
+        Game.user_id == user_id,
+        Game.player_color == color,
+        Game.initial_fen.is_(None),
+    ]
+    if platform != "all":
+        slice_filters.append(Game.platform == platform)
+    if time_class != "all":
+        slice_filters.append(Game.time_class == time_class)
+    if rated == "rated_only":
+        slice_filters.append(Game.rated.is_(True))
+    if recency == "last_30_days":
+        slice_filters.append(Game.played_at >= current_time - timedelta(days=30))
+    elif recency == "last_90_days":
+        slice_filters.append(Game.played_at >= current_time - timedelta(days=90))
+
+    fp = db.execute(
+        select(
+            func.count(Game.id).label("cnt"),
+            func.max(Game.id).label("max_id"),
+            func.sum(case((Game.analysis_status == "analyzed", 1), else_=0)).label("an_cnt"),
+        ).where(*slice_filters)  # type: ignore[arg-type]
+    ).one()
+
+    total_cnt = int(fp.cnt or 0)
+    if total_cnt == 0:
+        return None
+
+    bind = db.get_bind()
+    db_url_key = str(getattr(bind, "url", ""))
+    cache_key = (
+        db_url_key,
+        user_id,
+        color,
+        platform,
+        time_class,
+        rated,
+        recency,
+        total_cnt,
+        int(fp.max_id or 0),
+        int(fp.an_cnt or 0),
+    )
+
+    with _CACHE_LOCK:
+        cached = _SLICE_INDEX_CACHE.get(cache_key)
+        if cached is not None:
+            _SLICE_INDEX_CACHE.move_to_end(cache_key)
+            return cached
+
+    slice_index = _build_slice_index(db, color=color, slice_filters=slice_filters)
+    with _CACHE_LOCK:
+        _SLICE_INDEX_CACHE[cache_key] = slice_index
+        _SLICE_INDEX_CACHE.move_to_end(cache_key)
+        while len(_SLICE_INDEX_CACHE) > _MAX_CACHED_SLICES:
+            _SLICE_INDEX_CACHE.popitem(last=False)
+    return slice_index
+
+
+def _move_is_leak(m_agg: _MoveAgg) -> bool:
+    avg_wp_loss = (
+        round(m_agg.wp_loss_sum / m_agg.wp_loss_count, 1)
+        if m_agg.wp_loss_count > 0
+        else None
+    )
+    mistake_rate = (
+        round((m_agg.mistake_count / m_agg.analyzed_games) * 100.0, 1)
+        if m_agg.analyzed_games > 0
+        else None
+    )
+    return bool(
+        m_agg.games >= LEAK_MIN_GAMES
+        and m_agg.analyzed_games >= LEAK_MIN_ANALYZED_GAMES
+        and (
+            (avg_wp_loss is not None and avg_wp_loss >= LEAK_MIN_AVG_WP_LOSS)
+            or (mistake_rate is not None and mistake_rate >= LEAK_MIN_MISTAKE_RATE_PCT)
+        )
+    )
+
+
+def _san_to_uci(board: chess.Board, san: str | None) -> tuple[str, str] | None:
+    if not san:
+        return None
+    try:
+        move = board.parse_san(san.strip())
+        return move.uci(), board.san(move)
+    except ValueError:
+        return None
+
+
+def _pick_player_drill_step(
+    board: chess.Board,
+    pos_agg: _PosAgg,
+    ply: int,
+) -> RepertoireDrillStep | None:
+    """Build a player decision checkpoint from archived moves & Stockfish recommendations."""
+    if not pos_agg.moves:
+        return None
+
+    sorted_moves = sorted(pos_agg.moves.values(), key=lambda m: (-m.games, m.uci))
+    healthy_moves: list[_MoveAgg] = []
+    leak_moves: list[_MoveAgg] = []
+    for m_agg in sorted_moves:
+        if _move_is_leak(m_agg):
+            leak_moves.append(m_agg)
+        else:
+            healthy_moves.append(m_agg)
+
+    primary_leak = leak_moves[0] if leak_moves else None
+    avoid_uci: str | None = None
+    avoid_san: str | None = None
+    avoid_games: int | None = None
+    avoid_avg_wp_loss: float | None = None
+    recommended_pair: tuple[str, str] | None = None
+
+    if primary_leak is not None:
+        avoid_uci = primary_leak.uci
+        avoid_san = primary_leak.san
+        avoid_games = primary_leak.games
+        if primary_leak.wp_loss_count > 0:
+            avoid_avg_wp_loss = round(
+                primary_leak.wp_loss_sum / primary_leak.wp_loss_count, 1
+            )
+        top_rec_san = (
+            primary_leak.best_move_counter.most_common(1)[0][0]
+            if primary_leak.best_move_counter
+            else None
+        )
+        recommended_pair = _san_to_uci(board, top_rec_san)
+
+    # Collect acceptable healthy moves (and Stockfish recommendation if valid)
+    acceptable_pairs: list[tuple[str, str]] = []
+    seen_ucis: set[str] = set()
+
+    if recommended_pair is not None and recommended_pair[0] != avoid_uci:
+        acceptable_pairs.append(recommended_pair)
+        seen_ucis.add(recommended_pair[0])
+
+    # Sort healthy moves by score & game weight
+    def _healthy_rank(m: _MoveAgg) -> tuple[float, int]:
+        score = (m.wins + 0.5 * m.draws) / max(1, m.games)
+        avg_wp = (m.wp_loss_sum / m.wp_loss_count) if m.wp_loss_count > 0 else 4.0
+        return (avg_wp - score * 4.0, -m.games)
+
+    for m_agg in sorted(healthy_moves, key=_healthy_rank):
+        if m_agg.uci in seen_ucis:
+            continue
+        try:
+            mv = chess.Move.from_uci(m_agg.uci)
+            if mv in board.legal_moves:
+                acceptable_pairs.append((m_agg.uci, board.san(mv)))
+                seen_ucis.add(m_agg.uci)
+        except ValueError:
+            continue
+
+    # Also include engine's top recommended move from the most-played healthy move
+    if healthy_moves and healthy_moves[0].best_move_counter:
+        rec = _san_to_uci(board, healthy_moves[0].best_move_counter.most_common(1)[0][0])
+        if rec is not None and rec[0] not in seen_ucis and rec[0] != avoid_uci:
+            acceptable_pairs.append(rec)
+            seen_ucis.add(rec[0])
+
+    if not acceptable_pairs:
+        return None
+
+    target_uci, target_san = acceptable_pairs[0]
+    note: str | None = None
+    if avoid_san is not None and avoid_games is not None:
+        wp_text = f" (−{avoid_avg_wp_loss:.1f}% wp)" if avoid_avg_wp_loss is not None else ""
+        note = (
+            f"Recurring leak: you played {avoid_san} in {avoid_games} games{wp_text}. "
+            f"Try {target_san}."
+        )
+    else:
+        played = pos_agg.moves.get(target_uci)
+        if played is not None:
+            score_pct = round(((played.wins + 0.5 * played.draws) / played.games) * 100.0)
+            note = f"Your repertoire move ({played.games} games, {score_pct}% score)."
+
+    return RepertoireDrillStep(
+        ply=ply,
+        fen_before=board.fen(),
+        actor="player",
+        move_uci=target_uci,
+        move_san=target_san,
+        acceptable_ucis=[u for u, _ in acceptable_pairs],
+        acceptable_sans=[s for _, s in acceptable_pairs],
+        avoid_uci=avoid_uci,
+        avoid_san=avoid_san,
+        avoid_games=avoid_games,
+        avoid_avg_wp_loss=avoid_avg_wp_loss,
+        games_count=pos_agg.games,
+        note=note,
+    )
+
+
+def build_repertoire_drill(
+    db: Session,
+    *,
+    user_id: int,
+    color: Literal["white", "black"],
+    moves_uci: list[str] | None = None,
+    mode: RepertoireDrillModeLiteral = "line",
+    max_lines: int = 6,
+    platform: PlatformFilter = "all",
+    time_class: TimeClassFilter = "all",
+    rated: RatedScope = "rated_only",
+    recency: RepertoireRecencyFilter = "all",
+    now: datetime | None = None,
+) -> RepertoireDrillResponse:
+    """Build curated active repertoire drill lines from the user's cached opening tree."""
+    clamped_max = max(1, min(12, max_lines))
+    prefix_board, prefix_history = parse_repertoire_path(moves_uci or [])
+    prefix_uci = [step.uci for step in prefix_history]
+    prefix_san = [step.san for step in prefix_history]
+
+    slice_index = _get_or_build_slice_index(
+        db,
+        user_id=user_id,
+        color=color,
+        platform=platform,
+        time_class=time_class,
+        rated=rated,
+        recency=recency,
+        now=now,
+    )
+    if slice_index is None:
+        return RepertoireDrillResponse(
+            color=color,
+            mode=mode,
+            platform=platform,
+            time_class=time_class,
+            rated=rated,
+            recency=recency,
+            total_matching_games=0,
+            lines=[],
+        )
+
+    lines_out: list[RepertoireDrillLine] = []
+
+    if mode == "leaks":
+        for idx, leak in enumerate(slice_index.recurring_leaks):
+            if len(lines_out) >= clamped_max:
+                break
+            if prefix_uci and leak.path_uci[: len(prefix_uci)] != prefix_uci:
+                continue
+            try:
+                leak_board, leak_hist = parse_repertoire_path(leak.path_uci)
+            except InvalidRepertoirePathError:
+                continue
+            target_pair = _san_to_uci(leak_board, leak.recommended_san)
+            pos_agg = slice_index.positions.get(normalize_fen_key(leak_board.fen()))
+            acceptable_pairs: list[tuple[str, str]] = []
+            seen: set[str] = set()
+            if target_pair is not None and target_pair[0] != leak.played_uci:
+                acceptable_pairs.append(target_pair)
+                seen.add(target_pair[0])
+            if pos_agg is not None:
+                for m_agg in sorted(pos_agg.moves.values(), key=lambda m: (-m.games, m.uci)):
+                    if m_agg.uci == leak.played_uci or m_agg.uci in seen or _move_is_leak(m_agg):
+                        continue
+                    try:
+                        mv = chess.Move.from_uci(m_agg.uci)
+                        if mv in leak_board.legal_moves:
+                            acceptable_pairs.append((m_agg.uci, leak_board.san(mv)))
+                            seen.add(m_agg.uci)
+                    except ValueError:
+                        continue
+            if not acceptable_pairs:
+                continue
+
+            # Start 1 opponent ply earlier so the opponent visibly plays their setup move!
+            setup_len = max(0, len(leak.path_uci) - 1)
+            setup_board, setup_hist = parse_repertoire_path(leak.path_uci[:setup_len])
+            steps: list[RepertoireDrillStep] = []
+            if setup_len < len(leak.path_uci):
+                opp_uci = leak.path_uci[setup_len]
+                opp_san = leak.path_san[setup_len]
+                steps.append(
+                    RepertoireDrillStep(
+                        ply=setup_len + 1,
+                        fen_before=setup_board.fen(),
+                        actor="opponent",
+                        move_uci=opp_uci,
+                        move_san=opp_san,
+                        games_count=leak.games,
+                        note=f"Opponent plays {opp_san}",
+                    )
+                )
+            steps.append(
+                RepertoireDrillStep(
+                    ply=len(leak.path_uci) + 1,
+                    fen_before=leak_board.fen(),
+                    actor="player",
+                    move_uci=acceptable_pairs[0][0],
+                    move_san=acceptable_pairs[0][1],
+                    acceptable_ucis=[u for u, _ in acceptable_pairs],
+                    acceptable_sans=[s for _, s in acceptable_pairs],
+                    avoid_uci=leak.played_uci,
+                    avoid_san=leak.played_san,
+                    avoid_games=leak.games,
+                    avoid_avg_wp_loss=leak.avg_win_prob_loss,
+                    games_count=leak.games,
+                    note=(
+                        f"You played {leak.played_san} in {leak.games} games "
+                        f"(−{leak.avg_win_prob_loss:.1f}% wp). Find {acceptable_pairs[0][1]}."
+                    ),
+                )
+            )
+            title = (
+                f"Fix leak · avoid {leak.played_san}"
+                if not leak.opening_name
+                else f"{leak.opening_name} · avoid {leak.played_san}"
+            )
+            lines_out.append(
+                RepertoireDrillLine(
+                    id=f"leak-{idx}-{leak.played_uci}-{len(leak_hist)}",
+                    title=title,
+                    opening_name=leak.opening_name,
+                    eco_code=None,
+                    is_leak_drill=True,
+                    setup_moves_uci=[s.uci for s in setup_hist],
+                    setup_moves_san=[s.san for s in setup_hist],
+                    steps=steps,
+                )
+            )
+        return RepertoireDrillResponse(
+            color=color,
+            mode="leaks",
+            platform=platform,
+            time_class=time_class,
+            rated=rated,
+            recency=recency,
+            total_matching_games=slice_index.total_matching_games,
+            lines=lines_out,
+        )
+
+    # mode == "line": expand realistic opponent branches starting at prefix_board
+    max_player_turns = 3
+    seen_signatures: set[tuple[str, ...]] = set()
+
+    def _expand(
+        board: chess.Board,
+        steps_so_far: list[RepertoireDrillStep],
+        player_turns_done: int,
+        branch_budget: int,
+    ) -> None:
+        if len(lines_out) >= clamped_max:
+            return
+        cur_ply = len(prefix_uci) + len(steps_so_far) + 1
+        if player_turns_done >= max_player_turns or cur_ply > MAX_REPERTOIRE_PLY:
+            _finalize_line(board, steps_so_far)
+            return
+
+        pos_agg = slice_index.positions.get(normalize_fen_key(board.fen()))
+        if pos_agg is None or not pos_agg.moves:
+            _finalize_line(board, steps_so_far)
+            return
+
+        turn_color: Literal["white", "black"] = "white" if board.turn == chess.WHITE else "black"
+        is_player_turn = turn_color == color
+
+        if is_player_turn:
+            p_step = _pick_player_drill_step(board, pos_agg, cur_ply)
+            if p_step is None:
+                _finalize_line(board, steps_so_far)
+                return
+            next_board = board.copy(stack=False)
+            try:
+                next_board.push(chess.Move.from_uci(p_step.move_uci))
+            except ValueError:
+                _finalize_line(board, steps_so_far)
+                return
+            _expand(
+                next_board,
+                steps_so_far + [p_step],
+                player_turns_done + 1,
+                branch_budget,
+            )
+            return
+
+        # Opponent turn: branch across top frequent opponent replies
+        opp_moves = sorted(pos_agg.moves.values(), key=lambda m: (-m.games, m.uci))
+        total_opp = max(1, sum(m.games for m in opp_moves))
+        fanout = min(branch_budget, len(opp_moves))
+        expanded_any = False
+        for opp_agg in opp_moves[:fanout]:
+            if len(lines_out) >= clamped_max:
+                break
+            try:
+                mv = chess.Move.from_uci(opp_agg.uci)
+                if mv not in board.legal_moves:
+                    continue
+                san = board.san(mv)
+            except ValueError:
+                continue
+            share_pct = round((opp_agg.games / total_opp) * 100.0)
+            opp_step = RepertoireDrillStep(
+                ply=cur_ply,
+                fen_before=board.fen(),
+                actor="opponent",
+                move_uci=opp_agg.uci,
+                move_san=san,
+                games_count=opp_agg.games,
+                note=f"Opponent plays {san} ({opp_agg.games} games, {share_pct}%)",
+            )
+            next_board = board.copy(stack=False)
+            next_board.push(mv)
+            expanded_any = True
+            # Keep deeper branching tighter so we get distinct lines without explosion
+            _expand(
+                next_board,
+                steps_so_far + [opp_step],
+                player_turns_done,
+                max(1, branch_budget - 1),
+            )
+        if not expanded_any:
+            _finalize_line(board, steps_so_far)
+
+    def _finalize_line(
+        end_board: chess.Board,
+        steps_so_far: list[RepertoireDrillStep],
+    ) -> None:
+        if len(lines_out) >= clamped_max:
+            return
+        # Trim trailing opponent moves so every line ends on a player checkpoint
+        trimmed = list(steps_so_far)
+        while trimmed and trimmed[-1].actor == "opponent":
+            trimmed.pop()
+        if not any(s.actor == "player" for s in trimmed):
+            return
+        sig = tuple(s.move_uci for s in trimmed)
+        if sig in seen_signatures:
+            return
+        seen_signatures.add(sig)
+
+        pos_agg = slice_index.positions.get(normalize_fen_key(end_board.fen()))
+        opening_name: str | None = None
+        eco_code: str | None = None
+        if pos_agg is not None and pos_agg.opening_counter:
+            opening_name, eco_code = pos_agg.opening_counter.most_common(1)[0][0]
+        elif prefix_history:
+            p_agg = slice_index.positions.get(normalize_fen_key(prefix_board.fen()))
+            if p_agg is not None and p_agg.opening_counter:
+                opening_name, eco_code = p_agg.opening_counter.most_common(1)[0][0]
+
+        has_leak = any(s.avoid_uci is not None for s in trimmed)
+        first_opp = next((s for s in trimmed if s.actor == "opponent"), None)
+        first_player = next((s for s in trimmed if s.actor == "player"), None)
+        if first_opp is not None:
+            move_tag = f"vs. {first_opp.move_san}"
+        elif first_player is not None:
+            move_tag = f"Move {(first_player.ply + 1) // 2}"
+        else:
+            move_tag = "Line"
+        title = f"{opening_name} · {move_tag}" if opening_name else f"Repertoire line · {move_tag}"
+
+        lines_out.append(
+            RepertoireDrillLine(
+                id=f"line-{len(lines_out) + 1}-{'-'.join(sig[:3])}",
+                title=title,
+                opening_name=opening_name,
+                eco_code=eco_code,
+                is_leak_drill=has_leak,
+                setup_moves_uci=list(prefix_uci),
+                setup_moves_san=list(prefix_san),
+                steps=trimmed,
+            )
+        )
+
+    _expand(prefix_board.copy(stack=False), [], 0, 3)
+
+    # Sort leak-fixing lines first while preserving frequency order otherwise
+    lines_out.sort(key=lambda ln: (0 if ln.is_leak_drill else 1))
+
+    return RepertoireDrillResponse(
+        color=color,
+        mode="line",
+        platform=platform,
+        time_class=time_class,
+        rated=rated,
+        recency=recency,
+        total_matching_games=slice_index.total_matching_games,
+        lines=lines_out,
     )

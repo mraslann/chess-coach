@@ -8,6 +8,7 @@ import {
 } from "../../api/client";
 import type {
   CoachingThreadRead,
+  CoachNavigationAction,
   CoachStatusResponse,
   GameDrilldownDescriptor,
   OverviewCoachBriefRead,
@@ -29,6 +30,7 @@ interface OverviewCoachBriefProps {
   onAnalyzeLatest50: () => Promise<void>;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
   onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
+  onNavigateCoachAction?: (action: CoachNavigationAction) => void;
 }
 
 function canonicalSliceKey(filters: OverviewFilterSlice): string {
@@ -73,6 +75,7 @@ export function OverviewCoachBrief({
   onAnalyzeLatest50,
   onDrilldown,
   onOpenOpeningGuide,
+  onNavigateCoachAction,
 }: OverviewCoachBriefProps) {
   const sliceKey = canonicalSliceKey(filters);
   const configured = Boolean(coachStatus?.configured);
@@ -446,16 +449,29 @@ export function OverviewCoachBrief({
                           {p.summary}
                         </p>
                       </div>
-                      {p.drilldown && (
-                        <button
-                          type="button"
-                          onClick={() => onDrilldown(p.drilldown!)}
-                          className="text-xs text-[#C89B54] hover:underline shrink-0 tabular cursor-pointer"
-                        >
-                          Inspect {formatNumber(p.drilldown.expected_count)}{" "}
-                          games
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                        {p.navigation_action && onNavigateCoachAction && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigateCoachAction(p.navigation_action!)
+                            }
+                            className="text-[12px] px-2.5 py-1 rounded-[4px] border border-[#C89B54]/50 bg-[#C89B54]/10 hover:bg-[#C89B54]/18 text-[#EFECE6] transition-colors cursor-pointer"
+                          >
+                            {p.navigation_action.label} →
+                          </button>
+                        )}
+                        {p.drilldown && (
+                          <button
+                            type="button"
+                            onClick={() => onDrilldown(p.drilldown!)}
+                            className="text-xs text-[#C89B54] hover:underline shrink-0 tabular cursor-pointer"
+                          >
+                            Inspect {formatNumber(p.drilldown.expected_count)}{" "}
+                            games
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -520,8 +536,23 @@ export function OverviewCoachBrief({
                         </span>
                         <p className="whitespace-pre-line">{m.content}</p>
                         {(m.attachments.book_lines.length > 0 ||
-                          m.attachments.drilldowns.length > 0) && (
+                          m.attachments.drilldowns.length > 0 ||
+                          (m.attachments.navigation_actions?.length ?? 0) >
+                            0) && (
                           <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            {(m.attachments.navigation_actions ?? []).map(
+                              (nav, idx) =>
+                                onNavigateCoachAction ? (
+                                  <button
+                                    key={`onav-${m.id}-${idx}`}
+                                    type="button"
+                                    onClick={() => onNavigateCoachAction(nav)}
+                                    className="text-[12px] px-2.5 py-1 rounded-[4px] border border-[#C89B54]/50 bg-[#C89B54]/10 hover:bg-[#C89B54]/20 text-[#EFECE6] transition-colors cursor-pointer"
+                                  >
+                                    {nav.label} →
+                                  </button>
+                                ) : null
+                            )}
                             {m.attachments.book_lines.map((bl, idx) => (
                               <button
                                 key={`obl-${m.id}-${idx}`}

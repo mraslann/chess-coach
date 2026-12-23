@@ -9,15 +9,18 @@ import chess
 
 from app.coaching.clock_diagnostics import format_human_move_label
 from app.coaching.opening_book import get_opening_book_catalog
+from app.coaching.study_catalog import get_study_guide_catalog
 from app.engine.interactive_evaluator import PositionValidationError, build_validated_board
 from app.schemas import (
     CoachingMessageAttachments,
+    CoachNavigationAction,
     GameDrilldownDescriptor,
     VerificationAuditSummary,
     VerifiedBookLineAttachment,
     VerifiedMoveCitation,
     VerifiedVariationAttachment,
 )
+from app.training.themes import resolve_theme_info
 
 
 @dataclass
@@ -464,6 +467,124 @@ def match_verified_drilldown(
     return None
 
 
+_VALID_OVERVIEW_SECTIONS = frozenset({"summary", "openings", "performance", "habits", "coach"})
+
+
+def verify_navigation_action(
+    *,
+    raw_item: Any,
+    allowed_drilldowns: list[GameDrilldownDescriptor] | None = None,
+    counter: VerificationCounter | None = None,
+) -> CoachNavigationAction | None:
+    """Strictly validate an LLM-proposed in-app navigation target against real routes/catalogs."""
+    if not isinstance(raw_item, dict):
+        return None
+    kind = str(raw_item.get("kind") or "").strip().lower()
+    raw_label = str(raw_item.get("label") or "").strip()[:80]
+
+    if kind == "study_guide":
+        slug = str(raw_item.get("study_slug") or "").strip().lower()
+        guide = get_study_guide_catalog().get_by_slug(slug)
+        if guide is None:
+            return None
+        return CoachNavigationAction(
+            kind="study_guide",
+            label=raw_label or f"Study · {guide.title}",
+            study_slug=guide.slug,
+        )
+
+    if kind == "opening_guide":
+        fam = str(raw_item.get("opening_family_key") or "").strip().lower()
+        color = str(raw_item.get("color") or "white").strip().lower()
+        if color not in {"white", "black"}:
+            color = "white"
+        entry = get_opening_book_catalog().get_by_family_key(fam)
+        if entry is None:
+            return None
+        return CoachNavigationAction(
+            kind="opening_guide",
+            label=raw_label or f"Study · {entry.name}",
+            opening_family_key=entry.family_key,
+            color="white" if color == "white" else "black",
+        )
+
+    if kind == "train_theme":
+        theme_key = str(raw_item.get("theme_key") or "all").strip().lower()
+        if theme_key == "all" or not theme_key:
+            return CoachNavigationAction(
+                kind="train_theme",
+                label=raw_label or "Open Train queue",
+                theme_key="all",
+            )
+        info = resolve_theme_info(theme_key)
+        # Only accept recognized motifs/categories (resolve_theme_info falls back to title-case)
+        if not info.theme_key:
+            return None
+        return CoachNavigationAction(
+            kind="train_theme",
+            label=raw_label or f"Train · {info.label}",
+            theme_key=info.theme_key,
+        )
+
+    if kind == "repertoire_tree":
+        color = str(raw_item.get("color") or "white").strip().lower()
+        if color not in {"white", "black"}:
+            color = "white"
+        raw_moves = raw_item.get("moves_uci") or []
+        valid_moves: list[str] = []
+        if isinstance(raw_moves, list):
+            board = chess.Board()
+            for tok in raw_moves[:16]:
+                uci = str(tok or "").strip().lower()
+                try:
+                    mv = chess.Move.from_uci(uci)
+                    if mv in board.legal_moves:
+                        board.push(mv)
+                        valid_moves.append(uci)
+                    else:
+                        break
+                except ValueError:
+                    break
+        return CoachNavigationAction(
+            kind="repertoire_tree",
+            label=raw_label or f"Open {color.title()} Repertoire Tree",
+            color="white" if color == "white" else "black",
+            moves_uci=valid_moves,
+        )
+
+    if kind == "overview_section":
+        section = str(raw_item.get("overview_section") or "").strip().lower()
+        if section not in _VALID_OVERVIEW_SECTIONS:
+            return None
+        return CoachNavigationAction(
+            kind="overview_section",
+            label=raw_label or f"Open Overview · {section.title()}",
+            overview_section=section,  # type: ignore[arg-type]
+        )
+
+    if kind == "analyze":
+        return CoachNavigationAction(
+            kind="analyze",
+            label=raw_label or "Open Analyze studio",
+        )
+
+    if kind == "games_drilldown":
+        dd = match_verified_drilldown(
+            raw_drilldown=raw_item.get("drilldown"),
+            allowed_drilldowns=allowed_drilldowns or [],
+            counter=counter or VerificationCounter(),
+        )
+        if dd is None:
+            return None
+        return CoachNavigationAction(
+            kind="games_drilldown",
+            label=raw_label or f"Review {dd.expected_count} games",
+            drilldown=dd,
+        )
+
+    return None
+
+
 def verify_qa_attachments(
     *,
     raw_attachments: dict[str, Any],
@@ -479,6 +600,7 @@ def verify_qa_attachments(
     verified_cites: list[VerifiedMoveCitation] = []
     verified_books: list[VerifiedBookLineAttachment] = []
     verified_dds: list[GameDrilldownDescriptor] = []
+    verified_navs: list[CoachNavigationAction] = []
 
     for item in raw_attachments.get("variations") or []:
         if isinstance(item, dict):
@@ -519,12 +641,33 @@ def verify_qa_attachments(
         if dd is not None:
             verified_dds.append(dd)
 
+    seen_nav: set[tuple[str, str]] = set()
+    for item in raw_attachments.get("navigation_actions") or []:
+        nav = verify_navigation_action(
+            raw_item=item,
+            allowed_drilldowns=allowed_drilldowns,
+            counter=counter,
+        )
+        if nav is not None:
+            key = (
+                nav.kind,
+                nav.study_slug
+                or nav.theme_key
+                or nav.opening_family_key
+                or nav.overview_section
+                or nav.label,
+            )
+            if key not in seen_nav:
+                seen_nav.add(key)
+                verified_navs.append(nav)
+
     return (
         CoachingMessageAttachments(
             variations=verified_vars[:4],
             move_citations=verified_cites[:6],
             book_lines=verified_books[:4],
             drilldowns=verified_dds[:4],
+            navigation_actions=verified_navs[:3],
         ),
         counter,
     )

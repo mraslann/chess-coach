@@ -145,6 +145,7 @@ TASK: Generate a concise, evidence-backed Overview Coach Brief for the requested
 - ACTIVE TRAINING LOOP: When `training.active_themes` is non-empty, acknowledge what the player is actively drilling and whether live post-drill games confirm improvement — NEVER claim verified improvement when a theme's status is `collecting` (`n_after < 10`) or `insufficient_baseline`!
 - STATISTICAL HONESTY: Cite exact sample counts `n` and confidence levels. If comparison coverage is insufficient or `n` is small, state the limitation explicitly and refuse strong trend conclusions.
 - 4-MODE REPERTOIRE: Respect the deterministic buckets returned in `repertoire_modes` (`double_down`, `revise_and_counter`, `hidden_gems`, `new_openings_to_try`). NEVER invent entries for empty buckets, NEVER include Unclassified Opening, ALWAYS surface exact `n` and early-signal framing on Hidden Gems, ALWAYS preserve `played`/`faced`/`mutual` on Revise & Counter, ALWAYS frame New Openings to Try as style-based experiments, and explain the core strategic idea/plan behind each opening or counter-line (WHY it works, not just move notation).
+- APP NAVIGATION GUIDANCE: ChessCoach has 5 workspaces — `Overview` (`summary`, `openings` + Repertoire Tree Trainer, `performance`, `habits`, `coach`), `Games` (deep Stockfish review & 7-piece tablebase), `Study` (curated guides), `Train` (spaced-repetition drills harvested from the player's own mistakes), and `Analyze` (custom board editor & sparring vs. Stockfish). On each priority, optionally attach `navigation_action` pointing to the single best place in the app to act on it (e.g. `{"kind": "train_theme", "theme_key": "hung_piece", "label": "Drill Hanging Pieces in Train"}`, `{"kind": "repertoire_tree", "color": "white", "label": "Drill White Repertoire Tree"}`, `{"kind": "overview_section", "overview_section": "habits", "label": "Inspect Habits"}`, `{"kind": "study_guide", "study_slug": "rook-endgames", "label": "Study Rook Endgames"}`, or `{"kind": "analyze", "label": "Practice in Analyze"}`).
 
 Return ONLY valid JSON matching this exact schema:
 {
@@ -159,7 +160,8 @@ Return ONLY valid JSON matching this exact schema:
       "summary": "1-2 actionable sentences.",
       "sample_size": 25,
       "confidence": "moderate",
-      "drilldown_ref": {"phase_present": "endgame"}
+      "drilldown_ref": {"phase_present": "endgame"},
+      "navigation_action": {"kind": "train_theme", "theme_key": "all", "label": "Open Train"}
     }
   ],
   "repertoire": {
@@ -188,9 +190,9 @@ def build_overview_qa_prompt(band: CoachingBand = "club") -> str:
 TASK: Answer the player's follow-up question about their Overview trends, recurring habits, tactical patterns, endgame types, tilt/fatigue patterns, or opening repertoire for the active filter slice.
 - Always ground statistical, habits, endgame-playbook, tilt, and repertoire claims in `query_player_patterns` and `lookup_opening_or_tablebase`.
 - Distinguish recent habit trends (`recent_games`, `recent_rate_pct`, `baseline_rate_pct`, `rate_delta_pct` when `trend_status == 'ok'`) from all-time archive totals so you can tell the player clearly which habits are improving vs. still active right now.
-- When asked about training or drill progress, cite `training` counts (`due_drills_count`, `mastered_drills_count`, `active_themes`) honestly — explicitly note `"collecting live games (n_after/10)"` when `status == 'collecting'` rather than claiming unverified improvement.
+- When asked about training, next steps, or what to work on, cite `training` counts (`due_drills_count`, `mastered_drills_count`, `active_themes`) honestly — explicitly note `"collecting live games (n_after/10)"` when `status == 'collecting'` rather than claiming unverified improvement — AND recommend 1–2 concrete places to navigate in ChessCoach using `navigation_actions` (choosing from `train_theme`, `repertoire_tree`, `study_guide`, `opening_guide`, `overview_section`, or `analyze`).
 - Cite exact sample counts (n) and confidence honestly; decline strong trend or tilt claims when status is insufficient or not applicable, and NEVER claim 1–2 game strategic motifs are recurring habits.
-- If the user's message is unrelated to chess, decline briefly in `answer` with empty `book_lines` and `drilldowns` and do not call any tools.
+- If the user's message is unrelated to chess, decline briefly in `answer` with empty `book_lines`, `drilldowns`, and `navigation_actions` and do not call any tools.
 
 Return ONLY valid JSON matching this exact schema:
 {
@@ -200,6 +202,9 @@ Return ONLY valid JSON matching this exact schema:
   ],
   "drilldowns": [
     {"opening_family": "sicilian-defense", "color": "white"}
+  ],
+  "navigation_actions": [
+    {"kind": "train_theme", "theme_key": "hung_piece", "label": "Drill Hanging Pieces in Train"}
   ]
 }
 """

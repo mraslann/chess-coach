@@ -59,6 +59,7 @@ interface TopStudioBarProps {
   onOpenAccountSettings?: () => void;
   onOpenAdminConsole?: () => void;
   onOpenShortcuts?: () => void;
+  onOpenAppGuide?: () => void;
   onSignOut?: () => Promise<void> | void;
 }
 
@@ -169,6 +170,7 @@ export const TopStudioBar = memo(function TopStudioBar({
   onOpenAccountSettings,
   onOpenAdminConsole,
   onOpenShortcuts,
+  onOpenAppGuide,
   onSignOut,
 }: TopStudioBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
@@ -323,6 +325,7 @@ export const TopStudioBar = memo(function TopStudioBar({
                   <button
                     key={tabKey}
                     type="button"
+                    data-tour-target={`tab-${tabKey}`}
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => onSelectTab(tabKey)}
                     className={`relative h-full px-1.5 sm:px-3 text-[12.5px] font-semibold transition-colors flex items-center whitespace-nowrap cursor-pointer ${
@@ -781,9 +784,21 @@ export const TopStudioBar = memo(function TopStudioBar({
                     </select>
                   </div>
 
-                  {/* Shortcuts, Account settings, Admin console & Sign out */}
-                  {(onOpenShortcuts || authMode !== "local") && (
+                  {/* App guide, Shortcuts, Account settings, Admin console & Sign out */}
+                  {(onOpenAppGuide || onOpenShortcuts || authMode !== "local") && (
                     <div className="p-1.5 border-b border-[#272420] space-y-0.5">
+                      {onOpenAppGuide && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountOpen(false);
+                            onOpenAppGuide();
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#D6D1C7] hover:text-[#EFECE6] hover:bg-[#24221E] transition-colors cursor-pointer"
+                        >
+                          App guide
+                        </button>
+                      )}
                       {onOpenShortcuts && (
                         <button
                           type="button"

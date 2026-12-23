@@ -14,6 +14,7 @@ import {
 import type {
   CoachingMessageRead,
   CoachingThreadRead,
+  CoachNavigationAction,
   CoachStatusResponse,
   GameDetail,
   GameDrilldownDescriptor,
@@ -62,6 +63,7 @@ interface FloatingCoachDrawerProps {
   onOpenChange?: (open: boolean) => void;
   coachStatus: CoachStatusResponse | null;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
+  onNavigateCoachAction?: (action: CoachNavigationAction) => void;
 }
 
 function canonicalSliceKey(filters: OverviewFilterSlice): string {
@@ -276,6 +278,7 @@ export function FloatingCoachDrawer({
   onOpenChange,
   coachStatus,
   onDrilldown,
+  onNavigateCoachAction,
 }: FloatingCoachDrawerProps) {
   const storeSnap = useLiveCoachSnapshot();
   const liveGame =
@@ -646,6 +649,7 @@ export function FloatingCoachDrawer({
           onClick={() => setOpen(true)}
           aria-label="Open floating Ask coach drawer"
           data-floating-coach-launcher="true"
+          data-tour-target="ask-coach"
           className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:right-[calc(1.25rem+env(safe-area-inset-right,0px))] z-[45] h-11 px-4 rounded-full bg-[#191714] hover:bg-[#23201C] border border-[#C89B54]/50 hover:border-[#C89B54]/80 text-[#EFECE6] shadow-[0_10px_28px_rgba(0,0,0,0.6)] inline-flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer"
         >
           <MessageSquare
@@ -761,6 +765,8 @@ export function FloatingCoachDrawer({
                       const variations = msg.attachments?.variations ?? [];
                       const drilldowns = msg.attachments?.drilldowns ?? [];
                       const bookLines = msg.attachments?.book_lines ?? [];
+                      const navActions =
+                        msg.attachments?.navigation_actions ?? [];
 
                       return (
                         <div
@@ -784,7 +790,8 @@ export function FloatingCoachDrawer({
                             (citations.length > 0 ||
                               variations.length > 0 ||
                               drilldowns.length > 0 ||
-                              bookLines.length > 0) && (
+                              bookLines.length > 0 ||
+                              navActions.length > 0) && (
                               <div className="mt-2.5 pt-2 border-t border-[#221F1B] flex flex-wrap gap-1.5">
                                 {isGameMode &&
                                   liveGame &&
@@ -831,6 +838,21 @@ export function FloatingCoachDrawer({
                                       Play: {v.label}
                                     </button>
                                   ))}
+                                {navActions.map((nav, idx) =>
+                                  onNavigateCoachAction ? (
+                                    <button
+                                      key={`nav-${msg.id}-${idx}`}
+                                      type="button"
+                                      onClick={() => {
+                                        onNavigateCoachAction(nav);
+                                        setOpen(false);
+                                      }}
+                                      className="px-2 py-0.5 rounded-[4px] bg-[#241E15] hover:bg-[#2F261A] border border-[#C89B54]/55 text-[11.5px] font-medium text-[#EFECE6] transition-colors cursor-pointer"
+                                    >
+                                      {nav.label} →
+                                    </button>
+                                  ) : null
+                                )}
                                 {drilldowns.map((dd, idx) => (
                                   <button
                                     key={`dd-${msg.id}-${idx}`}

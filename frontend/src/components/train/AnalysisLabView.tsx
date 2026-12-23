@@ -29,12 +29,14 @@ import {
   type PromotionPiece,
 } from "../../workbench/chessRules";
 import { buildLabPgn, parseLabInput } from "../../workbench/labPgn";
+import { BoardSetupEditor } from "../board/BoardSetupEditor";
 import { ChessBoard } from "../board/ChessBoard";
 import { PromotionPicker } from "../board/PromotionPicker";
 import { EvalBar } from "../EvalBar";
 import { PageHeader, WorkspacePageShell } from "../PageHeader";
 import type { LiveStudyCoachContext } from "../study/InteractiveStudyBoard";
 import { EngineLinesStrip } from "../workbench/EngineLinesStrip";
+import { TablebasePanel } from "../workbench/TablebasePanel";
 import { SparringOverlay } from "./SparringOverlay";
 
 export interface LabSeedPosition {
@@ -134,6 +136,7 @@ export function AnalysisLabView({
   const [evalNonce, setEvalNonce] = useState<number>(0);
 
   const [loaderOpen, setLoaderOpen] = useState<boolean>(false);
+  const [editorOpen, setEditorOpen] = useState<boolean>(false);
   const [loaderText, setLoaderText] = useState<string>("");
   const [loaderError, setLoaderError] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState<boolean>(false);
@@ -547,7 +550,24 @@ export function AnalysisLabView({
               )}
               <button
                 type="button"
-                onClick={() => setLoaderOpen((v) => !v)}
+                onClick={() => {
+                  setEditorOpen((v) => !v);
+                  setLoaderOpen(false);
+                }}
+                className={`h-8 px-3 rounded-[4px] border text-[12.5px] font-medium transition-colors cursor-pointer ${
+                  editorOpen
+                    ? "border-[#C89B54]/60 bg-[#211C15] text-[#EFECE6]"
+                    : "border-[#2D2923] hover:border-[#423C34] bg-[#171613] hover:bg-[#1E1C18] text-[#D6D1C7] hover:text-[#EFECE6]"
+                }`}
+              >
+                {editorOpen ? "Close editor" : "Set up position"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoaderOpen((v) => !v);
+                  setEditorOpen(false);
+                }}
                 className={`h-8 px-3 rounded-[4px] border text-[12.5px] font-medium transition-colors cursor-pointer ${
                   loaderOpen
                     ? "border-[#C89B54]/60 bg-[#211C15] text-[#EFECE6]"
@@ -695,6 +715,20 @@ export function AnalysisLabView({
               setSyncVersion((v) => v + 1);
             }}
           />
+        ) : editorOpen ? (
+          <BoardSetupEditor
+            initialFen={activeFen}
+            orientation={orientation}
+            onApply={(customFen) => {
+              setRootFen(customFen);
+              setMoves([]);
+              setPlyIndex(0);
+              setPositionLabel("Custom position");
+              setEditorOpen(false);
+              setSyncVersion((v) => v + 1);
+            }}
+            onCancel={() => setEditorOpen(false)}
+          />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,540px)_minmax(0,1fr)] gap-8 xl:gap-11 items-start">
             {/* Left: Calm Hero Board + Eval Bar + Quiet Transport */}
@@ -840,6 +874,11 @@ export function AnalysisLabView({
                     setEvalNonce((n) => n + 1);
                   }}
                   onPreviewPv={handlePreviewPv}
+                />
+                <TablebasePanel
+                  fen={activeFen}
+                  sideToMove={legality.turnColor}
+                  onPlayMove={(_uci, san) => handlePreviewPv([san], 0)}
                 />
               </div>
 

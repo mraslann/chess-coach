@@ -47,6 +47,7 @@ from app.coaching.verifier import (
     match_verified_drilldown,
     verify_book_line_attachment,
     verify_move_citation,
+    verify_navigation_action,
     verify_qa_attachments,
     verify_study_variation_attachment,
     verify_variation_attachment,
@@ -75,6 +76,7 @@ from app.schemas import (
     CoachingMessageAttachments,
     CoachingMessageRead,
     CoachingThreadRead,
+    CoachNavigationAction,
     ColorFilter,
     GameCoachingReviewPayload,
     GameCoachingReviewRead,
@@ -587,6 +589,37 @@ def _assemble_verified_overview_brief(
                     dd = exact[0] if exact else opening_matches[0]
                 else:
                     dd = opening_matches[0]
+        nav_action = verify_navigation_action(
+            raw_item=item.get("navigation_action"),
+            allowed_drilldowns=allowed_drilldowns,
+            counter=counter,
+        )
+        if nav_action is None:
+            if category == "opening":
+                nav_action = CoachNavigationAction(
+                    kind="repertoire_tree",
+                    label="Open Repertoire Tree",
+                    color=dd.color if dd and dd.color in {"white", "black"} else "white",
+                )
+            elif dd is not None and dd.tactical_motif:
+                nav_action = CoachNavigationAction(
+                    kind="train_theme",
+                    label="Drill this motif in Train",
+                    theme_key=dd.tactical_motif,
+                )
+            elif dd is not None and dd.strategic_motif:
+                nav_action = CoachNavigationAction(
+                    kind="train_theme",
+                    label="Drill this habit in Train",
+                    theme_key=dd.strategic_motif,
+                )
+            elif category in {"endgame", "conversion"}:
+                nav_action = CoachNavigationAction(
+                    kind="overview_section",
+                    label="Inspect Endgame Habits",
+                    overview_section="habits",
+                )
+
         raw_conf = item.get("confidence")
         conf = raw_conf if raw_conf in {"insufficient", "low", "moderate", "high"} else None
         raw_n = item.get("sample_size")
@@ -601,6 +634,7 @@ def _assemble_verified_overview_brief(
                 sample_size=sample_size,
                 confidence=conf,
                 drilldown=dd,
+                navigation_action=nav_action,
             )
         )
 

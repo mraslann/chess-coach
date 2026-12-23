@@ -110,6 +110,7 @@ import { EvalBar } from "./EvalBar";
 import { GameQuizPanel } from "./train/GameQuizPanel";
 import { SparringOverlay } from "./train/SparringOverlay";
 import { EngineLinesStrip } from "./workbench/EngineLinesStrip";
+import { TablebasePanel } from "./workbench/TablebasePanel";
 import { PhaseBreakdown } from "./workbench/PhaseBreakdown";
 import { VariationScoresheet } from "./workbench/VariationScoresheet";
 import { WorkbenchCharts } from "./workbench/WorkbenchCharts";
@@ -2546,6 +2547,13 @@ export function BoardStage({
                 canEvaluateOnDemand={canEvaluateOnDemand}
                 onEvaluateOnDemand={handleEvaluateOnDemand}
                 onPreviewPv={handlePreviewPvFromCurrent}
+              />
+
+              <TablebasePanel
+                fen={boardSnapshot.fen}
+                sideToMove={legality.turnColor}
+                onPlayMove={(_uci, san) => handlePreviewPvFromCurrent([san], 0)}
+                className="px-0.5"
               />
 
               {/* Scoresheet Header + Variation Actions + Contextual Analysis Control */}

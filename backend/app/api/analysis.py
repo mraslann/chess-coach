@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.analysis.queue import (
@@ -25,6 +25,7 @@ from app.engine.interactive_evaluator import (
     InteractivePositionEvaluator,
     PositionValidationError,
 )
+from app.engine.tablebase import InvalidTablebaseFenError, lookup_tablebase
 from app.models import User
 from app.schemas import (
     AnalysisSettingsUpdateRequest,
@@ -35,6 +36,7 @@ from app.schemas import (
     EnqueueGameAnalysisResponse,
     EvaluatePositionRequest,
     EvaluatePositionResponse,
+    TablebaseLookupResponse,
 )
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
@@ -147,3 +149,22 @@ async def evaluate_position_endpoint(
     if result is None:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     return result
+
+
+@router.get("/tablebase", response_model=TablebaseLookupResponse)
+async def get_tablebase_lookup(
+    fen: str = Query(..., min_length=8, max_length=128),
+    _user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+) -> TablebaseLookupResponse:
+    """Query 7-piece Syzygy Endgame Tablebase (Lichess public API, LRU cached)."""
+    try:
+        return await lookup_tablebase(
+            fen,
+            user_agent=settings.chesscom_user_agent or "ChessCoach/0.1",
+        )
+    except InvalidTablebaseFenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from None

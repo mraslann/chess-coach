@@ -8,6 +8,7 @@ import {
 import type {
   AnalysisStatus,
   AuthMode,
+  CoachNavigationAction,
   CoachStatusResponse,
   GameDrilldownDescriptor,
   LinkedAccountSummary,
@@ -30,10 +31,14 @@ import { CoachSetupPrompt } from "../coach/CoachSetupPrompt";
 import { OverviewCoachBrief } from "../coach/OverviewCoachBrief";
 import { WorkspacePageShell } from "../PageHeader";
 import { ArchiveTrendsSection } from "./ArchiveTrendsSection";
+import { CoachNextStepsStrip } from "./CoachNextStepsStrip";
 import { EngineTrendsSection } from "./EngineTrendsSection";
 import { HabitsView } from "./HabitsView";
 import { KeySignalsSection } from "./KeySignalsSection";
-import { OpeningsSection } from "./OpeningsSection";
+import {
+  OpeningsSection,
+  type RepertoireJumpTarget,
+} from "./OpeningsSection";
 import { RatingTrajectoryChart } from "./RatingTrajectoryChart";
 import { WeeklyDigestModal } from "./WeeklyDigestModal";
 
@@ -62,6 +67,9 @@ interface OverviewViewProps {
   onOpenStudyGuide?: (slug: string) => void;
   onPracticeTheme?: (themeKey: string) => void;
   onOpenGameAtPly?: (gameId: number, ply: number) => void;
+  onOpenInAnalyze?: (movesUci: string[], label?: string) => void;
+  onNavigateCoachAction?: (action: CoachNavigationAction) => void;
+  repertoireTarget?: RepertoireJumpTarget | null;
   onOpenAccountSettings?: () => void;
 }
 
@@ -151,6 +159,9 @@ export function OverviewView({
   onOpenStudyGuide,
   onPracticeTheme,
   onOpenGameAtPly,
+  onOpenInAnalyze,
+  onNavigateCoachAction,
+  repertoireTarget = null,
   onOpenAccountSettings,
 }: OverviewViewProps) {
   const [weeklyBriefOpen, setWeeklyBriefOpen] = useState(false);
@@ -689,6 +700,14 @@ export function OverviewView({
 
             {sectionTab === "summary" && (
               <>
+                {onNavigateCoachAction && (
+                  <CoachNextStepsStrip
+                    filters={filters}
+                    partition={data.partition}
+                    onNavigateAction={onNavigateCoachAction}
+                  />
+                )}
+
                 {/* ABOVE THE FOLD: Rating & Record Left | Notable Shifts Right */}
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 pt-7 pb-10 border-b border-[#23201C]">
                   <div className="lg:col-span-8 min-w-0">
@@ -725,9 +744,11 @@ export function OverviewView({
                 openings={data.archive.openings}
                 colorFilter={filters.color}
                 overviewFilters={filters}
+                repertoireTarget={repertoireTarget}
                 onDrilldown={onDrilldown}
                 onOpenOpeningGuide={onOpenOpeningGuide}
                 onOpenGameAtPly={onOpenGameAtPly}
+                onOpenInAnalyze={onOpenInAnalyze}
               />
             )}
 
@@ -774,6 +795,7 @@ export function OverviewView({
                   onAnalyzeLatest50={onAnalyzeLatest50}
                   onDrilldown={onDrilldown}
                   onOpenOpeningGuide={onOpenOpeningGuide}
+                  onNavigateCoachAction={onNavigateCoachAction}
                 />
               ) : (
                 <section aria-label="Coach brief" className="pt-7">

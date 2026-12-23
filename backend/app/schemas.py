@@ -1075,11 +1075,36 @@ class GenerateGameReviewRequest(BaseModel):
     force_refresh: bool = False
 
 
+CoachNavigationKindLiteral = Literal[
+    "train_theme",
+    "repertoire_tree",
+    "study_guide",
+    "opening_guide",
+    "games_drilldown",
+    "overview_section",
+    "analyze",
+    "analyze_batch",
+]
+
+
+class CoachNavigationAction(BaseModel):
+    kind: CoachNavigationKindLiteral
+    label: str
+    theme_key: str | None = None
+    study_slug: str | None = None
+    opening_family_key: str | None = None
+    color: Literal["white", "black"] | None = None
+    moves_uci: list[str] = Field(default_factory=list)
+    overview_section: Literal["summary", "openings", "performance", "habits", "coach"] | None = None
+    drilldown: GameDrilldownDescriptor | None = None
+
+
 class CoachingMessageAttachments(BaseModel):
     variations: list[VerifiedVariationAttachment] = Field(default_factory=list)
     move_citations: list[VerifiedMoveCitation] = Field(default_factory=list)
     book_lines: list[VerifiedBookLineAttachment] = Field(default_factory=list)
     drilldowns: list[GameDrilldownDescriptor] = Field(default_factory=list)
+    navigation_actions: list[CoachNavigationAction] = Field(default_factory=list)
 
 
 class CoachingMessageRead(BaseModel):
@@ -1139,6 +1164,7 @@ class OverviewPriorityItem(BaseModel):
     sample_size: int | None = None
     confidence: ConfidenceLevel | None = None
     drilldown: GameDrilldownDescriptor | None = None
+    navigation_action: CoachNavigationAction | None = None
 
 
 class RepertoireRecommendationItem(BaseModel):
@@ -2034,3 +2060,106 @@ class WeeklyDigestResponse(BaseModel):
     due_drills_count: int = 0
     mastered_this_week_count: int = 0
     notable_game: WeeklyDigestNotableGame | None = None
+
+
+# ---------------------------------------------------------------------------
+# Spec 016: Active Repertoire Trainer & 7-Piece Syzygy Tablebase schemas
+# ---------------------------------------------------------------------------
+
+TablebaseCategoryLiteral = Literal[
+    "win",
+    "maybe-win",
+    "cursed-win",
+    "draw",
+    "blessed-loss",
+    "maybe-loss",
+    "loss",
+    "unknown",
+]
+
+
+class TablebaseMoveRead(BaseModel):
+    uci: str
+    san: str
+    category: TablebaseCategoryLiteral
+    dtz: int | None = None
+    dtm: int | None = None
+    zeroing: bool = False
+    checkmate: bool = False
+    stalemate: bool = False
+    insufficient_material: bool = False
+
+
+class TablebaseLookupResponse(BaseModel):
+    fen: str
+    eligible: bool
+    available: bool
+    piece_count: int
+    reason: str | None = None
+    category: TablebaseCategoryLiteral | None = None
+    dtz: int | None = None
+    dtm: int | None = None
+    checkmate: bool = False
+    stalemate: bool = False
+    insufficient_material: bool = False
+    moves: list[TablebaseMoveRead] = Field(default_factory=list)
+
+
+RepertoireDrillModeLiteral = Literal["line", "leaks"]
+
+
+class RepertoireDrillStep(BaseModel):
+    ply: int
+    fen_before: str
+    actor: Literal["opponent", "player"]
+    move_uci: str
+    move_san: str
+    acceptable_ucis: list[str] = Field(default_factory=list)
+    acceptable_sans: list[str] = Field(default_factory=list)
+    avoid_uci: str | None = None
+    avoid_san: str | None = None
+    avoid_games: int | None = None
+    avoid_avg_wp_loss: float | None = None
+    games_count: int = 0
+    note: str | None = None
+
+
+class RepertoireDrillLine(BaseModel):
+    id: str
+    title: str
+    opening_name: str | None = None
+    eco_code: str | None = None
+    is_leak_drill: bool = False
+    setup_moves_uci: list[str] = Field(default_factory=list)
+    setup_moves_san: list[str] = Field(default_factory=list)
+    steps: list[RepertoireDrillStep] = Field(default_factory=list)
+
+
+class RepertoireDrillResponse(BaseModel):
+    color: Literal["white", "black"]
+    mode: RepertoireDrillModeLiteral = "line"
+    platform: PlatformFilter = "all"
+    time_class: TimeClassFilter = "all"
+    rated: RatedScope = "rated_only"
+    recency: RepertoireRecencyFilter = "all"
+    total_matching_games: int = 0
+    lines: list[RepertoireDrillLine] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Spec 017: Trend-Driven Coach Navigation & App Destination Actions
+# ---------------------------------------------------------------------------
+
+
+class CoachNextStepItem(BaseModel):
+    id: str
+    category: Literal["train", "repertoire", "study", "games", "analyze"]
+    title: str
+    reason: str
+    metric_badge: str | None = None
+    action: CoachNavigationAction
+
+
+class CoachNextStepsResponse(BaseModel):
+    summary_line: str
+    steps: list[CoachNextStepItem] = Field(default_factory=list)

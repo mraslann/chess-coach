@@ -1013,11 +1013,54 @@ export interface GameCoachingReviewStateResponse {
   is_stale: boolean;
 }
 
+export type CoachNavigationKind =
+  | "train_theme"
+  | "repertoire_tree"
+  | "study_guide"
+  | "opening_guide"
+  | "games_drilldown"
+  | "overview_section"
+  | "analyze"
+  | "analyze_batch";
+
+export interface CoachNavigationAction {
+  kind: CoachNavigationKind;
+  label: string;
+  theme_key?: string | null;
+  study_slug?: string | null;
+  opening_family_key?: string | null;
+  color?: PlayerColor | null;
+  moves_uci?: string[];
+  overview_section?:
+    | "summary"
+    | "openings"
+    | "performance"
+    | "habits"
+    | "coach"
+    | null;
+  drilldown?: GameDrilldownDescriptor | null;
+}
+
+export interface CoachNextStepItem {
+  id: string;
+  category: "train" | "repertoire" | "study" | "games" | "analyze";
+  title: string;
+  reason: string;
+  metric_badge: string | null;
+  action: CoachNavigationAction;
+}
+
+export interface CoachNextStepsResponse {
+  summary_line: string;
+  steps: CoachNextStepItem[];
+}
+
 export interface CoachingMessageAttachments {
   variations: VerifiedVariationAttachment[];
   move_citations: VerifiedMoveCitation[];
   book_lines: VerifiedBookLineAttachment[];
   drilldowns: GameDrilldownDescriptor[];
+  navigation_actions?: CoachNavigationAction[];
 }
 
 export interface CoachingMessageRead {
@@ -1066,6 +1109,7 @@ export interface OverviewPriorityItem {
   sample_size: number | null;
   confidence: ConfidenceLevel | null;
   drilldown: GameDrilldownDescriptor | null;
+  navigation_action?: CoachNavigationAction | null;
 }
 
 export interface RepertoireRecommendationItem {
@@ -1962,4 +2006,82 @@ export interface WeeklyDigestResponse {
   due_drills_count: number;
   mastered_this_week_count: number;
   notable_game: WeeklyDigestNotableGame | null;
+}
+
+// Spec 016: Active Repertoire Trainer & 7-Piece Syzygy Tablebase
+export type TablebaseCategory =
+  | "win"
+  | "maybe-win"
+  | "cursed-win"
+  | "draw"
+  | "blessed-loss"
+  | "maybe-loss"
+  | "loss"
+  | "unknown";
+
+export interface TablebaseMoveRead {
+  uci: string;
+  san: string;
+  category: TablebaseCategory;
+  dtz: number | null;
+  dtm: number | null;
+  zeroing: boolean;
+  checkmate: boolean;
+  stalemate: boolean;
+  insufficient_material: boolean;
+}
+
+export interface TablebaseLookupResponse {
+  fen: string;
+  eligible: boolean;
+  available: boolean;
+  piece_count: number;
+  reason: string | null;
+  category: TablebaseCategory | null;
+  dtz: number | null;
+  dtm: number | null;
+  checkmate: boolean;
+  stalemate: boolean;
+  insufficient_material: boolean;
+  moves: TablebaseMoveRead[];
+}
+
+export type RepertoireDrillMode = "line" | "leaks";
+
+export interface RepertoireDrillStep {
+  ply: number;
+  fen_before: string;
+  actor: "opponent" | "player";
+  move_uci: string;
+  move_san: string;
+  acceptable_ucis: string[];
+  acceptable_sans: string[];
+  avoid_uci: string | null;
+  avoid_san: string | null;
+  avoid_games: number | null;
+  avoid_avg_wp_loss: number | null;
+  games_count: number;
+  note: string | null;
+}
+
+export interface RepertoireDrillLine {
+  id: string;
+  title: string;
+  opening_name: string | null;
+  eco_code: string | null;
+  is_leak_drill: boolean;
+  setup_moves_uci: string[];
+  setup_moves_san: string[];
+  steps: RepertoireDrillStep[];
+}
+
+export interface RepertoireDrillResponse {
+  color: PlayerColor;
+  mode: RepertoireDrillMode;
+  platform: PlatformFilter;
+  time_class: OverviewTimeClassFilter;
+  rated: OverviewRatedScope;
+  recency: RepertoireRecencyFilter;
+  total_matching_games: number;
+  lines: RepertoireDrillLine[];
 }
