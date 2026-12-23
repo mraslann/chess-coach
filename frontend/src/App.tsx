@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { RefreshCw, X } from "lucide-react";
 import {
+  clearClientReadCache,
   connectChessCom,
   connectLichess,
   deleteUploadedGame,
@@ -52,36 +61,101 @@ import {
   type TrainingCategoryFilter,
   type WorkspaceTab,
 } from "./api/types";
-import { AccountSettingsModal } from "./components/AccountSettingsModal";
-import { AdminConsoleModal } from "./components/AdminConsoleModal";
-import { BoardStage } from "./components/BoardStage";
-import {
-  FloatingCoachDrawer,
-  type LiveDrillCoachContext,
-  type LiveGameCoachContext,
-} from "./components/coach/FloatingCoachDrawer";
-import { GameRail } from "./components/GameRail";
-import { InviteAcceptView } from "./components/InviteAcceptView";
-import { OnboardingView, type OnboardingPlatform } from "./components/OnboardingView";
-import { OverviewView } from "./components/overview/OverviewView";
-import { ResetPasswordView } from "./components/ResetPasswordView";
-import { SignInView } from "./components/SignInView";
+import type { LiveDrillCoachContext } from "./components/coach/FloatingCoachDrawer";
+import type { OnboardingPlatform } from "./components/OnboardingView";
 import type { LiveStudyCoachContext } from "./components/study/InteractiveStudyBoard";
-import {
-  StudyGuideModal,
-  type StudyModalTarget,
-} from "./components/study/StudyGuideModal";
-import { StudyView } from "./components/study/StudyView";
+import type { StudyModalTarget } from "./components/study/StudyGuideModal";
 import { TopStudioBar } from "./components/TopStudioBar";
+import type { LabSeedPosition } from "./components/train/AnalysisLabView";
 import type { DrillCoachTarget } from "./components/train/DrillBoardStage";
-import { TrainView } from "./components/train/TrainView";
-import { UnlinkAccountDialog } from "./components/UnlinkAccountDialog";
-import { UploadPgnModal } from "./components/UploadPgnModal";
+
+const AccountSettingsModal = lazy(() =>
+  import("./components/AccountSettingsModal").then((m) => ({
+    default: m.AccountSettingsModal,
+  }))
+);
+const AdminConsoleModal = lazy(() =>
+  import("./components/AdminConsoleModal").then((m) => ({
+    default: m.AdminConsoleModal,
+  }))
+);
+const AnalysisLabView = lazy(() =>
+  import("./components/train/AnalysisLabView").then((m) => ({
+    default: m.AnalysisLabView,
+  }))
+);
+const BoardStage = lazy(() =>
+  import("./components/BoardStage").then((m) => ({ default: m.BoardStage }))
+);
+const FloatingCoachDrawer = lazy(() =>
+  import("./components/coach/FloatingCoachDrawer").then((m) => ({
+    default: m.FloatingCoachDrawer,
+  }))
+);
+const GameRail = lazy(() =>
+  import("./components/GameRail").then((m) => ({ default: m.GameRail }))
+);
+const InviteAcceptView = lazy(() =>
+  import("./components/InviteAcceptView").then((m) => ({
+    default: m.InviteAcceptView,
+  }))
+);
+const OnboardingView = lazy(() =>
+  import("./components/OnboardingView").then((m) => ({
+    default: m.OnboardingView,
+  }))
+);
+const OverviewView = lazy(() =>
+  import("./components/overview/OverviewView").then((m) => ({
+    default: m.OverviewView,
+  }))
+);
+const ResetPasswordView = lazy(() =>
+  import("./components/ResetPasswordView").then((m) => ({
+    default: m.ResetPasswordView,
+  }))
+);
+const ShortcutsModal = lazy(() =>
+  import("./components/ShortcutsModal").then((m) => ({
+    default: m.ShortcutsModal,
+  }))
+);
+const SignInView = lazy(() =>
+  import("./components/SignInView").then((m) => ({ default: m.SignInView }))
+);
+const StudyGuideModal = lazy(() =>
+  import("./components/study/StudyGuideModal").then((m) => ({
+    default: m.StudyGuideModal,
+  }))
+);
+const StudyView = lazy(() =>
+  import("./components/study/StudyView").then((m) => ({ default: m.StudyView }))
+);
+const TrainView = lazy(() =>
+  import("./components/train/TrainView").then((m) => ({ default: m.TrainView }))
+);
+const UnlinkAccountDialog = lazy(() =>
+  import("./components/UnlinkAccountDialog").then((m) => ({
+    default: m.UnlinkAccountDialog,
+  }))
+);
+const UploadPgnModal = lazy(() =>
+  import("./components/UploadPgnModal").then((m) => ({
+    default: m.UploadPgnModal,
+  }))
+);
 import {
   countActiveFilters,
   isDateRangeInvalid,
   isSyncStatusActive,
 } from "./utils/format";
+import {
+  setLiveDrillCoach,
+  setLiveGameCoach,
+  setLiveLabCoach,
+  setLiveModalStudyCoach,
+  setLiveTabStudyCoach,
+} from "./utils/liveCoachStore";
 import {
   apiCategoryToStudyPhase,
   buildUrlForNavState,
@@ -177,6 +251,7 @@ function AuthenticatedWorkspace({
 }: AuthenticatedWorkspaceProps) {
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
   const [adminConsoleOpen, setAdminConsoleOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [coachStatus, setCoachStatus] = useState<CoachStatusResponse | null>(
@@ -224,6 +299,7 @@ function AuthenticatedWorkspace({
   const [studyGuide, setStudyGuide] = useState<string | null>(
     initialNav.studyGuide ?? null
   );
+  const [labSeed, setLabSeed] = useState<LabSeedPosition | null>(null);
   const [trainCategory, setTrainCategory] = useState<TrainingCategoryFilter>(
     initialNav.trainCategory ?? "all"
   );
@@ -237,12 +313,6 @@ function AuthenticatedWorkspace({
   const [studyModalTarget, setStudyModalTarget] =
     useState<StudyModalTarget | null>(null);
   const [studyRefreshNonce, setStudyRefreshNonce] = useState(0);
-  const [tabStudyContext, setTabStudyContext] =
-    useState<LiveStudyCoachContext | null>(null);
-  const [modalStudyContext, setModalStudyContext] =
-    useState<LiveStudyCoachContext | null>(null);
-  const [liveDrillCoachContext, setLiveDrillCoachContext] =
-    useState<LiveDrillCoachContext | null>(null);
   const [coachDrawerOpen, setCoachDrawerOpen] = useState(false);
   const [studyCoachOpenRequest, setStudyCoachOpenRequest] = useState<{
     nonce: number;
@@ -296,8 +366,6 @@ function AuthenticatedWorkspace({
   const [unlinkTarget, setUnlinkTarget] =
     useState<LinkedAccountSummary | null>(null);
   const unlinkOpen = unlinkTarget !== null;
-  const [liveGameCoachContext, setLiveGameCoachContext] =
-    useState<LiveGameCoachContext | null>(null);
 
   const hasLoadedGamesRef = useRef(false);
   const hasLoadedOverviewRef = useRef(false);
@@ -370,7 +438,7 @@ function AuthenticatedWorkspace({
       setTrainTheme(restored.trainTheme ?? null);
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
-      setLiveDrillCoachContext(null);
+      setLiveDrillCoach(null);
       setDrillCoachOpenRequest(null);
       if (restored.tab === "games" && restored.drilldown) {
         setFilters(EMPTY_GAME_FILTERS);
@@ -414,6 +482,9 @@ function AuthenticatedWorkspace({
         prev !== null &&
         (next.analyzed_games !== prev.analyzed ||
           next.failed_games !== prev.failed);
+      if (countChanged) {
+        clearClientReadCache();
+      }
       const activeChanged =
         prev !== null && prev.activeGameId !== next.active_game_id;
 
@@ -1002,6 +1073,34 @@ function AuthenticatedWorkspace({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [account, activeTab, games, selectedGameId, unlinkOpen]);
 
+  // Global `?` keyboard shortcut cheat sheet launcher (strictly ignores inputs & open dialogs)
+  useEffect(() => {
+    if (!account) return;
+    function handleShortcutHelpKey(event: KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key !== "?") return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl) {
+        const tag = activeEl.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "SELECT" ||
+          tag === "TEXTAREA" ||
+          activeEl.isContentEditable
+        ) {
+          return;
+        }
+      }
+      if (document.querySelector('[role="dialog"]')) {
+        return;
+      }
+      event.preventDefault();
+      setShortcutsOpen(true);
+    }
+    window.addEventListener("keydown", handleShortcutHelpKey);
+    return () => window.removeEventListener("keydown", handleShortcutHelpKey);
+  }, [account]);
+
   const handleConnect = useCallback(
     async (username: string, platform: OnboardingPlatform = "chesscom") => {
       const hadAccountBefore = accounts.length > 0;
@@ -1029,9 +1128,9 @@ function AuthenticatedWorkspace({
         setGamePly(null);
         pinnedGameIdRef.current = null;
         setStudyModalTarget(null);
-        setTabStudyContext(null);
-        setModalStudyContext(null);
-        setLiveDrillCoachContext(null);
+        setLiveTabStudyCoach(null);
+        setLiveModalStudyCoach(null);
+        setLiveDrillCoach(null);
         setStudyCoachOpenRequest(null);
         setDrillCoachOpenRequest(null);
         setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
@@ -1131,9 +1230,9 @@ function AuthenticatedWorkspace({
     setGamePly(null);
     pinnedGameIdRef.current = null;
     setStudyModalTarget(null);
-    setTabStudyContext(null);
-    setModalStudyContext(null);
-    setLiveDrillCoachContext(null);
+    setLiveTabStudyCoach(null);
+    setLiveModalStudyCoach(null);
+    setLiveDrillCoach(null);
     setStudyCoachOpenRequest(null);
     setDrillCoachOpenRequest(null);
     setOverviewFilters(DEFAULT_OVERVIEW_FILTERS);
@@ -1337,7 +1436,7 @@ function AuthenticatedWorkspace({
       setGamePly(null);
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
-      setLiveDrillCoachContext(null);
+      setLiveDrillCoach(null);
       setDrillCoachOpenRequest(null);
       setGamesData(null);
       setSelectedDetail(null);
@@ -1368,7 +1467,7 @@ function AuthenticatedWorkspace({
   );
 
   const clearDrillCoachState = useCallback(() => {
-    setLiveDrillCoachContext(null);
+    setLiveDrillCoach(null);
     setDrillCoachOpenRequest(null);
   }, []);
 
@@ -1464,7 +1563,7 @@ function AuthenticatedWorkspace({
         anchorPly: target.plyNumber,
         anchorLabel: target.anchorLabel,
       };
-      setLiveDrillCoachContext(context);
+      setLiveDrillCoach(context);
       setDrillCoachOpenRequest({
         nonce: Date.now() + Math.random(),
         context,
@@ -1570,6 +1669,29 @@ function AuthenticatedWorkspace({
         {
           ...navStateRef.current,
           tab: nextTab,
+        },
+        "push"
+      );
+    },
+    [commitNavHistory, clearDrillCoachState]
+  );
+
+  const handleOpenInLab = useCallback(
+    (rootFen: string, movesUci: string[], label?: string) => {
+      setLabSeed({
+        rootFen,
+        movesUci,
+        label,
+        nonce: Date.now() + Math.random(),
+      });
+      setActiveTab("analyze");
+      setStudyModalTarget(null);
+      setStudyCoachOpenRequest(null);
+      clearDrillCoachState();
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "analyze",
         },
         "push"
       );
@@ -1683,9 +1805,9 @@ function AuthenticatedWorkspace({
       setGamePly(null);
       pinnedGameIdRef.current = null;
       setStudyModalTarget(null);
-      setTabStudyContext(null);
-      setModalStudyContext(null);
-      setLiveDrillCoachContext(null);
+      setLiveTabStudyCoach(null);
+      setLiveModalStudyCoach(null);
+      setLiveDrillCoach(null);
       setStudyCoachOpenRequest(null);
       setDrillCoachOpenRequest(null);
       setOverviewSection("summary");
@@ -1738,19 +1860,14 @@ function AuthenticatedWorkspace({
     [analysisStatus?.coaching_level, overviewData]
   );
 
-  const effectiveStudyContext = studyModalTarget
-    ? modalStudyContext
-    : activeTab === "study"
-      ? tabStudyContext
-      : null;
-
   return (
     <div
       className={`${
         account &&
         (activeTab === "overview" ||
           activeTab === "study" ||
-          activeTab === "train")
+          activeTab === "train" ||
+          activeTab === "analyze")
           ? "min-h-screen min-h-[100dvh]"
           : "h-screen h-[100dvh] overflow-hidden"
       } flex flex-col bg-[#121110] text-[#EFECE6] text-sm`}
@@ -1826,6 +1943,7 @@ function AuthenticatedWorkspace({
         authUser={authUser}
         onOpenAccountSettings={() => setAccountSettingsOpen(true)}
         onOpenAdminConsole={() => setAdminConsoleOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
         onSignOut={onSignOut}
       />
 
@@ -1873,6 +1991,16 @@ function AuthenticatedWorkspace({
       )}
 
       {/* Main Content Region */}
+      <Suspense
+        fallback={
+          <main
+            aria-label="Loading view"
+            className="flex-1 min-h-0 flex items-center justify-center bg-[#121110] text-xs text-[#8E887E]"
+          >
+            Loading…
+          </main>
+        }
+      >
       {accountLoading ? (
         <main
           aria-label="Loading workspace"
@@ -1929,6 +2057,7 @@ function AuthenticatedWorkspace({
         />
       ) : activeTab === "study" ? (
         <StudyView
+          isActive
           activePhase={studyPhase}
           activeGuideSlug={studyGuide}
           coachingLevel={analysisStatus?.coaching_level ?? "auto"}
@@ -1944,10 +2073,11 @@ function AuthenticatedWorkspace({
           onDrilldown={handleOverviewDrilldown}
           onPracticeTheme={handlePracticeTheme}
           onAskCoachPosition={handleAskCoachStudyPosition}
-          onLiveStudyContextChange={setTabStudyContext}
+          onLiveStudyContextChange={setLiveTabStudyCoach}
         />
       ) : activeTab === "train" ? (
         <TrainView
+          isActive
           category={trainCategory}
           theme={trainTheme}
           refreshNonce={trainRefreshNonce}
@@ -1961,6 +2091,16 @@ function AuthenticatedWorkspace({
           onDrilldown={handleOverviewDrilldown}
           onAskCoachDrill={handleAskCoachDrillPosition}
           onActiveDrillChange={clearDrillCoachState}
+        />
+      ) : activeTab === "analyze" ? (
+        <AnalysisLabView
+          isActive
+          seed={labSeed}
+          activeBand={activeBandInfo.band}
+          activeBandLabel={activeBandInfo.label}
+          engineName={health?.engine.name?.trim() || "Stockfish 17.1"}
+          onLiveLabContextChange={setLiveLabCoach}
+          onAskCoachLab={handleAskCoachStudyPosition}
         />
       ) : (
         <main className="flex-1 min-h-0 flex overflow-hidden">
@@ -1998,7 +2138,7 @@ function AuthenticatedWorkspace({
             detailLoading={detailLoading}
             detailError={detailError}
             activeDrilldown={activeDrilldown}
-            isVisible={activeTab === "games" && (isDesktop || mobileView === "board")}
+            isVisible={isDesktop || mobileView === "board"}
             engineName={health?.engine.name?.trim() || "Stockfish 17.1"}
             defaultDepth={analysisStatus?.default_depth ?? 14}
             minDepth={analysisStatus?.min_depth ?? 10}
@@ -2016,17 +2156,20 @@ function AuthenticatedWorkspace({
               await handleUpdateAnalysisSettings({ default_depth: depth });
             }}
             onBackToList={handleBackToList}
-            onLiveCoachContextChange={setLiveGameCoachContext}
+            onLiveCoachContextChange={setLiveGameCoach}
             onOpenOpeningGuide={handleOpenOpeningGuideModal}
+            onOpenInLab={handleOpenInLab}
             onDeleteUploadedGame={handleDeleteUploadedGame}
             emptyReason={emptyStageReason}
             className={stageVisibilityClass}
           />
         </main>
       )}
+      </Suspense>
 
       {/* Contextual Study Guide Modal (z-40, strictly beneath FloatingCoachDrawer z-50) */}
-      {account && (
+      <Suspense fallback={null}>
+      {account && studyModalTarget && (
         <StudyGuideModal
           target={studyModalTarget}
           coachingLevel={analysisStatus?.coaching_level ?? "auto"}
@@ -2040,7 +2183,7 @@ function AuthenticatedWorkspace({
           onDrilldown={handleOverviewDrilldown}
           onPracticeTheme={handlePracticeTheme}
           onAskCoachPosition={handleAskCoachStudyPosition}
-          onLiveStudyContextChange={setModalStudyContext}
+          onLiveStudyContextChange={setLiveModalStudyCoach}
         />
       )}
 
@@ -2048,17 +2191,20 @@ function AuthenticatedWorkspace({
       {account && (
         <FloatingCoachDrawer
           activeTab={activeTab}
+          hasStudyModalOpen={studyModalTarget !== null}
           overviewSection={overviewSection}
           overviewFilters={overviewFilters}
-          liveGame={activeTab === "games" ? liveGameCoachContext : null}
-          liveStudy={effectiveStudyContext}
-          liveDrill={activeTab === "train" ? liveDrillCoachContext : null}
           studyOpenRequest={studyCoachOpenRequest}
           drillOpenRequest={drillCoachOpenRequest}
           onOpenChange={setCoachDrawerOpen}
           coachStatus={coachStatus}
           onDrilldown={handleOverviewDrilldown}
         />
+      )}
+
+      {/* Keyboard Shortcuts Cheat Sheet (`?`) */}
+      {account && shortcutsOpen && (
+        <ShortcutsModal open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       )}
 
       {/* Unlink Confirmation Dialog */}
@@ -2074,7 +2220,7 @@ function AuthenticatedWorkspace({
       )}
 
       {/* Manual PGN / OTB Upload Modal (available only after connecting an account) */}
-      {account && (
+      {account && uploadPgnOpen && (
         <UploadPgnModal
           open={uploadPgnOpen}
           onOpenChange={setUploadPgnOpen}
@@ -2084,7 +2230,7 @@ function AuthenticatedWorkspace({
         />
       )}
 
-      {authMode === "multiuser" && (
+      {authMode === "multiuser" && accountSettingsOpen && (
         <AccountSettingsModal
           open={accountSettingsOpen}
           onOpenChange={setAccountSettingsOpen}
@@ -2099,12 +2245,15 @@ function AuthenticatedWorkspace({
         />
       )}
 
-      {authMode === "multiuser" && authUser?.role === "admin" && (
-        <AdminConsoleModal
-          open={adminConsoleOpen}
-          onOpenChange={setAdminConsoleOpen}
-        />
-      )}
+      {authMode === "multiuser" &&
+        authUser?.role === "admin" &&
+        adminConsoleOpen && (
+          <AdminConsoleModal
+            open={adminConsoleOpen}
+            onOpenChange={setAdminConsoleOpen}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
@@ -2233,41 +2382,47 @@ export function App() {
 
   if (authMode === "multiuser" && tokenRoute?.kind === "invite") {
     return (
-      <InviteAcceptView
-        token={tokenRoute.token}
-        onAccepted={(res) => {
-          clearTokenRouteToRoot();
-          setAuthUser(res.user ?? null);
-          setSessionExpired(false);
-          setAuthenticated(true);
-        }}
-        onBackToSignIn={clearTokenRouteToRoot}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-[#121110]" />}>
+        <InviteAcceptView
+          token={tokenRoute.token}
+          onAccepted={(res) => {
+            clearTokenRouteToRoot();
+            setAuthUser(res.user ?? null);
+            setSessionExpired(false);
+            setAuthenticated(true);
+          }}
+          onBackToSignIn={clearTokenRouteToRoot}
+        />
+      </Suspense>
     );
   }
 
   if (authMode === "multiuser" && tokenRoute?.kind === "reset") {
     return (
-      <ResetPasswordView
-        token={tokenRoute.token}
-        onBackToSignIn={clearTokenRouteToRoot}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-[#121110]" />}>
+        <ResetPasswordView
+          token={tokenRoute.token}
+          onBackToSignIn={clearTokenRouteToRoot}
+        />
+      </Suspense>
     );
   }
 
   if (!authenticated) {
     return (
-      <SignInView
-        authMode={authMode}
-        sessionExpired={sessionExpired}
-        onAuthenticated={(res?: AuthStatusResponse) => {
-          if (res?.user !== undefined) {
-            setAuthUser(res.user ?? null);
-          }
-          setSessionExpired(false);
-          setAuthenticated(true);
-        }}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-[#121110]" />}>
+        <SignInView
+          authMode={authMode}
+          sessionExpired={sessionExpired}
+          onAuthenticated={(res?: AuthStatusResponse) => {
+            if (res?.user !== undefined) {
+              setAuthUser(res.user ?? null);
+            }
+            setSessionExpired(false);
+            setAuthenticated(true);
+          }}
+        />
+      </Suspense>
     );
   }
 

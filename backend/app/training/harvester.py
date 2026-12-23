@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+import threading
+from collections import OrderedDict, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
 import chess
-from sqlalchemy import exists, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -673,6 +674,38 @@ def _count_existing_matching_drills(
     return len(db.scalars(stmt.limit(MIN_TARGETED_DRILLS_THRESHOLD)).all())
 
 
+_HARVEST_WATERMARK_LOCK = threading.Lock()
+_HARVEST_DONE_KEYS: OrderedDict[tuple[object, ...], bool] = OrderedDict()
+_MAX_HARVEST_KEYS = 256
+
+
+def _harvest_watermark_key(
+    db: Session,
+    *,
+    user_id: int,
+    category: str,
+    theme: str | None,
+) -> tuple[object, ...]:
+    bind = db.get_bind()
+    analyzed_row = db.execute(
+        select(
+            func.count(Game.id),
+            func.coalesce(func.max(Game.id), 0),
+        ).where(
+            Game.user_id == user_id,
+            Game.analysis_status == "analyzed",
+        )
+    ).one()
+    return (
+        id(bind) if bind is not None else 0,
+        user_id,
+        int(analyzed_row[0] or 0),
+        int(analyzed_row[1] or 0),
+        category,
+        theme or "",
+    )
+
+
 def ensure_recent_drills_harvested(
     db: Session,
     *,
@@ -681,12 +714,22 @@ def ensure_recent_drills_harvested(
     theme: str | None = None,
 ) -> int:
     """Idempotent bounded on-demand harvester with SAVEPOINT concurrency safety (P0-5, P1-4)."""
+    wm_key = _harvest_watermark_key(db, user_id=user_id, category=category, theme=theme)
+    with _HARVEST_WATERMARK_LOCK:
+        if wm_key in _HARVEST_DONE_KEYS:
+            _HARVEST_DONE_KEYS.move_to_end(wm_key)
+            return 0
+
     is_targeted = bool(theme) or category != "all"
     if is_targeted:
         existing_count = _count_existing_matching_drills(
             db, user_id=user_id, category=category, theme=theme
         )
         if existing_count >= MIN_TARGETED_DRILLS_THRESHOLD:
+            with _HARVEST_WATERMARK_LOCK:
+                _HARVEST_DONE_KEYS[wm_key] = True
+                while len(_HARVEST_DONE_KEYS) > _MAX_HARVEST_KEYS:
+                    _HARVEST_DONE_KEYS.popitem(last=False)
             return 0
         target_ids = _find_unharvested_game_ids(
             db,
@@ -705,6 +748,10 @@ def ensure_recent_drills_harvested(
         )
 
     if not target_ids:
+        with _HARVEST_WATERMARK_LOCK:
+            _HARVEST_DONE_KEYS[wm_key] = True
+            while len(_HARVEST_DONE_KEYS) > _MAX_HARVEST_KEYS:
+                _HARVEST_DONE_KEYS.popitem(last=False)
         return 0
 
     games = db.scalars(
@@ -736,4 +783,8 @@ def ensure_recent_drills_harvested(
             continue
 
     db.commit()
+    with _HARVEST_WATERMARK_LOCK:
+        _HARVEST_DONE_KEYS[wm_key] = True
+        while len(_HARVEST_DONE_KEYS) > _MAX_HARVEST_KEYS:
+            _HARVEST_DONE_KEYS.popitem(last=False)
     return total_inserted

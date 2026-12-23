@@ -17,6 +17,7 @@ from app.engine.interactive_evaluator import (
 )
 from app.schemas import (
     SparringDifficultyLiteral,
+    SparringModeLiteral,
     SparringStatusLiteral,
     SparringStepResponse,
     TopPvLineRead,
@@ -111,6 +112,7 @@ def _resolve_sparring_outcome(
     player_moves_played: int,
     max_player_moves: int,
     worst_slip_move: int | None,
+    mode: SparringModeLiteral = "drill",
 ) -> tuple[SparringStatusLiteral, str | None, str | None]:
     """Deterministically evaluate ongoing vs. converted / held / slipped outcome (FR-008)."""
     slip_suffix = f" on move {worst_slip_move}" if worst_slip_move is not None else ""
@@ -142,7 +144,17 @@ def _resolve_sparring_outcome(
             "You neutralized the opponent's play and held a clean draw.",
         )
 
-    # Early conversion check after >= 4 player moves
+    # Free-play sparring continues until terminal position or horizon (no 4-move early cutoff)
+    if mode == "free_play":
+        if player_moves_played < max_player_moves:
+            return ("ongoing", None, None)
+        return (
+            "held",
+            f"Session pause · {player_moves_played} moves played",
+            "Continue playing from here or open this line in Analysis Lab to inspect every move.",
+        )
+
+    # Early conversion check after >= 4 player moves (drill mode)
     has_short_forced_mate = (
         mover_had_forced_mate(eval_mate_white, player_color)
         and eval_mate_white is not None
@@ -224,6 +236,7 @@ async def run_sparring_step(
     prior_worst_slip_move: int | None,
     evaluator: InteractivePositionEvaluator,
     interactive_depth: int,
+    mode: SparringModeLiteral = "drill",
     is_disconnected: Callable[[], Awaitable[bool]] | None = None,
 ) -> SparringStepResponse:
     """Execute one stateless bounded sparring step with strict Stockfish call budget."""
@@ -387,6 +400,7 @@ async def run_sparring_step(
         player_moves_played=player_moves_played,
         max_player_moves=max_player_moves,
         worst_slip_move=worst_slip_move,
+        mode=mode,
     )
 
     return SparringStepResponse(

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer, selectinload
 
+from app.analytics.cache import get_or_compute_cached, training_state_version
 from app.analytics.endgame_playbook import STRATEGIC_MOTIF_CATALOG
 from app.analytics.partitioning import ensure_utc
 from app.api import (
@@ -918,6 +919,7 @@ async def sparring_step(
             prior_worst_slip_move=payload.prior_worst_slip_move,
             evaluator=evaluator,
             interactive_depth=settings.stockfish_interactive_depth,
+            mode=payload.mode,
             is_disconnected=request.is_disconnected,
         )
     except SparringValidationError as exc:
@@ -972,4 +974,8 @@ def get_training_impact(
     user: User = Depends(get_current_user),
 ) -> TrainingImpactResponse:
     """Return Before vs. After live Chess.com impact across practiced themes (FR-009)."""
-    return compute_training_impact(db, user_id=user.id)
+    version = training_state_version(db, user.id)
+    return get_or_compute_cached(
+        ("training_impact", version),
+        lambda: compute_training_impact(db, user_id=user.id),
+    )

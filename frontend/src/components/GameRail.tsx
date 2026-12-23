@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { AlertTriangle, RefreshCw, Upload, X } from "lucide-react";
 import type {
   GameDrilldownDescriptor,
@@ -60,7 +60,7 @@ const OUTCOME_LETTER: Record<PlayerResult, string> = {
   draw: "D",
 };
 
-export function GameRail({
+export const GameRail = memo(function GameRail({
   account,
   games,
   selectedGameId,
@@ -455,4 +455,4 @@ export function GameRail({
       </div>
     </aside>
   );
-}
+});

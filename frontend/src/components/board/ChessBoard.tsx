@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Chessground } from "chessground";
 import type { Api } from "chessground/api";
 import type { Key } from "chessground/types";
@@ -79,7 +79,7 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
-export function ChessBoard({
+export const ChessBoard = memo(function ChessBoard({
   fen,
   orientation,
   lastMove,
@@ -158,12 +158,19 @@ export function ChessBoard({
     apiRef.current = api;
     prevGameKeyRef.current = gameKey;
 
+    let resizeRaf = 0;
     const observer = new ResizeObserver(() => {
-      apiRef.current?.redrawAll();
+      if (!hostEl.clientWidth) return;
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+      resizeRaf = window.requestAnimationFrame(() => {
+        resizeRaf = 0;
+        apiRef.current?.redrawAll();
+      });
     });
     observer.observe(hostEl);
 
     return () => {
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       observer.disconnect();
       api.destroy();
       apiRef.current = null;
@@ -439,4 +446,4 @@ export function ChessBoard({
       )}
     </div>
   );
-}
+});

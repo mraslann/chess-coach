@@ -16,6 +16,7 @@ from app.analytics.overview_service import (
     WINNING_CONVERSION_THRESHOLD,
     WORSE_DEFENSE_THRESHOLD,
 )
+from app.analytics.pgn_exporter import build_export_filename, export_annotated_pgn
 from app.analytics.sessions import (
     fetch_live_session_metadata,
     matching_session_game_ids,
@@ -516,6 +517,37 @@ def get_game_detail(
         error_patterns=[GameErrorPatternRead.model_validate(p) for p in game.error_patterns],
         analysis_error=analysis_error,
         analysis_target_depth=analysis_target_depth,
+    )
+
+
+@router.get("/{game_id}/export-pgn")
+def export_game_pgn(
+    game_id: int,
+    include_annotations: bool = Query(default=True),
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> Response:
+    """Download a game as a standards-compliant annotated (or raw) PGN file."""
+    game = db.scalar(
+        select(Game)
+        .options(selectinload(Game.plies))
+        .where(Game.id == game_id, Game.user_id == user.id)
+    )
+    if game is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Game not found.",
+        )
+
+    pgn_text = export_annotated_pgn(game, include_annotations=include_annotations)
+    filename = build_export_filename(game)
+    return Response(
+        content=pgn_text,
+        media_type="application/x-chess-pgn; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

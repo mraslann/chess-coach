@@ -229,6 +229,7 @@ interface PendingPromotion {
 
 interface InteractiveStudyBoardProps {
   model: StudyBoardModel;
+  isActive?: boolean;
   compact?: boolean;
   coachDrawerOpen: boolean;
   onDrilldown?: (descriptor: GameDrilldownDescriptor) => void;
@@ -364,6 +365,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 export function InteractiveStudyBoard({
   model,
+  isActive = true,
   compact = false,
   coachDrawerOpen,
   onDrilldown,
@@ -749,8 +751,9 @@ export function InteractiveStudyBoard({
     };
   }, [liveContext, onLiveStudyContextChange]);
 
-  // P1-5 & P2-5: Keyboard shortcuts suppressed when editable input focused, PromotionPicker open, FloatingCoachDrawer open, or Radix popover/alertdialog open
+  // P1-5 & P2-5: Keyboard shortcuts suppressed when hidden, editable input focused, PromotionPicker open, FloatingCoachDrawer open, or Radix popover/alertdialog open
   useEffect(() => {
+    if (!isActive) return;
     function onKeyDown(e: KeyboardEvent) {
       if (
         coachDrawerOpen ||
@@ -782,6 +785,7 @@ export function InteractiveStudyBoard({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    isActive,
     coachDrawerOpen,
     pendingPromotion,
     stepToIndex,

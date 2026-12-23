@@ -21,6 +21,7 @@ describe("browser history navigation helpers", () => {
       drilldown: null,
       studyPhase: "all",
       studyGuide: null,
+      trainMode: "drills",
       trainCategory: "all",
       trainTheme: null,
     });
@@ -37,6 +38,7 @@ describe("browser history navigation helpers", () => {
       drilldown: null,
       studyPhase: "all",
       studyGuide: null,
+      trainMode: "drills",
       trainCategory: "all",
       trainTheme: null,
     };
@@ -89,6 +91,7 @@ describe("browser history navigation helpers", () => {
       drilldown: null,
       studyPhase: "tactics",
       studyGuide: "back-rank-mate",
+      trainMode: "drills",
       trainCategory: "all",
       trainTheme: null,
     };
@@ -121,6 +124,7 @@ describe("browser history navigation helpers", () => {
       drilldown: null,
       studyPhase: "all",
       studyGuide: null,
+      trainMode: "drills",
       trainCategory: "endgames",
       trainTheme: null,
     };
@@ -150,6 +154,7 @@ describe("browser history navigation helpers", () => {
       drilldown: null,
       studyPhase: "all",
       studyGuide: null,
+      trainMode: "drills",
       trainCategory: "all",
       trainTheme: null,
     };

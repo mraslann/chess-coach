@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { memo, useId, useMemo, useRef, useState } from "react";
 import type { PlayerColor } from "../../api/types";
 import {
   formatClockSeconds,
@@ -52,7 +52,7 @@ function pickEvenTickIndices(totalCount: number, maxTicks = 5): number[] {
   return indices;
 }
 
-export function WorkbenchCharts({
+export const WorkbenchCharts = memo(function WorkbenchCharts({
   evalPoints,
   clockSeries,
   playerColor = "white",
@@ -978,4 +978,4 @@ export function WorkbenchCharts({
       {activeTab === "eval" ? renderEvalChart() : renderClockChart()}
     </div>
   );
-}
+});

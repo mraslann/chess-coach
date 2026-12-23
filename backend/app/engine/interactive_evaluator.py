@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
@@ -118,6 +119,11 @@ class InteractivePositionEvaluator:
             thread_name_prefix="cc-interactive-uci",
         )
         self._async_gate = asyncio.Lock()
+        self._eval_cache_lock = threading.Lock()
+        self._eval_cache: OrderedDict[
+            tuple[str, int, int], EvaluatePositionResponse
+        ] = OrderedDict()
+        self._max_eval_cache = 256
 
     def _safe_cached_engine_name(self) -> str:
         """Read engine name without ever spawning a UCI subprocess."""
@@ -192,6 +198,13 @@ class InteractivePositionEvaluator:
         effective_depth = (
             depth if depth is not None else self._settings.stockfish_interactive_depth
         )
+        position_fen = board.fen()
+        eval_cache_key = (position_fen, effective_depth, multipv)
+        with self._eval_cache_lock:
+            cached_eval = self._eval_cache.get(eval_cache_key)
+            if cached_eval is not None:
+                self._eval_cache.move_to_end(eval_cache_key)
+                return cached_eval
         timeout_sec = min(
             HARD_WATCHDOG_CEILING_SEC,
             max(0.5, self._settings.stockfish_interactive_timeout_ms / 1000.0),
@@ -243,8 +256,8 @@ class InteractivePositionEvaluator:
                     else effective_depth
                 )
             )
-            return EvaluatePositionResponse(
-                fen=board.fen(),
+            response = EvaluatePositionResponse(
+                fen=position_fen,
                 side_to_move=side_to_move,
                 eval_cp=position_eval.eval_cp,
                 eval_mate=position_eval.eval_mate,
@@ -257,6 +270,12 @@ class InteractivePositionEvaluator:
                     TopPvLineRead.model_validate(pv.to_dict()) for pv in position_eval.top_pvs
                 ],
             )
+            with self._eval_cache_lock:
+                self._eval_cache[eval_cache_key] = response
+                self._eval_cache.move_to_end(eval_cache_key)
+                while len(self._eval_cache) > self._max_eval_cache:
+                    self._eval_cache.popitem(last=False)
+            return response
 
     def close(self) -> None:
         self._abort_hung_engine()

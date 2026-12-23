@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
+from app.analytics.cache import archive_state_version, get_or_compute_cached
 from app.api import get_current_user, get_db_session
 from app.coaching.rating_profile import resolve_coaching_level_profile
 from app.coaching.study_service import (
@@ -43,7 +44,11 @@ def read_study_hub(
     user: User = Depends(get_current_user),
 ) -> StudyHubResponse:
     """Return personalized Study Hub across Openings, Tactics, Middlegame & Endgames."""
-    return get_study_hub(db, user_id=user.id, category=category)
+    version = archive_state_version(db, user.id)
+    return get_or_compute_cached(
+        ("study_hub", version, category),
+        lambda: get_study_hub(db, user_id=user.id, category=category),
+    )
 
 
 @router.get("/guides/{slug}", response_model=PhaseStudyGuideRead)

@@ -26,8 +26,10 @@ import {
   type LiveStudyCoachContext,
   type StudyBoardModel,
 } from "./InteractiveStudyBoard";
+import { PageHeader, WorkspacePageShell } from "../PageHeader";
 
 interface StudyViewProps {
+  isActive?: boolean;
   activePhase: StudyPhaseTab;
   activeGuideSlug: string | null;
   coachingLevel: CoachingLevelSetting;
@@ -96,11 +98,11 @@ function PhaseGuideCard({
     <button
       type="button"
       onClick={onSelect}
-      className="text-left p-4 rounded-[5px] bg-[#161513] hover:bg-[#1B1916] border border-[#24211D] hover:border-[#3A352E] transition-colors flex flex-col justify-between gap-3 cursor-pointer"
+      className="group text-left py-4 px-2 -mx-2 rounded-[4px] border-t border-[#23201C] hover:bg-[#171613] transition-colors flex flex-col justify-between gap-2.5 cursor-pointer"
     >
       <div className="space-y-1.5">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="text-[14px] font-semibold text-[#EFECE6] leading-snug">
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="text-[14.5px] font-semibold text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors leading-snug">
             {item.title}
           </h3>
           {recentCnt > 0 && recentWin > 0 ? (
@@ -118,12 +120,12 @@ function PhaseGuideCard({
             </span>
           ) : null}
         </div>
-        <p className="text-[12.5px] text-[#8E887E] leading-relaxed">
+        <p className="text-[13px] text-[#8E887E] leading-relaxed">
           {item.subtitle}
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1F1D19] text-[11.5px] text-[#78726A] tabular">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-[#78726A] tabular">
         <span>
           {item.scenario_count}{" "}
           {item.scenario_count === 1 ? "scenario" : "scenarios"}
@@ -139,6 +141,7 @@ function PhaseGuideCard({
 }
 
 export function StudyView({
+  isActive = true,
   activePhase,
   activeGuideSlug,
   coachingLevel,
@@ -313,53 +316,49 @@ export function StudyView({
   const showEndgame = activePhase === "all" || activePhase === "endgame";
 
   return (
-    <main className="w-full min-w-0 max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20">
-      {/* Study Header & Rating-Band Level Selector */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[#23201C]">
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-[20px] font-semibold text-[#EFECE6] tracking-[-0.015em]">
-            Study guides
-          </h1>
-          <p className="text-[13px] text-[#8E887E] tabular">
-            {hub
-              ? `${formatProfileSubtitle(hub)} · ${hub.profile.band_summary}`
-              : "Interactive board-first guides across openings, tactics, middlegames, and endgames."}
-          </p>
-        </div>
+    <WorkspacePageShell ariaLabel="Study guides">
+      <PageHeader
+        title="Study"
+        subtitle={
+          hub
+            ? `${formatProfileSubtitle(hub)} · ${hub.profile.band_summary}`
+            : "Interactive board-first guides across openings, tactics, middlegames, and endgames."
+        }
+        actions={
+          <div className="flex items-center gap-2 shrink-0">
+            <label
+              htmlFor="study-coaching-level"
+              className="text-[12px] text-[#8E887E]"
+            >
+              Coaching level
+            </label>
+            <select
+              id="study-coaching-level"
+              aria-label="Coaching level"
+              value={coachingLevel}
+              disabled={coachingLevelBusy}
+              onChange={(e) => {
+                void onChangeCoachingLevel(
+                  e.target.value as CoachingLevelSetting
+                );
+              }}
+              className="bg-transparent border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] rounded-[5px] py-1.5 pl-2.5 pr-7 text-[12.5px] text-[#EFECE6] disabled:opacity-55 transition-colors cursor-pointer"
+            >
+              {COACHING_LEVEL_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        }
+      />
 
-        <div className="flex items-center gap-2 shrink-0">
-          <label
-            htmlFor="study-coaching-level"
-            className="text-[12px] text-[#8E887E]"
-          >
-            Coaching level
-          </label>
-          <select
-            id="study-coaching-level"
-            aria-label="Coaching level"
-            value={coachingLevel}
-            disabled={coachingLevelBusy}
-            onChange={(e) => {
-              void onChangeCoachingLevel(
-                e.target.value as CoachingLevelSetting
-              );
-            }}
-            className="bg-[#161513] border border-[#2C2823] hover:border-[#423C34] rounded-[5px] py-1.5 pl-2.5 pr-7 text-[12.5px] text-[#EFECE6] disabled:opacity-55 transition-colors cursor-pointer"
-          >
-            {COACHING_LEVEL_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Quiet Phase Sub-Navigation */}
+      {/* Unified Phase Sub-Navigation */}
       <div
         role="tablist"
         aria-label="Study phase filter"
-        className="flex items-center gap-5 overflow-x-auto border-b border-[#23201C] mt-1"
+        className="flex items-center gap-6 overflow-x-auto border-b border-[#23201C] pt-3"
       >
         {PHASE_TABS.map((tab) => {
           const isActive = !activeGuideSlug && activePhase === tab.key;
@@ -373,19 +372,13 @@ export function StudyView({
                 setSelectedOpeningColor(null);
                 onSelectPhase(tab.key);
               }}
-              className={`relative py-3 text-[13px] whitespace-nowrap transition-colors cursor-pointer ${
+              className={`pb-2.5 text-[13.5px] border-b-[2px] whitespace-nowrap transition-colors cursor-pointer ${
                 isActive
-                  ? "text-[#EFECE6] font-semibold"
-                  : "text-[#8E887E] hover:text-[#D5D0C7]"
+                  ? "border-[#C89B54] text-[#EFECE6] font-semibold"
+                  : "border-transparent text-[#8E887E] hover:text-[#D5D0C7]"
               }`}
             >
               {tab.label}
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#C89B54]"
-                />
-              )}
             </button>
           );
         })}
@@ -463,6 +456,7 @@ export function StudyView({
 
               <InteractiveStudyBoard
                 model={activeModel}
+                isActive={isActive}
                 coachDrawerOpen={coachDrawerOpen}
                 onDrilldown={onDrilldown}
                 onPracticeTheme={onPracticeTheme}
@@ -522,7 +516,7 @@ export function StudyView({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
                 {hub.recommended.map((rec) => {
                   const targetPhase = apiCategoryToStudyPhase(rec.category);
                   return (
@@ -530,21 +524,19 @@ export function StudyView({
                       key={`${rec.guide_type}:${rec.slug}`}
                       type="button"
                       onClick={() => onOpenGuide(targetPhase, rec.slug)}
-                      className="text-left p-4 rounded-[5px] bg-[#161513] hover:bg-[#1C1A16] border border-[#2A2620] hover:border-[#C89B54]/50 transition-colors flex flex-col justify-between gap-2.5 cursor-pointer"
+                      className="group text-left py-4 px-2 -mx-2 rounded-[4px] border-t border-[#23201C] hover:bg-[#171613] transition-colors flex flex-col justify-between gap-1.5 cursor-pointer"
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <h3 className="text-[14.5px] font-semibold text-[#EFECE6]">
-                            {rec.title}
-                          </h3>
-                          <span className="text-[11.5px] text-[#C89B54] shrink-0 tabular">
-                            {rec.recommendation_reason}
-                          </span>
-                        </div>
-                        <p className="text-[12.5px] text-[#8E887E] leading-relaxed">
-                          {rec.subtitle}
-                        </p>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <h3 className="text-[15px] font-semibold text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors">
+                          {rec.title}
+                        </h3>
+                        <span className="text-[11.5px] text-[#C89B54] shrink-0 tabular">
+                          {rec.recommendation_reason}
+                        </span>
                       </div>
+                      <p className="text-[13px] text-[#8E887E] leading-relaxed">
+                        {rec.subtitle}
+                      </p>
                     </button>
                   );
                 })}
@@ -569,7 +561,7 @@ export function StudyView({
                   {hub.tactics_checkmates.length} interactive guides
                 </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
                 {hub.tactics_checkmates.map((item) => (
                   <PhaseGuideCard
                     key={item.slug}
@@ -598,7 +590,7 @@ export function StudyView({
                   {hub.middlegame.length} interactive guides
                 </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
                 {hub.middlegame.map((item) => (
                   <PhaseGuideCard
                     key={item.slug}
@@ -627,7 +619,7 @@ export function StudyView({
                   Basic checkmates &amp; 5 practical families
                 </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
                 {hub.endgame.map((item) => (
                   <PhaseGuideCard
                     key={item.slug}
@@ -712,7 +704,7 @@ export function StudyView({
                       Ordered by played recently
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8">
                     {filteredPlayedOpenings.slice(0, 12).map((row) => (
                       <button
                         key={`${row.color}:${row.family_key}`}
@@ -721,11 +713,11 @@ export function StudyView({
                           setSelectedOpeningColor(row.color);
                           onOpenGuide("openings", row.family_key);
                         }}
-                        className="text-left p-3.5 rounded-[5px] bg-[#161513] hover:bg-[#1B1916] border border-[#24211D] hover:border-[#3A352E] transition-colors flex items-start justify-between gap-3 cursor-pointer"
+                        className="group text-left py-3.5 px-2 -mx-2 rounded-[4px] border-t border-[#23201C] hover:bg-[#171613] transition-colors flex items-start justify-between gap-3 cursor-pointer"
                       >
                         <div className="min-w-0">
                           <div className="flex items-baseline gap-2">
-                            <span className="text-[13.5px] font-medium text-[#EFECE6] truncate">
+                            <span className="text-[14px] font-medium text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors truncate">
                               {row.display_name}
                             </span>
                             {row.eco && (
@@ -765,7 +757,7 @@ export function StudyView({
                     No openings match &ldquo;{openingSearch}&rdquo;.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
                     {filteredCuratedOpenings.map((item) => (
                       <button
                         key={item.family_key}
@@ -774,11 +766,11 @@ export function StudyView({
                           setSelectedOpeningColor(item.recommended_side);
                           onOpenGuide("openings", item.family_key);
                         }}
-                        className="text-left p-4 rounded-[5px] bg-[#161513] hover:bg-[#1B1916] border border-[#24211D] hover:border-[#3A352E] transition-colors flex flex-col justify-between gap-2.5 cursor-pointer"
+                        className="group text-left py-4 px-2 -mx-2 rounded-[4px] border-t border-[#23201C] hover:bg-[#171613] transition-colors flex flex-col justify-between gap-2 cursor-pointer"
                       >
                         <div className="space-y-1">
                           <div className="flex items-baseline justify-between gap-2">
-                            <span className="text-[14px] font-semibold text-[#EFECE6]">
+                            <span className="text-[14.5px] font-semibold text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors">
                               {item.name}
                             </span>
                             <span className="text-[11.5px] font-semibold text-[#C89B54] tabular shrink-0">
@@ -789,7 +781,7 @@ export function StudyView({
                             {item.description}
                           </p>
                         </div>
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#1F1D19] text-[11.5px] text-[#78726A] tabular">
+                        <div className="flex items-center justify-between gap-2 pt-1 text-[11.5px] text-[#78726A] tabular">
                           <span>
                             {item.recommended_side === "white"
                               ? "For White"
@@ -816,6 +808,6 @@ export function StudyView({
           )}
         </div>
       ) : null}
-    </main>
+    </WorkspacePageShell>
   );
 }

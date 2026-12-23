@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as Popover from "@radix-ui/react-popover";
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  MoreHorizontal,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import {
   evaluatePosition,
+  exportGamePgn,
   getErrorMessage,
   getGameQuiz,
   gradeGameQuiz,
@@ -52,6 +55,7 @@ import {
   formatTimeControl,
   getClassificationMeta,
   isNoteworthyClassification,
+  STANDARD_START_FEN,
 } from "../utils/format";
 import {
   applyMove,
@@ -149,6 +153,7 @@ interface BoardStageProps {
   onBackToList?: () => void;
   onLiveCoachContextChange?: (context: LiveGameCoachContext | null) => void;
   onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
+  onOpenInLab?: (rootFen: string, movesUci: string[], label?: string) => void;
   onDeleteUploadedGame?: (gameId: number) => Promise<void>;
   emptyReason?: EmptyStageReason;
   className?: string;
@@ -281,6 +286,7 @@ export function BoardStage({
   onBackToList,
   onLiveCoachContextChange,
   onOpenOpeningGuide,
+  onOpenInLab,
   onDeleteUploadedGame,
   emptyReason = "unselected",
   className = "",
@@ -302,6 +308,10 @@ export function BoardStage({
     useState<PendingPromotion | null>(null);
   const [boardSyncVersion, setBoardSyncVersion] = useState(0);
   const [contextHint, setContextHint] = useState<string | null>(null);
+  const [freeSparringOpen, setFreeSparringOpen] = useState(false);
+  const [gameActionsOpen, setGameActionsOpen] = useState(false);
+  const [exportingPgn, setExportingPgn] = useState(false);
+  const [exportPgnError, setExportPgnError] = useState<string | null>(null);
 
   // Per-game live on-demand Stockfish evaluation cache keyed by positionCacheKey
   const [liveEvalCache, setLiveEvalCache] = useState<
@@ -1067,11 +1077,22 @@ export function BoardStage({
     }
   }, [activeMainLinePly, activeVariationNode?.id, inVariation, gameId]);
 
+  useEffect(() => {
+    setFreeSparringOpen(false);
+    setExportPgnError(null);
+  }, [game?.id]);
+
   // Guarded Games-view keyboard shortcuts:
   // ArrowLeft, ArrowRight, Home, End, F (flip), [ (prev critical), ] (next critical)
   // Strictly ignores Ctrl/Cmd/Alt modifiers, inputs, dialogs, popovers, and PromotionPicker!
   useEffect(() => {
-    if (!isVisible || !matchedDetail || pendingPromotion !== null || quizActive) {
+    if (
+      !isVisible ||
+      !matchedDetail ||
+      pendingPromotion !== null ||
+      quizActive ||
+      freeSparringOpen
+    ) {
       return;
     }
 
@@ -1163,6 +1184,7 @@ export function BoardStage({
     matchedDetail,
     pendingPromotion,
     quizActive,
+    freeSparringOpen,
     criticalStepper.prevPly,
     criticalStepper.nextPly,
   ]);
@@ -1686,9 +1708,9 @@ export function BoardStage({
 
       {/* Scrollable Main Study Canvas (Hero Board Stage above the fold + Charts & Phase Breakdown below) */}
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="max-w-[1060px] mx-auto w-full px-4 sm:px-7 pt-4 pb-12">
-          {/* Clean Single Game Header + Understated Inline Turning-Point Context Hint */}
-          <div className="flex flex-wrap items-baseline justify-between gap-3 pb-3.5">
+        <div className="max-w-[1140px] mx-auto w-full px-5 sm:px-9 pt-6 sm:pt-7 pb-16">
+          {/* Clean Unified Game Header */}
+          <div className="flex flex-wrap items-end justify-between gap-4 pb-5 mb-6 border-b border-[#23201C]">
             <div className="min-w-0">
               <div className="flex items-baseline gap-2.5 min-w-0">
                 {game.eco_code && (
@@ -1698,7 +1720,7 @@ export function BoardStage({
                 )}
                 <h1
                   title={openingTitle}
-                  className="text-[18px] sm:text-[19px] font-bold tracking-[-0.025em] text-[#EFECE6] truncate"
+                  className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.02em] text-[#EFECE6] truncate"
                 >
                   {openingTitle}
                 </h1>
@@ -1719,7 +1741,7 @@ export function BoardStage({
                     </button>
                   )}
               </div>
-              <p className="mt-0.5 text-xs text-[#8E887E] tabular flex flex-wrap items-baseline gap-x-2">
+              <p className="mt-1 text-[13px] text-[#8E887E] tabular flex flex-wrap items-baseline gap-x-2">
                 <span>{subtitle}</span>
                 {contextHint && (
                   <span
@@ -1732,8 +1754,17 @@ export function BoardStage({
               </p>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
-              {isAnalyzed && !quizActive && (
+            <div className="flex items-center gap-2 shrink-0">
+              {freeSparringOpen && (
+                <button
+                  type="button"
+                  onClick={() => setFreeSparringOpen(false)}
+                  className="h-8 px-3 rounded-[4px] border border-[#322E28] bg-[#211F1B] hover:bg-[#2A2722] text-xs font-semibold text-[#EFECE6] transition-colors cursor-pointer"
+                >
+                  Back to game
+                </button>
+              )}
+              {isAnalyzed && !quizActive && !freeSparringOpen && (
                 <button
                   type="button"
                   disabled={quizLoading || eligibleQuizMistakeCount === 0}
@@ -1743,7 +1774,7 @@ export function BoardStage({
                       : `Quiz yourself on ${eligibleQuizMistakeCount} key ${eligibleQuizMistakeCount === 1 ? "mistake" : "mistakes"} without spoilers`
                   }
                   onClick={() => void handleStartQuiz()}
-                  className="px-2.5 py-1 rounded-[4px] border border-[#C89B54]/60 bg-[#211C15] hover:bg-[#2B241A] text-xs font-semibold text-[#EFECE6] disabled:opacity-45 disabled:border-[#272420] disabled:bg-[#171614] disabled:text-[#78726A] disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="h-8 px-3 rounded-[4px] border border-[#C89B54]/60 bg-[#211C15] hover:bg-[#2B241A] text-xs font-semibold text-[#EFECE6] disabled:opacity-45 disabled:border-[#272420] disabled:bg-[#171614] disabled:text-[#78726A] disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   {quizLoading ? "Loading quiz…" : "Quiz me"}
                 </button>
@@ -1752,73 +1783,225 @@ export function BoardStage({
                 <button
                   type="button"
                   onClick={handleExitQuiz}
-                  className="px-2.5 py-1 rounded-[4px] border border-[#322E28] bg-[#211F1B] hover:bg-[#2A2722] text-xs font-semibold text-[#EFECE6] transition-colors cursor-pointer"
+                  className="h-8 px-3 rounded-[4px] border border-[#322E28] bg-[#211F1B] hover:bg-[#2A2722] text-xs font-semibold text-[#EFECE6] transition-colors cursor-pointer"
                 >
                   Exit quiz
                 </button>
               )}
-              {(() => {
-                const safeExternalUrl = safeExternalGameHref(game.external_url);
-                if (safeExternalUrl) {
-                  const externalLabel =
-                    game.platform === "lichess"
-                      ? "Open on Lichess ↗"
-                      : "Open on Chess.com ↗";
-                  return (
-                    <a
-                      href={safeExternalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="shrink-0 text-xs font-semibold text-[#8E887E] hover:text-[#EFECE6] transition-colors whitespace-nowrap"
-                    >
-                      {externalLabel}
-                    </a>
-                  );
-                }
-                if (game.platform === "pgn" && onDeleteUploadedGame) {
-                  const confirming = confirmDeleteId === game.id;
-                  return confirming ? (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        disabled={deletingUpload}
-                        onClick={() => {
-                          setDeletingUpload(true);
-                          void onDeleteUploadedGame(game.id).finally(() => {
-                            setDeletingUpload(false);
-                            setConfirmDeleteId(null);
-                          });
-                        }}
-                        className="px-2 py-0.5 rounded-[3px] bg-[#8E3535] hover:bg-[#A33E3E] text-[11.5px] font-semibold text-[#FAF7F2] transition-colors disabled:opacity-50 cursor-pointer"
-                      >
-                        {deletingUpload ? "Deleting…" : "Confirm delete"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={deletingUpload}
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="text-[11.5px] text-[#8E887E] hover:text-[#EFECE6] transition-colors cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
+
+              {!quizActive && (
+                <Popover.Root
+                  open={gameActionsOpen}
+                  onOpenChange={setGameActionsOpen}
+                >
+                  <Popover.Trigger asChild>
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteId(game.id)}
-                      className="shrink-0 text-xs font-semibold text-[#CA6C6C] hover:text-[#E39A9A] transition-colors whitespace-nowrap cursor-pointer"
+                      aria-label="Game actions"
+                      className="h-8 px-2.5 rounded-[4px] border border-[#2D2923] hover:border-[#423C34] bg-[#171613] hover:bg-[#201E1A] text-xs font-medium text-[#D6D1C7] hover:text-[#EFECE6] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      Delete upload
+                      <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>More</span>
                     </button>
-                  );
-                }
-                return null;
-              })()}
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content
+                      align="end"
+                      sideOffset={6}
+                      className="z-50 w-56 rounded-[6px] border border-[#2D2924] bg-[#1A1916] p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.65)] text-xs text-[#EFECE6]"
+                    >
+                      {!freeSparringOpen && (
+                        <button
+                          type="button"
+                          disabled={legality.isTerminal}
+                          onClick={() => {
+                            setGameActionsOpen(false);
+                            setFreeSparringOpen(true);
+                          }}
+                          className="w-full text-left px-2.5 py-2 rounded-[4px] hover:bg-[#24221E] text-[#EFECE6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                        >
+                          Practice vs. Stockfish
+                        </button>
+                      )}
+                      {onOpenInLab && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGameActionsOpen(false);
+                            onOpenInLab(
+                              matchedDetail?.initial_fen ||
+                                game.initial_fen ||
+                                STANDARD_START_FEN,
+                              activeMovesUci,
+                              `${game.white_username} vs ${game.black_username}`
+                            );
+                          }}
+                          className="w-full text-left px-2.5 py-2 rounded-[4px] hover:bg-[#24221E] text-[#EFECE6] transition-colors cursor-pointer"
+                        >
+                          Open position in Analyze
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={exportingPgn}
+                        onClick={() => {
+                          setGameActionsOpen(false);
+                          setExportingPgn(true);
+                          setExportPgnError(null);
+                          void exportGamePgn(game.id, true)
+                            .then(({ pgn, filename }) => {
+                              const blob = new Blob([pgn], {
+                                type: "application/x-chess-pgn;charset=utf-8",
+                              });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement("a");
+                              a.href = url;
+                              a.download = filename;
+                              document.body.appendChild(a);
+                              a.click();
+                              a.remove();
+                              URL.revokeObjectURL(url);
+                            })
+                            .catch((err) => {
+                              setExportPgnError(
+                                getErrorMessage(err, "Unable to export PGN.")
+                              );
+                            })
+                            .finally(() => {
+                              setExportingPgn(false);
+                            });
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-[4px] hover:bg-[#24221E] text-[#EFECE6] disabled:opacity-45 transition-colors cursor-pointer"
+                      >
+                        {exportingPgn
+                          ? "Exporting PGN…"
+                          : isAnalyzed
+                            ? "Export annotated PGN"
+                            : "Export PGN"}
+                      </button>
+
+                      {(() => {
+                        const safeExternalUrl = safeExternalGameHref(
+                          game.external_url
+                        );
+                        if (safeExternalUrl) {
+                          const externalLabel =
+                            game.platform === "lichess"
+                              ? "Open on Lichess ↗"
+                              : "Open on Chess.com ↗";
+                          return (
+                            <>
+                              <div className="my-1 border-t border-[#272420]" />
+                              <a
+                                href={safeExternalUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => setGameActionsOpen(false)}
+                                className="block w-full text-left px-2.5 py-2 rounded-[4px] hover:bg-[#24221E] text-[#A8A298] hover:text-[#EFECE6] transition-colors"
+                              >
+                                {externalLabel}
+                              </a>
+                            </>
+                          );
+                        }
+                        if (game.platform === "pgn" && onDeleteUploadedGame) {
+                          const confirming = confirmDeleteId === game.id;
+                          return (
+                            <>
+                              <div className="my-1 border-t border-[#272420]" />
+                              {confirming ? (
+                                <div className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={deletingUpload}
+                                    onClick={() => {
+                                      setDeletingUpload(true);
+                                      void onDeleteUploadedGame(
+                                        game.id
+                                      ).finally(() => {
+                                        setDeletingUpload(false);
+                                        setConfirmDeleteId(null);
+                                        setGameActionsOpen(false);
+                                      });
+                                    }}
+                                    className="px-2 py-1 rounded-[3px] bg-[#8E3535] hover:bg-[#A33E3E] text-[11.5px] font-semibold text-[#FAF7F2] disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {deletingUpload
+                                      ? "Deleting…"
+                                      : "Confirm delete"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={deletingUpload}
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="text-[11.5px] text-[#8E887E] hover:text-[#EFECE6] cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(game.id)}
+                                  className="w-full text-left px-2.5 py-2 rounded-[4px] hover:bg-[#24221E] text-[#CA6C6C] hover:text-[#E39A9A] transition-colors cursor-pointer"
+                                >
+                                  Delete uploaded game
+                                </button>
+                              )}
+                            </>
+                          );
+                        }
+                        return null;
+                      })()}
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
+              )}
             </div>
           </div>
 
-          {/* HERO STAGE: Quiz Sparring OR Normal/Quiz Board + Panel */}
-          {quizActive && quizSparringOpen && quizGrade?.sparring_start_fen && activeQuizItem ? (
+          {exportPgnError && (
+            <div
+              role="alert"
+              className="mb-3 px-3 py-2 rounded-[4px] border border-[#422929] bg-[#1E1616] text-xs text-[#E39A9A]"
+            >
+              {exportPgnError}
+            </div>
+          )}
+
+          {/* HERO STAGE: Free-Play Sparring OR Quiz Sparring OR Normal/Quiz Board + Panel */}
+          {freeSparringOpen ? (
+            <div className="pb-7 border-b border-[#23201C]">
+              <SparringOverlay
+                drillId={null}
+                startingFen={boardSnapshot.fen}
+                playerColor={game.player_color}
+                startWpPlayer={
+                  game.player_color === "white"
+                    ? (evalWinProbWhite ?? 50.0)
+                    : 100.0 - (evalWinProbWhite ?? 50.0)
+                }
+                activeBand={activeBand}
+                activeBandLabel={activeBandLabel}
+                mode="free_play"
+                allowColorSwitch
+                exitLabel="Back to game"
+                onExit={() => setFreeSparringOpen(false)}
+                onAnalyzePosition={
+                  onOpenInLab
+                    ? (sparRootFen, sparMovesUci) => {
+                        setFreeSparringOpen(false);
+                        onOpenInLab(
+                          sparRootFen,
+                          sparMovesUci,
+                          `${game.white_username} vs ${game.black_username} (Practice)`
+                        );
+                      }
+                    : undefined
+                }
+              />
+            </div>
+          ) : quizActive && quizSparringOpen && quizGrade?.sparring_start_fen && activeQuizItem ? (
             <div className="pb-7 border-b border-[#23201C]">
               <SparringOverlay
                 drillId={null}
@@ -1839,11 +2022,11 @@ export function BoardStage({
               />
             </div>
           ) : (
-          <div className="flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 xl:gap-7 pb-7 border-b border-[#23201C]">
-            {/* Left: Hero Board Column (balanced so Evaluation graph peeks comfortably above the fold) */}
+          <div className="flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8 xl:gap-9 pb-8 border-b border-[#23201C]">
+            {/* Left: Hero Board Column */}
             <div
               ref={heroBoardColRef}
-              className="w-full max-w-[492px] lg:flex-1 lg:max-w-[464px] xl:max-w-[488px] shrink-0 flex flex-col"
+              className="w-full max-w-[504px] lg:flex-1 lg:max-w-[492px] xl:max-w-[520px] shrink-0 flex flex-col"
             >
               {/* Top Player Bar (aligned flush with 8x8 board) */}
               <div className={`${quizActive ? "" : "pl-[30px] sm:pl-[32px]"} flex items-center justify-between gap-2 mb-2`}>
@@ -2633,7 +2816,7 @@ export function BoardStage({
                       jumpToStart(prev, matchedDetail.plies.length)
                     );
                   }}
-                  className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
+                  className="h-10 sm:h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronsLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -2649,7 +2832,7 @@ export function BoardStage({
                       stepBackward(prev, matchedDetail.plies.length)
                     );
                   }}
-                  className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
+                  className="h-10 sm:h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -2665,7 +2848,7 @@ export function BoardStage({
                       stepForward(prev, matchedDetail.plies.length)
                     );
                   }}
-                  className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
+                  className="h-10 sm:h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -2681,7 +2864,7 @@ export function BoardStage({
                       jumpToEnd(prev, matchedDetail.plies.length)
                     );
                   }}
-                  className="h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
+                  className="h-10 sm:h-8 rounded-[3px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] hover:text-[#EFECE6] disabled:opacity-35 disabled:hover:bg-[#191815] disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronsRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>

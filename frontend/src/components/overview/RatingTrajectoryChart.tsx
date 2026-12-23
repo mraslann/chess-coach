@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { memo, useId, useMemo, useState } from "react";
 import type {
   ArchiveRecordSummary,
   ColorBreakdownItem,
@@ -97,7 +97,7 @@ function formatAxisDate(iso: string, includeYear: boolean): string {
   return `${month} '${shortYear}`;
 }
 
-export function RatingTrajectoryChart({
+export const RatingTrajectoryChart = memo(function RatingTrajectoryChart({
   trajectory,
   record,
   colorBreakdown,
@@ -783,4 +783,4 @@ export function RatingTrajectoryChart({
       </div>
     </div>
   );
-}
+});

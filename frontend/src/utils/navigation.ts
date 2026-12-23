@@ -18,6 +18,8 @@ export type StudyPhaseTab =
   | "middlegame"
   | "endgame";
 
+export type TrainModeTab = "drills" | "lab";
+
 const VALID_SECTIONS = new Set<OverviewSectionTab>([
   "summary",
   "openings",
@@ -75,6 +77,7 @@ export interface AppNavState {
   drilldown?: GameDrilldownDescriptor | null;
   studyPhase?: StudyPhaseTab;
   studyGuide?: string | null;
+  trainMode?: TrainModeTab;
   trainCategory?: TrainingCategoryFilter;
   trainTheme?: string | null;
 }
@@ -88,6 +91,7 @@ export const DEFAULT_APP_NAV_STATE: AppNavState = {
   drilldown: null,
   studyPhase: "all",
   studyGuide: null,
+  trainMode: "drills",
   trainCategory: "all",
   trainTheme: null,
 };
@@ -134,6 +138,7 @@ export function parseNavStateFromLocation(
   const rawView = params.get("view");
   const rawPhase = params.get("phase");
   const rawGuide = params.get("guide");
+  const rawTrainMode = params.get("trainMode");
   const rawCategory = params.get("category");
   const rawTheme = params.get("theme");
 
@@ -146,12 +151,16 @@ export function parseNavStateFromLocation(
     rawTab === "games" ||
     rawTab === "overview" ||
     rawTab === "study" ||
-    rawTab === "train"
-      ? rawTab
+    rawTab === "train" ||
+    rawTab === "analyze"
+      ? rawTab === "train" && rawTrainMode === "lab"
+        ? "analyze"
+        : rawTab
       : stateObj?.tab === "games" ||
           stateObj?.tab === "overview" ||
           stateObj?.tab === "study" ||
-          stateObj?.tab === "train"
+          stateObj?.tab === "train" ||
+          stateObj?.tab === "analyze"
         ? stateObj.tab
         : "overview";
 
@@ -209,6 +218,15 @@ export function parseNavStateFromLocation(
     parseStudyGuideSlug(rawGuide) ??
     (tab === "study" ? parseStudyGuideSlug(stateObj?.studyGuide) : null);
 
+  const trainMode: TrainModeTab =
+    rawTrainMode === "lab"
+      ? "lab"
+      : rawTrainMode === "drills"
+        ? "drills"
+        : tab === "train" && stateObj?.trainMode === "lab"
+          ? "lab"
+          : "drills";
+
   const trainCategory: TrainingCategoryFilter =
     parseTrainCategory(rawCategory) ??
     (tab === "train" ? parseTrainCategory(stateObj?.trainCategory) : null) ??
@@ -227,6 +245,7 @@ export function parseNavStateFromLocation(
     drilldown,
     studyPhase,
     studyGuide,
+    trainMode,
     trainCategory,
     trainTheme,
   };
@@ -247,6 +266,8 @@ export function buildUrlForNavState(state: AppNavState): string {
     if (state.studyGuide) {
       params.set("guide", state.studyGuide);
     }
+  } else if (state.tab === "analyze") {
+    params.set("tab", "analyze");
   } else if (state.tab === "train") {
     params.set("tab", "train");
     if (state.trainCategory && state.trainCategory !== "all") {
@@ -281,6 +302,7 @@ export function isSameNavLocation(a: AppNavState, b: AppNavState): boolean {
     (a.drilldown?.label ?? null) === (b.drilldown?.label ?? null) &&
     (a.studyPhase ?? "all") === (b.studyPhase ?? "all") &&
     (a.studyGuide ?? null) === (b.studyGuide ?? null) &&
+    (a.trainMode ?? "drills") === (b.trainMode ?? "drills") &&
     (a.trainCategory ?? "all") === (b.trainCategory ?? "all") &&
     (a.trainTheme ?? null) === (b.trainTheme ?? null)
   );

@@ -1385,7 +1385,9 @@ class OverviewHabitsResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 StudyGuideCategoryLiteral = Literal["tactics_checkmates", "middlegame", "endgame"]
-StudyGuideTypeLiteral = Literal["opening", "tactics_checkmates", "middlegame", "endgame"]
+StudyGuideTypeLiteral = Literal[
+    "opening", "tactics_checkmates", "middlegame", "endgame", "analysis_lab"
+]
 StudyScenarioKindLiteral = Literal["good_plan", "common_mistake", "defense", "technique"]
 
 
@@ -1598,6 +1600,7 @@ GradeVerdictLiteral = Literal["solved", "playable", "missed", "revealed"]
 GradeActionLiteral = Literal["attempt", "accept_playable", "reveal"]
 GradingSourceLiteral = Literal["exact_best", "checkmate", "stored_multipv", "live_engine", "reveal"]
 SparringDifficultyLiteral = Literal["match_level", "full"]
+SparringModeLiteral = Literal["drill", "free_play"]
 SparringStatusLiteral = Literal["ongoing", "converted", "held", "slipped"]
 ImpactStatusLiteral = Literal["ok", "collecting", "insufficient_baseline"]
 ImpactVerdictLiteral = Literal[
@@ -1779,10 +1782,11 @@ class SparringStepRequest(BaseModel):
     starting_fen: str = Field(..., min_length=10, max_length=128)
     player_color: Literal["white", "black"]
     start_wp_player: float = Field(..., ge=0.0, le=100.0)
-    moves_uci: list[str] = Field(default_factory=list, max_length=40)
+    moves_uci: list[str] = Field(default_factory=list, max_length=200)
     player_move_uci: str | None = Field(default=None, min_length=4, max_length=8)
     difficulty: SparringDifficultyLiteral = "match_level"
-    max_player_moves: int = Field(default=8, ge=4, le=10)
+    mode: SparringModeLiteral = "drill"
+    max_player_moves: int = Field(default=8, ge=4, le=80)
     prior_worst_slip_move: int | None = Field(default=None, ge=1)
 
 

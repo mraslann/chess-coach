@@ -430,7 +430,7 @@ export const EMPTY_GAME_FILTERS: GameFiltersState = {
 // Spec 003: Player Overview & Overall vs. Recent Trends types
 // ---------------------------------------------------------------------------
 
-export type WorkspaceTab = "overview" | "games" | "study" | "train";
+export type WorkspaceTab = "overview" | "games" | "study" | "train" | "analyze";
 export type OverviewTimeClassFilter = "all" | TimeClass;
 export type OverviewColorFilter = "both" | PlayerColor;
 export type OverviewRatedScope = "rated_only" | "all";
@@ -1300,7 +1300,8 @@ export type StudyGuideType =
   | "opening"
   | "tactics_checkmates"
   | "middlegame"
-  | "endgame";
+  | "endgame"
+  | "analysis_lab";
 export type StudyScenarioKind =
   | "good_plan"
   | "common_mistake"
@@ -1526,6 +1527,7 @@ export type GradingSource =
   | "live_engine"
   | "reveal";
 export type SparringDifficulty = "match_level" | "full";
+export type SparringMode = "drill" | "free_play";
 export type SparringStatus = "ongoing" | "converted" | "held" | "slipped";
 export type ImpactStatus = "ok" | "collecting" | "insufficient_baseline";
 export type ImpactVerdict =
@@ -1712,6 +1714,7 @@ export interface SparringStepRequest {
   moves_uci: string[];
   player_move_uci: string | null;
   difficulty: SparringDifficulty;
+  mode?: SparringMode;
   max_player_moves?: number;
   prior_worst_slip_move?: number | null;
 }

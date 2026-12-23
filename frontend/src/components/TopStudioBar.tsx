@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { memo, useState, type FormEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Loader2, Plus, Upload } from "lucide-react";
 import { getErrorMessage } from "../api/client";
@@ -58,6 +58,7 @@ interface TopStudioBarProps {
   authUser?: AuthUserRead | null;
   onOpenAccountSettings?: () => void;
   onOpenAdminConsole?: () => void;
+  onOpenShortcuts?: () => void;
   onSignOut?: () => Promise<void> | void;
 }
 
@@ -139,7 +140,7 @@ function getEngineStatusDisplay(
   return { label: "Checking…", colorClass: "text-[#8E887E]" };
 }
 
-export function TopStudioBar({
+export const TopStudioBar = memo(function TopStudioBar({
   account,
   accounts,
   activeTab,
@@ -167,6 +168,7 @@ export function TopStudioBar({
   authUser = null,
   onOpenAccountSettings,
   onOpenAdminConsole,
+  onOpenShortcuts,
   onSignOut,
 }: TopStudioBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
@@ -305,7 +307,7 @@ export function TopStudioBar({
           {account && (
             <nav
               aria-label="Primary workspace navigation"
-              className="flex items-center h-[52px] pl-2 sm:pl-3 border-l border-[#272420] gap-0.5 sm:gap-1"
+              className="flex items-center h-[52px] pl-2 sm:pl-4 border-l border-[#272420] gap-0.5 sm:gap-1.5 overflow-x-auto"
             >
               {(
                 [
@@ -313,6 +315,7 @@ export function TopStudioBar({
                   ["games", "Games"],
                   ["study", "Study"],
                   ["train", "Train"],
+                  ["analyze", "Analyze"],
                 ] as const
               ).map(([tabKey, label]) => {
                 const isActive = activeTab === tabKey;
@@ -322,7 +325,7 @@ export function TopStudioBar({
                     type="button"
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => onSelectTab(tabKey)}
-                    className={`relative h-full px-1.5 sm:px-3 text-xs font-semibold transition-colors flex items-center whitespace-nowrap cursor-pointer ${
+                    className={`relative h-full px-1.5 sm:px-3 text-[12.5px] font-semibold transition-colors flex items-center whitespace-nowrap cursor-pointer ${
                       isActive
                         ? "text-[#EFECE6]"
                         : "text-[#8E887E] hover:text-[#D6D1C7]"
@@ -332,7 +335,7 @@ export function TopStudioBar({
                     {isActive && (
                       <span
                         aria-hidden="true"
-                        className="absolute left-1 right-1 sm:left-2 sm:right-2 bottom-0 h-[2px] bg-[#C89B54]"
+                        className="absolute left-1 right-1 sm:left-2.5 sm:right-2.5 bottom-0 h-[2px] bg-[#C89B54]"
                       />
                     )}
                   </button>
@@ -778,9 +781,24 @@ export function TopStudioBar({
                     </select>
                   </div>
 
-                  {/* Account settings, Admin console & Sign out */}
-                  {authMode !== "local" && (
+                  {/* Shortcuts, Account settings, Admin console & Sign out */}
+                  {(onOpenShortcuts || authMode !== "local") && (
                     <div className="p-1.5 border-b border-[#272420] space-y-0.5">
+                      {onOpenShortcuts && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountOpen(false);
+                            onOpenShortcuts();
+                          }}
+                          className="w-full flex items-center justify-between text-left px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-[#D6D1C7] hover:text-[#EFECE6] hover:bg-[#24221E] transition-colors cursor-pointer"
+                        >
+                          <span>Keyboard shortcuts</span>
+                          <kbd className="px-1.5 py-0.5 rounded-[3px] border border-[#34302A] bg-[#161513] font-mono text-[10px] text-[#8E887E]">
+                            ?
+                          </kbd>
+                        </button>
+                      )}
                       {authMode === "multiuser" && onOpenAccountSettings && (
                         <button
                           type="button"
@@ -807,7 +825,7 @@ export function TopStudioBar({
                             Admin Console
                           </button>
                         )}
-                      {onSignOut && (
+                      {authMode !== "local" && onSignOut && (
                         <button
                           type="button"
                           onClick={() => {
@@ -907,4 +925,4 @@ export function TopStudioBar({
       )}
     </>
   );
-}
+});

@@ -24,6 +24,7 @@ import type {
   WorkspaceTab,
 } from "../../api/types";
 import { formatWindowLabel } from "../../utils/format";
+import { useLiveCoachSnapshot } from "../../utils/liveCoachStore";
 import type { OverviewSectionTab } from "../../utils/navigation";
 import { CoachSetupPrompt } from "./CoachSetupPrompt";
 import { OpeningBookPreviewModal } from "./OpeningBookPreviewModal";
@@ -50,9 +51,10 @@ export interface LiveDrillCoachContext {
 
 interface FloatingCoachDrawerProps {
   activeTab: WorkspaceTab;
+  hasStudyModalOpen?: boolean;
   overviewSection: OverviewSectionTab;
   overviewFilters: OverviewFilterSlice;
-  liveGame: LiveGameCoachContext | null;
+  liveGame?: LiveGameCoachContext | null;
   liveStudy?: LiveStudyCoachContext | null;
   studyOpenRequest?: { nonce: number; context: LiveStudyCoachContext } | null;
   liveDrill?: LiveDrillCoachContext | null;
@@ -115,6 +117,25 @@ function buildQuickPrompts(
   }
 
   if (isStudyMode && liveStudy) {
+    if (liveStudy.guideType === "analysis_lab") {
+      return [
+        {
+          label: "Evaluate this position",
+          question:
+            "Walk me through material, king safety, piece activity, pawn structure, and immediate threats in this Analysis Lab position.",
+        },
+        {
+          label: "Best plan here?",
+          question:
+            "What is the cleanest strategic plan and candidate move sequence for the side to move here?",
+        },
+        {
+          label: "Check for tactics",
+          question:
+            "Are there any tactical motifs, forcing checks, captures, or hidden threats I should watch out for in this position?",
+        },
+      ];
+    }
     return [
       {
         label: "Explain this plan",
@@ -244,17 +265,41 @@ function buildQuickPrompts(
 
 export function FloatingCoachDrawer({
   activeTab,
+  hasStudyModalOpen = false,
   overviewSection,
   overviewFilters,
-  liveGame,
-  liveStudy = null,
+  liveGame: liveGameProp,
+  liveStudy: liveStudyProp,
   studyOpenRequest = null,
-  liveDrill = null,
+  liveDrill: liveDrillProp,
   drillOpenRequest = null,
   onOpenChange,
   coachStatus,
   onDrilldown,
 }: FloatingCoachDrawerProps) {
+  const storeSnap = useLiveCoachSnapshot();
+  const liveGame =
+    liveGameProp !== undefined
+      ? liveGameProp
+      : activeTab === "games"
+        ? storeSnap.game
+        : null;
+  const liveStudy =
+    liveStudyProp !== undefined
+      ? liveStudyProp
+      : hasStudyModalOpen
+        ? storeSnap.modalStudy
+        : activeTab === "study"
+          ? storeSnap.tabStudy
+          : activeTab === "analyze"
+            ? storeSnap.lab
+            : null;
+  const liveDrill =
+    liveDrillProp !== undefined
+      ? liveDrillProp
+      : activeTab === "train"
+        ? storeSnap.drill
+        : null;
   const [open, setOpen] = useState(false);
   const [threads, setThreads] = useState<CoachingThreadRead[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<number | null>(null);

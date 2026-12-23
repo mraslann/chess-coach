@@ -34,6 +34,7 @@ export interface DrillCoachTarget {
 
 interface DrillBoardStageProps {
   drill: TrainingDrillCard;
+  isActive?: boolean;
   queuePositionLabel: string;
   isMixedMode?: boolean;
   activeBand: CoachingBand;
@@ -53,6 +54,7 @@ const FIX_ANIMATION_STEP_MS = 950;
 
 export function DrillBoardStage({
   drill,
+  isActive = true,
   queuePositionLabel,
   isMixedMode = false,
   activeBand,
@@ -460,7 +462,7 @@ export function DrillBoardStage({
 
   // Keyboard shortcuts (H = Hint, R/Esc = Reset wrong move, Enter = Next when resolved)
   useEffect(() => {
-    if (sparringMode) return;
+    if (!isActive || sparringMode) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const el = document.activeElement as HTMLElement | null;
@@ -503,6 +505,7 @@ export function DrillBoardStage({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    isActive,
     sparringMode,
     awaitingRetryReset,
     isResolved,

@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.analytics.cache import archive_state_version, get_or_compute_cached
 from app.analytics.habits_service import get_player_habits
 from app.analytics.overview_service import get_player_overview
 from app.analytics.repertoire_tree import (
@@ -44,15 +45,29 @@ def read_player_overview(
     db: Session = Depends(get_db_session),
     user: User = Depends(get_current_user),
 ) -> OverviewResponse:
-    return get_player_overview(
-        db,
-        user_id=user.id,
-        time_class=time_class,
-        color=color,
-        rated=rated,
-        window=window,
-        rating_time_class=rating_time_class,
-        platform=platform,
+    version = archive_state_version(db, user.id)
+    cache_key = (
+        "overview",
+        version,
+        time_class,
+        color,
+        rated,
+        window,
+        rating_time_class,
+        platform,
+    )
+    return get_or_compute_cached(
+        cache_key,
+        lambda: get_player_overview(
+            db,
+            user_id=user.id,
+            time_class=time_class,
+            color=color,
+            rated=rated,
+            window=window,
+            rating_time_class=rating_time_class,
+            platform=platform,
+        ),
     )
 
 
@@ -66,14 +81,27 @@ def read_player_habits(
     db: Session = Depends(get_db_session),
     user: User = Depends(get_current_user),
 ) -> OverviewHabitsResponse:
-    return get_player_habits(
-        db,
-        user_id=user.id,
-        time_class=time_class,
-        color=color,
-        rated=rated,
-        window=window,
-        platform=platform,
+    version = archive_state_version(db, user.id)
+    cache_key = (
+        "habits",
+        version,
+        time_class,
+        color,
+        rated,
+        window,
+        platform,
+    )
+    return get_or_compute_cached(
+        cache_key,
+        lambda: get_player_habits(
+            db,
+            user_id=user.id,
+            time_class=time_class,
+            color=color,
+            rated=rated,
+            window=window,
+            platform=platform,
+        ),
     )
 
 

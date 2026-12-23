@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.analysis.queue import auto_enqueue_imported_games
@@ -152,8 +153,9 @@ def create_app(
     )
     application.state.email_sender = email_sender or build_email_sender(resolved_settings)
 
-    # Starlette wraps middleware LIFO: register AuthMiddleware BEFORE CORSMiddleware
-    # so CORSMiddleware is outermost and handles preflight OPTIONS cleanly.
+    # Starlette wraps middleware LIFO: register GZip -> Auth -> CORS so CORS is outermost,
+    # Auth runs before route handlers, and large JSON responses compress automatically.
+    application.add_middleware(GZipMiddleware, minimum_size=1024)
     application.add_middleware(AuthMiddleware)
     application.add_middleware(
         CORSMiddleware,

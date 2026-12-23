@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Calendar, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { RefreshCw, SlidersHorizontal } from "lucide-react";
 import {
   getErrorMessage,
   getOverviewHabits,
@@ -28,6 +28,7 @@ import { formatNumber, formatWindowLabel } from "../../utils/format";
 import type { OverviewSectionTab } from "../../utils/navigation";
 import { CoachSetupPrompt } from "../coach/CoachSetupPrompt";
 import { OverviewCoachBrief } from "../coach/OverviewCoachBrief";
+import { WorkspacePageShell } from "../PageHeader";
 import { ArchiveTrendsSection } from "./ArchiveTrendsSection";
 import { EngineTrendsSection } from "./EngineTrendsSection";
 import { HabitsView } from "./HabitsView";
@@ -311,58 +312,58 @@ export function OverviewView({
     filters.window === "last_30_days" || filters.window === "last_90_days";
 
   return (
-    <main aria-label="Player overview" className="flex-1 bg-[#121110]">
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-8 pt-6 sm:pt-7 pb-16">
-        {/* Compact Single-Row Title & Integrated Slice Filters */}
-        <header className="flex flex-col md:flex-row md:items-end justify-between gap-3.5 pb-5 border-b border-[#23201C]">
-          <div className="flex items-start justify-between gap-3 min-w-0">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-baseline gap-3">
-                <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#EFECE6]">
-                  Overview
-                </h1>
-                <button
-                  type="button"
-                  onClick={() => setWeeklyBriefOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border border-[#2D2923] hover:border-[#C89B54]/60 bg-[#171613] hover:bg-[#1E1C18] text-[12px] font-medium text-[#D6D1C7] hover:text-[#EFECE6] transition-colors cursor-pointer"
+    <WorkspacePageShell ariaLabel="Player overview">
+      {/* Unified Editorial Title, Right-Aligned Weekly Brief & Calm Slice Filters */}
+      <header className="pb-6 border-b border-[#23201C] space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-3">
+              <h1 className="text-[23px] sm:text-[24px] font-semibold tracking-[-0.022em] text-[#EFECE6] leading-tight">
+                Overview
+              </h1>
+              {partition && partition.overall_games > 0 && (
+                <span className="text-[13.5px] text-[#8E887E] tabular">
+                  {formatNumber(partition.overall_games)}{" "}
+                  {filters.rated === "rated_only"
+                    ? partition.overall_games === 1
+                      ? "rated game"
+                      : "rated games"
+                    : partition.overall_games === 1
+                      ? "matching game"
+                      : "matching games"}
+                </span>
+              )}
+              {refreshing && (
+                <span
+                  aria-live="polite"
+                  className="text-[12px] text-[#C89B54]"
                 >
-                  <Calendar className="w-3.5 h-3.5 text-[#C89B54]" aria-hidden="true" />
-                  <span>Weekly Brief</span>
-                </button>
-                {partition && partition.overall_games > 0 && (
-                  <span className="text-[13.5px] text-[#8E887E] tabular">
-                    {formatNumber(partition.overall_games)}{" "}
-                    {filters.rated === "rated_only"
-                      ? partition.overall_games === 1
-                        ? "rated game"
-                        : "rated games"
-                      : partition.overall_games === 1
-                        ? "matching game"
-                        : "matching games"}
-                  </span>
-                )}
-                {refreshing && (
-                  <span
-                    aria-live="polite"
-                    className="text-[12px] text-[#C89B54]"
-                  >
-                    Updating…
-                  </span>
-                )}
-              </div>
-              <p className="text-[13px] text-[#7A746C] mt-1 tabular">
-                {partition && partition.overall_games > 0
-                  ? buildComparisonSentence(partition)
-                  : account.display_username}
-              </p>
+                  Updating…
+                </span>
+              )}
             </div>
+            <p className="text-[13.5px] text-[#8E887E] mt-1.5 tabular">
+              {partition && partition.overall_games > 0
+                ? buildComparisonSentence(partition)
+                : account.display_username}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setWeeklyBriefOpen(true)}
+              className="h-8 px-3 rounded-[4px] border border-[#2D2923] hover:border-[#C89B54]/60 bg-[#171613] hover:bg-[#1E1C18] text-[12.5px] font-medium text-[#D6D1C7] hover:text-[#EFECE6] transition-colors cursor-pointer"
+            >
+              Weekly brief
+            </button>
 
             {/* Mobile compact filter toggle so rating sits cleanly above the fold */}
             <button
               type="button"
               aria-expanded={mobileFiltersOpen}
               onClick={() => setMobileFiltersOpen((prev) => !prev)}
-              className={`md:hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] border text-[12px] transition-colors cursor-pointer ${
+              className={`md:hidden shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[4px] border text-[12px] transition-colors cursor-pointer ${
                 mobileFiltersOpen
                   ? "border-[#C89B54]/60 bg-[#C89B54]/10 text-[#EFECE6]"
                   : "border-[#272420] bg-transparent text-[#C7C1B8] hover:border-[#3D3932]"
@@ -372,6 +373,7 @@ export function OverviewView({
               <span className="max-w-[140px] truncate">{mobileFilterSummary}</span>
             </button>
           </div>
+        </div>
 
           <div
             role="region"
@@ -780,8 +782,6 @@ export function OverviewView({
               ))}
           </div>
         ) : null}
-      </div>
-
       <WeeklyDigestModal
         open={weeklyBriefOpen}
         onOpenChange={setWeeklyBriefOpen}
@@ -796,6 +796,6 @@ export function OverviewView({
         }}
         onOpenAccountSettings={onOpenAccountSettings}
       />
-    </main>
+    </WorkspacePageShell>
   );
 }

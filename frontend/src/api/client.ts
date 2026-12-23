@@ -95,6 +95,34 @@ export class ApiError extends Error {
 
 let unauthorizedHandler: (() => void) | null = null;
 
+const CLIENT_READ_CACHE_TTL_MS = 45_000;
+const clientReadCache = new Map<string, { expiresAt: number; data: unknown }>();
+
+export function clearClientReadCache(): void {
+  clientReadCache.clear();
+}
+
+async function cachedGetJson<T>(
+  url: string,
+  signal?: AbortSignal
+): Promise<T> {
+  const now = Date.now();
+  const hit = clientReadCache.get(url);
+  if (hit && hit.expiresAt > now) {
+    return hit.data as T;
+  }
+  const data = await requestJson<T>(url, { signal });
+  if (clientReadCache.size >= 40) {
+    const oldest = clientReadCache.keys().next().value;
+    if (oldest) clientReadCache.delete(oldest);
+  }
+  clientReadCache.set(url, {
+    expiresAt: Date.now() + CLIENT_READ_CACHE_TTL_MS,
+    data,
+  });
+  return data;
+}
+
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
@@ -271,6 +299,7 @@ export async function login(
 }
 
 export async function logout(): Promise<AuthStatusResponse> {
+  clearClientReadCache();
   return requestJson<AuthStatusResponse>("/api/auth/logout", {
     method: "POST",
   });
@@ -535,6 +564,7 @@ export async function connectLichess(
 export async function importPgn(
   payload: ImportPgnRequest
 ): Promise<ImportPgnResponse> {
+  clearClientReadCache();
   return requestJson<ImportPgnResponse>("/api/games/import-pgn", {
     method: "POST",
     body: JSON.stringify({
@@ -548,6 +578,7 @@ export async function importPgn(
 }
 
 export async function deleteUploadedGame(gameId: number): Promise<void> {
+  clearClientReadCache();
   await requestJson<void>(`/api/games/${gameId}`, {
     method: "DELETE",
   });
@@ -557,6 +588,7 @@ export async function triggerSync(
   accountId: number,
   mode: SyncMode = "incremental"
 ): Promise<SyncRun> {
+  clearClientReadCache();
   return requestJson<SyncRun>(`/api/accounts/${accountId}/sync`, {
     method: "POST",
     body: JSON.stringify({ mode }),
@@ -574,6 +606,7 @@ export async function getLatestSyncRun(
 }
 
 export async function unlinkAccount(accountId: number): Promise<void> {
+  clearClientReadCache();
   await requestJson<void>(`/api/accounts/${accountId}`, {
     method: "DELETE",
   });
@@ -744,9 +777,10 @@ export async function getOverview(
   if (filters.time_class === "all" && filters.rating_time_class) {
     params.set("rating_time_class", filters.rating_time_class);
   }
-  return requestJson<OverviewResponse>(`/api/overview?${params.toString()}`, {
-    signal,
-  });
+  return cachedGetJson<OverviewResponse>(
+    `/api/overview?${params.toString()}`,
+    signal
+  );
 }
 
 export async function getOverviewHabits(
@@ -761,9 +795,9 @@ export async function getOverviewHabits(
   params.set("color", filters.color);
   params.set("rated", filters.rated);
   params.set("window", filters.window);
-  return requestJson<OverviewHabitsResponse>(
+  return cachedGetJson<OverviewHabitsResponse>(
     `/api/overview/habits?${params.toString()}`,
-    { signal }
+    signal
   );
 }
 
@@ -786,6 +820,7 @@ export async function updateAnalysisSettings(payload: {
   default_depth_preset?: DepthPreset;
   coaching_level?: CoachingLevelSetting;
 }): Promise<AnalysisStatus> {
+  clearClientReadCache();
   return requestJson<AnalysisStatus>("/api/analysis/settings", {
     method: "PATCH",
     body: JSON.stringify(payload),
@@ -990,9 +1025,9 @@ export async function getStudyGuides(
     params.set("category", category);
   }
   const qs = params.toString();
-  return requestJson<StudyHubResponse>(
+  return cachedGetJson<StudyHubResponse>(
     qs ? `/api/study/guides?${qs}` : "/api/study/guides",
-    { signal }
+    signal
   );
 }
 
@@ -1113,6 +1148,7 @@ export async function submitDrillAttempt(
   payload: DrillAttemptRequest,
   signal?: AbortSignal
 ): Promise<DrillAttemptResponse> {
+  clearClientReadCache();
   return requestJson<DrillAttemptResponse>(
     `/api/training/drills/${drillId}/attempt`,
     {
@@ -1130,6 +1166,7 @@ export async function dismissDrill(
   drillId: number,
   signal?: AbortSignal
 ): Promise<DismissDrillResponse> {
+  clearClientReadCache();
   return requestJson<DismissDrillResponse>(
     `/api/training/drills/${drillId}/dismiss`,
     {
@@ -1148,18 +1185,48 @@ export async function stepSparring(
     body: JSON.stringify({
       ...payload,
       drill_id: payload.drill_id ?? null,
+      mode: payload.mode ?? "drill",
       prior_worst_slip_move: payload.prior_worst_slip_move ?? null,
     }),
     signal,
   });
 }
 
+export async function exportGamePgn(
+  gameId: number,
+  includeAnnotations = true,
+  signal?: AbortSignal
+): Promise<{ pgn: string; filename: string }> {
+  const qs = includeAnnotations ? "" : "?include_annotations=false";
+  const url = `/api/games/${gameId}/export-pgn${qs}`;
+  const response = await fetchOrThrow(
+    url,
+    {
+      method: "GET",
+      signal,
+    },
+    "Unable to reach the ChessCoach server to export PGN."
+  );
+
+  if (!response.ok) {
+    maybeNotifyUnauthorized(url, response.status);
+    throw new ApiError(
+      response.status,
+      "Unable to export PGN for this game right now."
+    );
+  }
+
+  const pgn = await response.text();
+  const disp = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disp);
+  const filename = match?.[1] || `chesscoach-game-${gameId}.pgn`;
+  return { pgn, filename };
+}
+
 export async function getTrainingImpact(
   signal?: AbortSignal
 ): Promise<TrainingImpactResponse> {
-  return requestJson<TrainingImpactResponse>("/api/training/impact", {
-    signal,
-  });
+  return cachedGetJson<TrainingImpactResponse>("/api/training/impact", signal);
 }
 
 // ---------------------------------------------------------------------------

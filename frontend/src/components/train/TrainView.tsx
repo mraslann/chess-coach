@@ -14,10 +14,12 @@ import type {
   TrainingQueueResponse,
 } from "../../api/types";
 import { formatNumber } from "../../utils/format";
+import { PageHeader, WorkspacePageShell } from "../PageHeader";
 import { DrillBoardStage, type DrillCoachTarget } from "./DrillBoardStage";
 import { VerifiedImpactSection } from "./VerifiedImpactSection";
 
 interface TrainViewProps {
+  isActive?: boolean;
   category: TrainingCategoryFilter;
   theme: string | null;
   refreshNonce: number;
@@ -50,6 +52,7 @@ const CATEGORY_FOCUS_DESCRIPTIONS: Record<TrainingCategoryFilter, string> = {
 };
 
 export function TrainView({
+  isActive = true,
   category,
   theme,
   refreshNonce,
@@ -235,46 +238,44 @@ export function TrainView({
     (summary?.due_count ?? 0) === 0;
 
   return (
-    <main className="w-full max-w-[1180px] mx-auto px-3.5 sm:px-7 py-5 sm:py-6 space-y-6">
-      {/* Quiet Editorial Workbook Header (matching Overview & Study restraint) */}
-      <header className="flex flex-wrap items-baseline justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-[19px] font-semibold tracking-[-0.02em] text-[#EFECE6]">
-            Train from your games
-          </h1>
-          <p className="mt-0.5 text-[13px] text-[#8E887E] tabular">
+    <WorkspacePageShell ariaLabel="Train from your games">
+      <PageHeader
+        title="Train"
+        subtitle={
+          <>
             {summary
               ? `${formatNumber(summary.due_count)} due · ${formatNumber(summary.mastered_count)} mastered${
                   summary.clean_solve_rate_pct !== null
                     ? ` · ${summary.clean_solve_rate_pct.toFixed(1)}% clean solve rate`
                     : ""
                 }`
-              : "Spaced-repetition drills from your analyzed Chess.com mistakes"}
+              : "Spaced-repetition drills from your analyzed mistakes"}
             {queueData ? ` · ${queueData.active_band_label}` : ""}
-          </p>
-        </div>
+          </>
+        }
+        actions={
+          theme ? (
+            <div className="inline-flex items-center gap-2 text-[12.5px]">
+              <span className="text-[#C89B54] font-medium">
+                Theme: {queueData?.active_filter.theme_label ?? theme}
+              </span>
+              <button
+                type="button"
+                onClick={() => onSelectTheme(null)}
+                className="text-[#8E887E] hover:text-[#EFECE6] hover:underline cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+          ) : undefined
+        }
+      />
 
-        {theme && (
-          <div className="inline-flex items-center gap-2 text-[12.5px]">
-            <span className="text-[#C89B54] font-medium">
-              Theme: {queueData?.active_filter.theme_label ?? theme}
-            </span>
-            <button
-              type="button"
-              onClick={() => onSelectTheme(null)}
-              className="text-[#8E887E] hover:text-[#EFECE6] hover:underline cursor-pointer"
-            >
-              Clear
-            </button>
-          </div>
-        )}
-      </header>
-
-      {/* Quiet Underline Category Strip (matching Overview sub-tabs, zero boxy pills) */}
+      {/* Unified Category Underline Strip */}
       <div
         role="tablist"
         aria-label="Drill categories"
-        className="flex items-center gap-5 overflow-x-auto border-b border-[#23201C] -mt-2"
+        className="flex items-center gap-6 overflow-x-auto border-b border-[#23201C] pt-3"
       >
         {CATEGORY_TABS.map((tab) => {
           const isActive = !theme && category === tab.key;
@@ -285,10 +286,10 @@ export function TrainView({
               role="tab"
               aria-selected={isActive}
               onClick={() => onSelectCategory(tab.key)}
-              className={`relative pb-2.5 text-[13px] whitespace-nowrap transition-colors inline-flex items-baseline gap-1.5 cursor-pointer ${
+              className={`pb-2.5 text-[13.5px] border-b-[2px] whitespace-nowrap transition-colors inline-flex items-baseline gap-1.5 cursor-pointer ${
                 isActive
-                  ? "text-[#EFECE6] font-medium"
-                  : "text-[#8E887E] hover:text-[#D5D0C7]"
+                  ? "border-[#C89B54] text-[#EFECE6] font-semibold"
+                  : "border-transparent text-[#8E887E] hover:text-[#D5D0C7]"
               }`}
             >
               <span>{tab.label}</span>
@@ -297,19 +298,14 @@ export function TrainView({
                   {formatNumber(summary.due_count)}
                 </span>
               )}
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-x-0 -bottom-px h-[2px] bg-[#C89B54]"
-                />
-              )}
             </button>
           );
         })}
       </div>
 
+      <div className="pt-6 space-y-8">
       {/* Clear 1-line training focus & reshuffle control */}
-      <div className="flex flex-wrap items-baseline justify-between gap-2 -mt-2.5 text-[12.5px] text-[#8E887E]">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px] text-[#8E887E]">
         <span>
           {theme
             ? `Focusing on ${queueData?.active_filter.theme_label ?? theme} drills from your analyzed games`
@@ -404,6 +400,7 @@ export function TrainView({
       ) : activeDrill ? (
         <DrillBoardStage
           drill={activeDrill}
+          isActive={isActive}
           queuePositionLabel={`Drill ${sessionIndex + 1} of ${sessionCards.length}`}
           isMixedMode={!theme && category === "all"}
           activeBand={queueData?.active_band ?? "club"}
@@ -440,6 +437,7 @@ export function TrainView({
         }}
         onDrilldown={onDrilldown}
       />
-    </main>
+      </div>
+    </WorkspacePageShell>
   );
 }
