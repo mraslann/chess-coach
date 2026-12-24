@@ -1709,7 +1709,7 @@ export function BoardStage({
 
       {/* Scrollable Main Study Canvas (Hero Board Stage above the fold + Charts & Phase Breakdown below) */}
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="max-w-[1140px] mx-auto w-full px-5 sm:px-9 pt-6 sm:pt-7 pb-16">
+        <div className="max-w-[1140px] mx-auto w-full px-5 sm:px-9 pt-6 sm:pt-7 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] min-[900px]:pb-16">
           {/* Clean Unified Game Header */}
           <div className="flex flex-wrap items-end justify-between gap-4 pb-5 mb-6 border-b border-[#23201C]">
             <div className="min-w-0">

@@ -15,6 +15,7 @@ import type {
 } from "../../api/types";
 import { formatNumber } from "../../utils/format";
 import { PageHeader, WorkspacePageShell } from "../PageHeader";
+import { DailyGoalStrip } from "./DailyGoalStrip";
 import { DrillBoardStage, type DrillCoachTarget } from "./DrillBoardStage";
 import { VerifiedImpactSection } from "./VerifiedImpactSection";
 
@@ -155,15 +156,33 @@ export function TrainView({
         if (!prev) return prev;
         const wasMastered = activeDrill?.status === "mastered";
         const nowMastered = res.schedule?.status === "mastered";
+        const prevTodayIds = prev.summary.practiced_today_drill_ids ?? [];
+        const drillId = activeDrill?.id;
+        const alreadyCountedToday =
+          drillId !== undefined && prevTodayIds.includes(drillId);
+        const nextTodayIds =
+          drillId !== undefined && !alreadyCountedToday
+            ? [...prevTodayIds, drillId]
+            : prevTodayIds;
+        const nextPracticedToday = alreadyCountedToday
+          ? prev.summary.practiced_today_count
+          : prev.summary.practiced_today_count + 1;
+        const nextDueCount = Math.max(0, prev.summary.due_count - 1);
+        const nextTotalDueCount = Math.max(
+          0,
+          (prev.summary.total_due_count ?? prev.summary.due_count) - 1
+        );
         return {
           ...prev,
           summary: {
             ...prev.summary,
-            due_count: Math.max(0, prev.summary.due_count - 1),
+            due_count: nextDueCount,
+            total_due_count: nextTotalDueCount,
             mastered_count:
               prev.summary.mastered_count +
               (!wasMastered && nowMastered ? 1 : 0),
-            practiced_today_count: prev.summary.practiced_today_count + 1,
+            practiced_today_count: nextPracticedToday,
+            practiced_today_drill_ids: nextTodayIds,
           },
         };
       });
@@ -244,7 +263,7 @@ export function TrainView({
         subtitle={
           <>
             {summary
-              ? `${formatNumber(summary.due_count)} due · ${formatNumber(summary.mastered_count)} mastered${
+              ? `${formatNumber(summary.mastered_count)} mastered${
                   summary.clean_solve_rate_pct !== null
                     ? ` · ${summary.clean_solve_rate_pct.toFixed(1)}% clean solve rate`
                     : ""
@@ -293,17 +312,15 @@ export function TrainView({
               }`}
             >
               <span>{tab.label}</span>
-              {tab.key === "all" && !theme && category === "all" && summary && (
-                <span className="text-[11.5px] tabular text-[#C89B54]">
-                  {formatNumber(summary.due_count)}
-                </span>
-              )}
             </button>
           );
         })}
       </div>
 
       <div className="pt-6 space-y-8">
+      {/* Calm daily goal progress strip */}
+      {summary && hasAnalyzedGames && <DailyGoalStrip summary={summary} />}
+
       {/* Clear 1-line training focus & reshuffle control */}
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px] text-[#8E887E]">
         <span>

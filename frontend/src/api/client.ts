@@ -1118,6 +1118,18 @@ export async function gradeGameQuiz(
   });
 }
 
+function appendLocalTimezoneParams(params: URLSearchParams): void {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz) {
+      params.set("tz", tz);
+    }
+  } catch {
+    // Fall back to numeric offset below
+  }
+  params.set("tz_offset_minutes", String(new Date().getTimezoneOffset()));
+}
+
 export async function getTrainingQueue(
   options: {
     category?: TrainingCategoryFilter;
@@ -1140,6 +1152,7 @@ export async function getTrainingQueue(
   if (options.limit) {
     params.set("limit", String(options.limit));
   }
+  appendLocalTimezoneParams(params);
   const qs = params.toString();
   return requestJson<TrainingQueueResponse>(
     qs ? `/api/training/queue?${qs}` : "/api/training/queue",
@@ -1385,6 +1398,7 @@ export async function getCoachNextSteps(
   params.set("color", filters.color);
   params.set("rated", filters.rated);
   params.set("window", filters.window);
+  appendLocalTimezoneParams(params);
   return cachedGetJson<CoachNextStepsResponse>(
     `/api/overview/next-steps?${params.toString()}`,
     signal

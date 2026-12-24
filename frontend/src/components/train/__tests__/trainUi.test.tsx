@@ -251,7 +251,7 @@ describe("Spec 008 UI components", () => {
           drills_total: 10,
           drills_practiced: 10,
           drills_mastered: 6,
-          attempts_total: 18,
+          attempts_total: 24,
           clean_solve_rate_pct: 83.3,
           first_practiced_at: "2026-09-01T00:00:00Z",
           n_before: 40,

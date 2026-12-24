@@ -25,6 +25,11 @@ from app.schemas import (
     TimeClassFilter,
     WindowType,
 )
+from app.training.daily_goal import (
+    DEFAULT_DAILY_DRILL_GOAL,
+    compute_daily_goal_target,
+    count_distinct_drills_practiced_today,
+)
 from app.training.themes import resolve_theme_info
 
 
@@ -105,6 +110,8 @@ def build_coach_next_steps(
     color: ColorFilter = "both",
     rated: RatedScope = "rated_only",
     window: WindowType = "last_30_games",
+    tz: str | None = None,
+    tz_offset_minutes: int | None = None,
 ) -> CoachNextStepsResponse:
     """Compute up to 3 concrete trend-backed next steps pointing directly into the webapp."""
     overview = get_player_overview(
@@ -145,21 +152,44 @@ def build_coach_next_steps(
             )
         )
 
-    # 2. Due spaced-repetition drills in Train
+    # 2. Due spaced-repetition drills in Train (calm daily-goal framing, never giant raw backlogs)
     due_info = _top_due_drill_theme(db, user_id)
     if due_info is not None:
-        theme_key, theme_label, theme_cnt, total_due = due_info
+        theme_key, theme_label, _theme_cnt, total_due = due_info
+        now = utc_now()
+        practiced_today, _ids = count_distinct_drills_practiced_today(
+            db,
+            user_id=user_id,
+            now_utc=now,
+            tz=tz,
+            tz_offset_minutes=tz_offset_minutes,
+        )
+        goal_target = compute_daily_goal_target(
+            practiced_today,
+            total_due,
+            daily_goal=DEFAULT_DAILY_DRILL_GOAL,
+        )
+        if goal_target > 0 and practiced_today >= goal_target:
+            metric_badge = f"Today: {practiced_today} of {goal_target} done"
+            reason = (
+                f"Daily goal complete — keep practicing {theme_label.lower()} "
+                "from your recent mistakes whenever you want."
+            )
+        else:
+            effective_target = goal_target or DEFAULT_DAILY_DRILL_GOAL
+            remaining = max(1, effective_target - practiced_today)
+            metric_badge = f"Today: {practiced_today} of {effective_target}"
+            reason = (
+                f"Work toward today's {effective_target}-drill goal ({remaining} left) — "
+                f"{theme_label.lower()} is your top theme from recent mistakes."
+            )
         steps.append(
             CoachNextStepItem(
                 id=f"train-{theme_key}",
                 category="train",
                 title=f"Drill {theme_label} from your games",
-                reason=(
-                    f"You have {theme_cnt} due {theme_label.lower()} "
-                    f"{'drill' if theme_cnt == 1 else 'drills'} "
-                    f"({total_due} total due) harvested directly from your recent mistakes."
-                ),
-                metric_badge=f"{theme_cnt} due",
+                reason=reason,
+                metric_badge=metric_badge,
                 action=CoachNavigationAction(
                     kind="train_theme",
                     label=f"Open Train · {theme_label}",

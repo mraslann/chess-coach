@@ -324,21 +324,22 @@ def test_verified_improvement_honesty_multi_theme_and_coach_tool(
         )
         db.add(drill)
         db.flush()
-        db.add(
-            TrainingAttempt(
-                user_id=user.id,
-                linked_account_id=acct.id,
-                drill_id=drill.id,
-                mode="drill",
-                primary_theme="hung_piece",
-                theme_tags="|hung_piece|endgame:Rook|",
-                candidate_uci="e1e8",
-                verdict="solved",
-                hints_used=0,
-                win_prob_loss_vs_best=0.0,
-                attempted_at=first_drill_at,
+        for att_idx in range(20):
+            db.add(
+                TrainingAttempt(
+                    user_id=user.id,
+                    linked_account_id=acct.id,
+                    drill_id=drill.id,
+                    mode="drill",
+                    primary_theme="hung_piece",
+                    theme_tags="|hung_piece|endgame:Rook|",
+                    candidate_uci="e1e8",
+                    verdict="solved",
+                    hints_used=0,
+                    win_prob_loss_vs_best=0.0,
+                    attempted_at=first_drill_at + timedelta(minutes=att_idx),
+                )
             )
-        )
         db.commit()
 
     with client:

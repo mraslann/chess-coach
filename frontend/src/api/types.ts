@@ -1578,7 +1578,9 @@ export type ImpactVerdict =
   | "collecting"
   | "insufficient_baseline"
   | "improving"
+  | "early_trend"
   | "steady"
+  | "early_dip"
   | "needs_work";
 export type ImpactMetricKind = "motif_game_rate_pct" | "phase_accuracy_pct";
 
@@ -1639,12 +1641,16 @@ export interface MoveGradeResponse {
 
 export interface TrainingSummary {
   due_count: number;
+  total_due_count?: number;
   review_due_count: number;
   new_count: number;
   learning_count: number;
   review_count: number;
   mastered_count: number;
   practiced_today_count: number;
+  daily_goal?: number;
+  daily_goal_target?: number;
+  practiced_today_drill_ids?: number[];
   clean_solve_rate_pct: number | null;
 }
 

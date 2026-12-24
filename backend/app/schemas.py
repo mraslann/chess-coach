@@ -1630,7 +1630,13 @@ SparringModeLiteral = Literal["drill", "free_play"]
 SparringStatusLiteral = Literal["ongoing", "converted", "held", "slipped"]
 ImpactStatusLiteral = Literal["ok", "collecting", "insufficient_baseline"]
 ImpactVerdictLiteral = Literal[
-    "collecting", "insufficient_baseline", "improving", "steady", "needs_work"
+    "collecting",
+    "insufficient_baseline",
+    "improving",
+    "early_trend",
+    "steady",
+    "early_dip",
+    "needs_work",
 ]
 ImpactMetricKindLiteral = Literal["motif_game_rate_pct", "phase_accuracy_pct"]
 
@@ -1692,12 +1698,16 @@ class MoveGradeResponse(BaseModel):
 
 class TrainingSummaryRead(BaseModel):
     due_count: int = 0
+    total_due_count: int = 0
     review_due_count: int = 0
     new_count: int = 0
     learning_count: int = 0
     review_count: int = 0
     mastered_count: int = 0
     practiced_today_count: int = 0
+    daily_goal: int = 10
+    daily_goal_target: int = 10
+    practiced_today_drill_ids: list[int] = Field(default_factory=list)
     clean_solve_rate_pct: float | None = None
 
 

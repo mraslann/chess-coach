@@ -7,7 +7,11 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from app.analytics.cache import archive_state_version, get_or_compute_cached
+from app.analytics.cache import (
+    archive_state_version,
+    get_or_compute_cached,
+    training_state_version,
+)
 from app.analytics.coach_navigator import build_coach_next_steps
 from app.analytics.habits_service import get_player_habits
 from app.analytics.overview_service import get_player_overview
@@ -18,7 +22,7 @@ from app.analytics.repertoire_tree import (
 )
 from app.analytics.weekly_digest import build_weekly_digest
 from app.api import get_current_user, get_db_session
-from app.models import User
+from app.models import User, utc_now
 from app.schemas import (
     CoachNextStepsResponse,
     ColorFilter,
@@ -35,6 +39,7 @@ from app.schemas import (
     WeeklyDigestResponse,
     WindowType,
 )
+from app.training.daily_goal import resolve_local_day_bounds
 
 router = APIRouter(prefix="/api/overview", tags=["overview"])
 
@@ -181,10 +186,17 @@ def read_coach_next_steps(
     rated: RatedScope = Query(default="rated_only"),
     window: WindowType = Query(default="last_30_games"),
     platform: PlatformFilter = Query(default="all"),
+    tz: str | None = Query(default=None, max_length=64),
+    tz_offset_minutes: int | None = Query(default=None, ge=-840, le=840),
     db: Session = Depends(get_db_session),
     user: User = Depends(get_current_user),
 ) -> CoachNextStepsResponse:
-    version = archive_state_version(db, user.id)
+    version = training_state_version(db, user.id)
+    _day_start, _day_end, local_date = resolve_local_day_bounds(
+        utc_now(),
+        tz=tz,
+        tz_offset_minutes=tz_offset_minutes,
+    )
     cache_key = (
         "next_steps",
         version,
@@ -193,6 +205,9 @@ def read_coach_next_steps(
         color,
         rated,
         window,
+        local_date,
+        tz or "",
+        tz_offset_minutes,
     )
     return get_or_compute_cached(
         cache_key,
@@ -204,6 +219,8 @@ def read_coach_next_steps(
             color=color,
             rated=rated,
             window=window,
+            tz=tz,
+            tz_offset_minutes=tz_offset_minutes,
         ),
     )
 

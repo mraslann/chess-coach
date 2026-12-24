@@ -1,9 +1,12 @@
 import type {
   GameDrilldownDescriptor,
+  ImpactVerdict,
   ThemeImpactItem,
   TrainingImpactResponse,
 } from "../../api/types";
 import { formatLocalDate, formatNumber } from "../../utils/format";
+
+const MIN_VERIFIED_PRACTICE_ATTEMPTS = 20;
 
 interface VerifiedImpactSectionProps {
   impact: TrainingImpactResponse | null;
@@ -28,19 +31,44 @@ function formatSignedPct(delta: number): string {
   return "0.0%";
 }
 
-function getBadgeStyle(item: ThemeImpactItem): string {
-  if (item.verdict === "improving") {
-    return item.confidence === "low"
-      ? "text-[#C89B54] bg-[#211C15] border-[#3C3222]"
-      : "text-[#68A27E] bg-[#16221B] border-[#2A4234]";
+/**
+ * Guard against stale cached responses holding an older "Verified improvement" verdict
+ * without sufficient practice volume.
+ */
+function resolveDisplayVerdict(item: ThemeImpactItem): {
+  verdict: ImpactVerdict;
+  label: string;
+} {
+  if (
+    item.verdict === "improving" &&
+    item.attempts_total < MIN_VERIFIED_PRACTICE_ATTEMPTS
+  ) {
+    return { verdict: "early_trend", label: "Early trend" };
   }
-  if (item.verdict === "needs_work") {
-    return "text-[#DF8E8E] bg-[#221717] border-[#422929]";
+  if (item.verdict === "early_trend") {
+    return { verdict: "early_trend", label: item.verdict_label || "Early trend" };
   }
-  return "text-[#8E887E] bg-[#1D1B18] border-[#2F2B26]";
+  if (item.verdict === "early_dip") {
+    return { verdict: "early_dip", label: item.verdict_label || "Early dip" };
+  }
+  return { verdict: item.verdict, label: item.verdict_label };
 }
 
-function formatConfidenceNote(item: ThemeImpactItem): string {
+function getBadgeStyle(verdict: ImpactVerdict): string {
+  if (verdict === "improving") {
+    return "text-[#68A27E] bg-[#16221B] border-[#2A4234]";
+  }
+  if (verdict === "needs_work") {
+    return "text-[#DF8E8E] bg-[#221717] border-[#422929]";
+  }
+  // Neutral styling for early_trend, early_dip, steady, collecting, insufficient_baseline
+  return "text-[#B6B0A6] bg-[#1D1B18] border-[#2F2B26]";
+}
+
+function formatConfidenceNote(
+  item: ThemeImpactItem,
+  displayVerdict: ImpactVerdict
+): string {
   if (item.status === "collecting") {
     const remaining = Math.max(0, 10 - item.n_after);
     return `Needs ${remaining} more analyzed`;
@@ -48,9 +76,18 @@ function formatConfidenceNote(item: ThemeImpactItem): string {
   if (item.status === "insufficient_baseline") {
     return `Baseline n=${formatNumber(item.n_before)}`;
   }
+  if (displayVerdict === "early_trend") {
+    if (item.attempts_total < MIN_VERIFIED_PRACTICE_ATTEMPTS) {
+      return `${formatNumber(item.attempts_total)}/${MIN_VERIFIED_PRACTICE_ATTEMPTS} drill attempts`;
+    }
+    return "Not yet statistically clear";
+  }
+  if (displayVerdict === "early_dip") {
+    return "Within normal variation";
+  }
   if (item.confidence === "high") return "High confidence";
   if (item.confidence === "moderate") return "Moderate confidence";
-  return `Early signal (${formatNumber(item.n_after)} games)`;
+  return `Low confidence (${formatNumber(item.n_after)} games)`;
 }
 
 export function VerifiedImpactSection({
@@ -71,17 +108,16 @@ export function VerifiedImpactSection({
           id="verified-impact-heading"
           className="text-[15.5px] font-bold text-[#EFECE6]"
         >
-          Verified improvement in live games
+          Progress in live games
         </h2>
         <p className="text-[12.5px] text-[#8E887E]">
-          Compares analyzed Chess.com games before vs. after you began drilling each theme · Requires{" "}
-          {impact?.min_games_required ?? 10}+ live games after practice
+          Compares analyzed games before vs. after you began drilling each theme · Verifies once you reach {MIN_VERIFIED_PRACTICE_ATTEMPTS}+ drill attempts, {impact?.min_games_required ?? 10}+ live games, and 95% confidence
         </p>
       </div>
 
       {loading && !impact ? (
         <div className="py-8 text-[13px] text-[#8E887E]">
-          Loading live-game impact…
+          Loading live-game progress…
         </div>
       ) : error ? (
         <div
@@ -99,7 +135,7 @@ export function VerifiedImpactSection({
         </div>
       ) : !impact || (impact.themes.length === 0 && impact.suggested_themes.length === 0) ? (
         <p className="text-[13px] text-[#8E887E]">
-          Complete your first drill above to start measuring before-and-after performance in subsequent live Chess.com games.
+          Complete your first drill above to start measuring before-and-after performance in subsequent live games.
         </p>
       ) : impact.themes.length === 0 ? (
         <div className="divide-y divide-[#1E1C19] border-t border-[#23201C] tabular">
@@ -150,10 +186,11 @@ export function VerifiedImpactSection({
                     100,
                     Math.round((item.n_after / impact.min_games_required) * 100)
                   );
+                  const display = resolveDisplayVerdict(item);
                   const deltaColor =
-                    item.verdict === "improving"
+                    display.verdict === "improving"
                       ? "text-[#68A27E]"
-                      : item.verdict === "needs_work"
+                      : display.verdict === "needs_work"
                         ? "text-[#CA6C6C]"
                         : "text-[#EFECE6]";
 
@@ -221,12 +258,12 @@ export function VerifiedImpactSection({
                       </td>
                       <td className="py-3 px-3.5 align-middle">
                         <span
-                          className={`inline-block text-[11.5px] font-semibold px-2 py-0.5 rounded-[4px] border ${getBadgeStyle(item)}`}
+                          className={`inline-block text-[11.5px] font-semibold px-2 py-0.5 rounded-[4px] border ${getBadgeStyle(display.verdict)}`}
                         >
-                          {item.verdict_label}
+                          {display.label}
                         </span>
                         <div className="text-[12px] text-[#8E887E] mt-0.5">
-                          {formatConfidenceNote(item)}
+                          {formatConfidenceNote(item, display.verdict)}
                         </div>
                       </td>
                       <td className="py-3 px-3.5 align-middle text-right whitespace-nowrap">
@@ -263,6 +300,7 @@ export function VerifiedImpactSection({
                 100,
                 Math.round((item.n_after / impact.min_games_required) * 100)
               );
+              const display = resolveDisplayVerdict(item);
               return (
                 <div
                   key={item.theme_key}
@@ -273,11 +311,11 @@ export function VerifiedImpactSection({
                       {item.label}
                     </span>
                     <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-[4px] border shrink-0 ${getBadgeStyle(item)}`}
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-[4px] border shrink-0 ${getBadgeStyle(display.verdict)}`}
                     >
                       {item.status === "collecting"
                         ? `Collecting (${item.n_after}/${impact.min_games_required})`
-                        : item.verdict_label}
+                        : display.label}
                     </span>
                   </div>
                   <p className="text-[12px] text-[#8E887E]">

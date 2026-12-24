@@ -53,6 +53,7 @@ export interface LiveDrillCoachContext {
 interface FloatingCoachDrawerProps {
   activeTab: WorkspaceTab;
   hasStudyModalOpen?: boolean;
+  mobileAboveBottomBar?: boolean;
   overviewSection: OverviewSectionTab;
   overviewFilters: OverviewFilterSlice;
   liveGame?: LiveGameCoachContext | null;
@@ -268,6 +269,7 @@ function buildQuickPrompts(
 export function FloatingCoachDrawer({
   activeTab,
   hasStudyModalOpen = false,
+  mobileAboveBottomBar = false,
   overviewSection,
   overviewFilters,
   liveGame: liveGameProp,
@@ -650,7 +652,11 @@ export function FloatingCoachDrawer({
           aria-label="Open floating Ask coach drawer"
           data-floating-coach-launcher="true"
           data-tour-target="ask-coach"
-          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:right-[calc(1.25rem+env(safe-area-inset-right,0px))] z-[45] h-11 px-4 rounded-full bg-[#191714] hover:bg-[#23201C] border border-[#C89B54]/50 hover:border-[#C89B54]/80 text-[#EFECE6] shadow-[0_10px_28px_rgba(0,0,0,0.6)] inline-flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer"
+          className={`fixed ${
+            mobileAboveBottomBar
+              ? "bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] min-[900px]:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
+              : "bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
+          } right-[calc(1rem+env(safe-area-inset-right,0px))] sm:right-[calc(1.25rem+env(safe-area-inset-right,0px))] z-[45] h-11 px-4 rounded-full bg-[#191714] hover:bg-[#23201C] border border-[#C89B54]/50 hover:border-[#C89B54]/80 text-[#EFECE6] shadow-[0_10px_28px_rgba(0,0,0,0.6)] inline-flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer`}
         >
           <MessageSquare
             className="w-4 h-4 text-[#C89B54] shrink-0"

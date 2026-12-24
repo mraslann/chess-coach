@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -40,6 +41,10 @@ from app.training.themes import parse_theme_tags, resolve_theme_info
 
 MIN_PRE_DRILL_GAMES = 10
 MIN_POST_DRILL_GAMES = 10
+# Require meaningful deliberate practice (~2 daily sessions) before attributing live-game shifts
+# to verified training impact, alongside 95% statistical confidence (two-sided p < 0.05).
+MIN_VERIFIED_PRACTICE_ATTEMPTS = 20
+STATISTICAL_ALPHA = 0.05
 BEFORE_BASELINE_CAP = 100
 MEANINGFUL_DELTA_DEADBAND = 2.0
 RECENT_SUGGESTION_WINDOW = 50
@@ -111,6 +116,145 @@ def _build_theme_drilldown(theme_key: str, expected_count: int) -> GameDrilldown
     return None
 
 
+def _fisher_exact_two_sided(k1: int, n1: int, k2: int, n2: int) -> float:
+    """Exact two-sided Fisher test for a 2x2 table [[k1, n1-k1], [k2, n2-k2]]."""
+    total = n1 + n2
+    row1_sum = k1 + k2
+    if total <= 0 or n1 <= 0 or n2 <= 0:
+        return 1.0
+    denom = math.comb(total, row1_sum)
+    if denom == 0:
+        return 1.0
+
+    def _hypergeom_prob(a: int) -> float:
+        b = row1_sum - a
+        return (math.comb(n1, a) * math.comb(n2, b)) / denom
+
+    p_obs = _hypergeom_prob(k1)
+    lo = max(0, row1_sum - n2)
+    hi = min(n1, row1_sum)
+    p_sum = 0.0
+    for a in range(lo, hi + 1):
+        p_a = _hypergeom_prob(a)
+        if p_a <= p_obs + 1e-12:
+            p_sum += p_a
+    return min(1.0, p_sum)
+
+
+def _two_proportion_p_value(k1: int, n1: int, k2: int, n2: int) -> float:
+    """Two-sided p-value comparing proportions k1/n1 and k2/n2.
+
+    Uses exact Fisher test whenever any expected cell count is below 5 (accurate for small
+    samples and extreme rates like 93% vs 95.5%), and pooled two-proportion z-test otherwise.
+    """
+    if n1 <= 0 or n2 <= 0:
+        return 1.0
+    total = n1 + n2
+    k_tot = k1 + k2
+    if k_tot == 0 or k_tot == total:
+        return 1.0
+
+    p_pool = k_tot / total
+    expected_cells = (
+        n1 * p_pool,
+        n1 * (1.0 - p_pool),
+        n2 * p_pool,
+        n2 * (1.0 - p_pool),
+    )
+    if min(expected_cells) < 5.0:
+        return _fisher_exact_two_sided(k1, n1, k2, n2)
+
+    se = math.sqrt(p_pool * (1.0 - p_pool) * (1.0 / n1 + 1.0 / n2))
+    if se <= 1e-12:
+        return 1.0
+    z_stat = abs((k2 / n2) - (k1 / n1)) / se
+    return min(1.0, math.erfc(z_stat / math.sqrt(2.0)))
+
+
+def _betacf(a: float, b: float, x: float) -> float:
+    """Modified Lentz continued fraction for regularized incomplete beta I_x(a, b)."""
+    fpmin = 1e-30
+    eps = 3e-12
+    qab = a + b
+    qap = a + 1.0
+    qam = a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < fpmin:
+        d = fpmin
+    d = 1.0 / d
+    h = d
+    for m in range(1, 201):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        h *= d * c
+
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < eps:
+            break
+    return h
+
+
+def _regularized_incomplete_beta(x: float, a: float, b: float) -> float:
+    """Compute regularized incomplete beta function I_x(a, b) in pure Python."""
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    log_bt = (
+        math.lgamma(a + b)
+        - math.lgamma(a)
+        - math.lgamma(b)
+        + a * math.log(x)
+        + b * math.log(1.0 - x)
+    )
+    bt = math.exp(log_bt)
+    if x < (a + 1.0) / (a + b + 2.0):
+        return bt * _betacf(a, b, x) / a
+    return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
+
+
+def _welch_t_p_value(before_samples: list[float], after_samples: list[float]) -> float:
+    """Two-sided Welch's two-sample t-test p-value (unequal variances, Welch-Satterthwaite df)."""
+    n1 = len(before_samples)
+    n2 = len(after_samples)
+    if n1 < 2 or n2 < 2:
+        return 1.0
+
+    m1 = sum(before_samples) / n1
+    m2 = sum(after_samples) / n2
+    v1 = sum((x - m1) ** 2 for x in before_samples) / (n1 - 1)
+    v2 = sum((x - m2) ** 2 for x in after_samples) / (n2 - 1)
+
+    se_sq = (v1 / n1) + (v2 / n2)
+    if se_sq <= 1e-12:
+        return 0.0 if abs(m2 - m1) >= MEANINGFUL_DELTA_DEADBAND else 1.0
+
+    t_stat = abs(m2 - m1) / math.sqrt(se_sq)
+    denom = ((v1 / n1) ** 2) / (n1 - 1) + ((v2 / n2) ** 2) / (n2 - 1)
+    if denom <= 1e-15:
+        return 1.0
+    df = (se_sq * se_sq) / denom
+    x = df / (df + t_stat * t_stat)
+    return min(1.0, max(0.0, _regularized_incomplete_beta(x, 0.5 * df, 0.5)))
+
+
 def _classify_impact_verdict(
     *,
     n_before: int,
@@ -118,8 +262,10 @@ def _classify_impact_verdict(
     before_val: float | None,
     after_val: float | None,
     higher_is_better: bool,
+    attempts_total: int,
+    p_value: float | None,
 ) -> tuple[ImpactStatusLiteral, ConfidenceLevel, ImpactVerdictLiteral, str, float | None]:
-    """Apply strict n_before >= 10 & n_after >= 10 gate + ±2.0 deadband (P0-4)."""
+    """Classify before/after live-game change with practice-volume and 95% significance gates."""
     if n_after < MIN_POST_DRILL_GAMES:
         return ("collecting", "insufficient", "collecting", "Collecting live games", None)
     if n_before < MIN_PRE_DRILL_GAMES or before_val is None or after_val is None:
@@ -133,25 +279,34 @@ def _classify_impact_verdict(
 
     delta = round(after_val - before_val, 1)
     n_eff = min(n_before, n_after)
+    is_significant = p_value is not None and p_value < STATISTICAL_ALPHA
+    has_meaningful_practice = attempts_total >= MIN_VERIFIED_PRACTICE_ATTEMPTS
+
+    favorable_change = delta if higher_is_better else -delta
+    if favorable_change >= MEANINGFUL_DELTA_DEADBAND:
+        if is_significant and has_meaningful_practice:
+            conf: ConfidenceLevel = (
+                "high" if (n_eff >= 30 and p_value is not None and p_value < 0.01) else "moderate"
+            )
+            return ("ok", conf, "improving", "Verified improvement", delta)
+        return ("ok", "low", "early_trend", "Early trend", delta)
+
+    if favorable_change <= -MEANINGFUL_DELTA_DEADBAND:
+        if is_significant:
+            conf = (
+                "high" if (n_eff >= 30 and p_value is not None and p_value < 0.01) else "moderate"
+            )
+            v_label = "Needs attention" if higher_is_better else "Still recurring"
+            return ("ok", conf, "needs_work", v_label, delta)
+        return ("ok", "low", "early_dip", "Early dip", delta)
+
     if n_eff >= 30:
-        conf: ConfidenceLevel = "high"
+        conf = "high"
     elif n_eff >= 15:
         conf = "moderate"
     else:
         conf = "low"
-
-    favorable_change = delta if higher_is_better else -delta
-    if favorable_change >= MEANINGFUL_DELTA_DEADBAND:
-        verdict: ImpactVerdictLiteral = "improving"
-        v_label = "Verified improvement" if conf in ("moderate", "high") else "Early improvement"
-    elif favorable_change <= -MEANINGFUL_DELTA_DEADBAND:
-        verdict = "needs_work"
-        v_label = "Needs attention" if higher_is_better else "Still recurring"
-    else:
-        verdict = "steady"
-        v_label = "Holding steady"
-
-    return ("ok", conf, verdict, v_label, delta)
+    return ("ok", conf, "steady", "Holding steady", delta)
 
 
 def _fetch_analyzed_games_and_patterns(
@@ -324,6 +479,7 @@ def compute_training_impact(
         higher_is_better: bool
         before_val: float | None
         after_val: float | None
+        p_value: float | None = None
         total_matching_all = 0
 
         if tkey in _TACTICAL_KEYS or tkey in _STRATEGIC_KEYS or tkey in _ERROR_NATURE_KEYS:
@@ -340,16 +496,16 @@ def compute_training_impact(
             after_pool = [g for g in eligible if g.played_at >= first_at]
             n_before = len(before_pool)
             n_after = len(after_pool)
-            before_val = (
-                round((sum(1 for g in before_pool if g.id in matching_ids) / n_before) * 100.0, 1)
-                if n_before > 0
-                else None
-            )
+            k_before = sum(1 for g in before_pool if g.id in matching_ids)
+            k_after = sum(1 for g in after_pool if g.id in matching_ids)
+            before_val = round((k_before / n_before) * 100.0, 1) if n_before > 0 else None
             after_val = (
-                round((sum(1 for g in after_pool if g.id in matching_ids) / n_after) * 100.0, 1)
+                round((k_after / n_after) * 100.0, 1)
                 if n_after >= MIN_POST_DRILL_GAMES
                 else None
             )
+            if n_before >= MIN_PRE_DRILL_GAMES and n_after >= MIN_POST_DRILL_GAMES:
+                p_value = _two_proportion_p_value(k_before, n_before, k_after, n_after)
             total_matching_all = len(matching_ids)
         elif tkey in _ENDGAME_KEYS:
             metric_kind = "phase_accuracy_pct"
@@ -362,18 +518,26 @@ def compute_training_impact(
             ]
             before_pool = [g for g in eligible if g.played_at < first_at][:BEFORE_BASELINE_CAP]
             after_pool = [g for g in eligible if g.played_at >= first_at]
-            n_before = len(before_pool)
-            n_after = len(after_pool)
-            before_val = (
-                round(sum(g.endgame_accuracy or 0.0 for g in before_pool) / n_before, 1)
-                if n_before > 0
-                else None
-            )
+            before_samples = [
+                float(g.endgame_accuracy)
+                for g in before_pool
+                if g.endgame_accuracy is not None
+            ]
+            after_samples = [
+                float(g.endgame_accuracy)
+                for g in after_pool
+                if g.endgame_accuracy is not None
+            ]
+            n_before = len(before_samples)
+            n_after = len(after_samples)
+            before_val = round(sum(before_samples) / n_before, 1) if n_before > 0 else None
             after_val = (
-                round(sum(g.endgame_accuracy or 0.0 for g in after_pool) / n_after, 1)
+                round(sum(after_samples) / n_after, 1)
                 if n_after >= MIN_POST_DRILL_GAMES
                 else None
             )
+            if n_before >= MIN_PRE_DRILL_GAMES and n_after >= MIN_POST_DRILL_GAMES:
+                p_value = _welch_t_p_value(before_samples, after_samples)
             total_matching_all = sum(1 for g in games if g.endgame_entry_type == eg_type)
         else:
             # opening:<family_key>
@@ -385,18 +549,26 @@ def compute_training_impact(
             ]
             before_pool = [g for g in eligible if g.played_at < first_at][:BEFORE_BASELINE_CAP]
             after_pool = [g for g in eligible if g.played_at >= first_at]
-            n_before = len(before_pool)
-            n_after = len(after_pool)
-            before_val = (
-                round(sum(g.opening_accuracy or 0.0 for g in before_pool) / n_before, 1)
-                if n_before > 0
-                else None
-            )
+            before_samples = [
+                float(g.opening_accuracy)
+                for g in before_pool
+                if g.opening_accuracy is not None
+            ]
+            after_samples = [
+                float(g.opening_accuracy)
+                for g in after_pool
+                if g.opening_accuracy is not None
+            ]
+            n_before = len(before_samples)
+            n_after = len(after_samples)
+            before_val = round(sum(before_samples) / n_before, 1) if n_before > 0 else None
             after_val = (
-                round(sum(g.opening_accuracy or 0.0 for g in after_pool) / n_after, 1)
+                round(sum(after_samples) / n_after, 1)
                 if n_after >= MIN_POST_DRILL_GAMES
                 else None
             )
+            if n_before >= MIN_PRE_DRILL_GAMES and n_after >= MIN_POST_DRILL_GAMES:
+                p_value = _welch_t_p_value(before_samples, after_samples)
             total_matching_all = sum(1 for g in games if g.opening_family_key == fam)
 
         status, conf, verdict, verdict_label, delta = _classify_impact_verdict(
@@ -405,6 +577,8 @@ def compute_training_impact(
             before_val=before_val,
             after_val=after_val,
             higher_is_better=higher_is_better,
+            attempts_total=att_total,
+            p_value=p_value,
         )
         since_str = _format_short_date(first_at)
         if status == "collecting":
@@ -425,10 +599,29 @@ def compute_training_impact(
         else:
             assert before_val is not None and after_val is not None and delta is not None
             sign = "+" if delta > 0 else ""
-            status_note = (
+            base_note = (
                 f"{before_val:.1f}% (n={n_before}) → {after_val:.1f}% "
-                f"(n={n_after}, {sign}{delta:.1f}%) since {since_str}."
+                f"(n={n_after}, {sign}{delta:.1f}%) since {since_str}"
             )
+            if verdict == "early_trend":
+                remaining_att = max(0, MIN_VERIFIED_PRACTICE_ATTEMPTS - att_total)
+                is_sig = p_value is not None and p_value < STATISTICAL_ALPHA
+                if remaining_att > 0 and not is_sig:
+                    status_note = (
+                        f"{base_note} · Early trend ({att_total}/{MIN_VERIFIED_PRACTICE_ATTEMPTS} "
+                        "drill attempts; not yet statistically clear)."
+                    )
+                elif remaining_att > 0:
+                    status_note = (
+                        f"{base_note} · Encouraging start — log {remaining_att} more drill "
+                        f"{'attempt' if remaining_att == 1 else 'attempts'} to verify."
+                    )
+                else:
+                    status_note = f"{base_note} · Not yet statistically clear at 95% confidence."
+            elif verdict == "early_dip":
+                status_note = f"{base_note} · Within normal variation so far."
+            else:
+                status_note = f"{base_note}."
 
         theme_items.append(
             ThemeImpactItemRead(
@@ -566,6 +759,7 @@ def build_coach_training_summary(
                 "label": t.label,
                 "drills_practiced": t.drills_practiced,
                 "drills_mastered": t.drills_mastered,
+                "attempts_total": t.attempts_total,
                 "clean_solve_rate_pct": t.clean_solve_rate_pct,
                 "n_before": t.n_before,
                 "n_after": t.n_after,
@@ -576,6 +770,7 @@ def build_coach_training_summary(
                 "confidence": t.confidence,
                 "verdict": t.verdict,
                 "verdict_label": t.verdict_label,
+                "verified": t.verdict == "improving",
             }
             for t in impact.themes[:5]
         ],

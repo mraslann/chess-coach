@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import timedelta
 from typing import Literal
 
 import chess
@@ -53,6 +52,11 @@ from app.schemas import (
     TrainingQueueResponse,
     TrainingSummaryRead,
     TrainingThemeCountRead,
+)
+from app.training.daily_goal import (
+    DEFAULT_DAILY_DRILL_GOAL,
+    compute_daily_goal_target,
+    resolve_local_day_bounds,
 )
 from app.training.grader import (
     GradingClientDisconnectedError,
@@ -314,6 +318,8 @@ def get_training_queue(
     include_upcoming: bool = Query(default=False),
     shuffle: bool = Query(default=True),
     limit: int = Query(default=20, ge=1, le=50),
+    tz: str | None = Query(default=None, max_length=64),
+    tz_offset_minutes: int | None = Query(default=None, ge=-840, le=840),
     db: Session = Depends(get_db_session),
     user: User = Depends(get_current_user),
 ) -> TrainingQueueResponse:
@@ -413,24 +419,39 @@ def get_training_queue(
         elif category == "tactics" and row.category == "tactics":
             matched_rows.append(row)
 
-    # Recent practice stats from training_attempts
-    day_start = ensure_utc(now) - timedelta(hours=24)
+    # Recent practice stats from training_attempts (distinct drills in local calendar day)
+    day_start_utc, day_end_utc, _local_day = resolve_local_day_bounds(
+        now,
+        tz=tz,
+        tz_offset_minutes=tz_offset_minutes,
+    )
     attempt_rows = db.execute(
         select(
-            TrainingAttempt.verdict, TrainingAttempt.hints_used, TrainingAttempt.attempted_at
+            TrainingAttempt.drill_id,
+            TrainingAttempt.verdict,
+            TrainingAttempt.hints_used,
+            TrainingAttempt.attempted_at,
         ).where(
             TrainingAttempt.user_id == user.id,
             TrainingAttempt.mode == "drill",
         )
     ).all()
-    practiced_today = 0
+    practiced_today_drill_ids_set: set[int] = set()
     total_drill_attempts = len(attempt_rows)
     clean_solves_total = 0
     for r in attempt_rows:
-        if ensure_utc(r.attempted_at) >= day_start:
-            practiced_today += 1
+        att_utc = ensure_utc(r.attempted_at)
+        if r.drill_id is not None and day_start_utc <= att_utc < day_end_utc:
+            practiced_today_drill_ids_set.add(int(r.drill_id))
         if r.verdict == "solved" and int(r.hints_used or 0) == 0:
             clean_solves_total += 1
+    practiced_today_drill_ids = sorted(practiced_today_drill_ids_set)
+    practiced_today = len(practiced_today_drill_ids)
+    daily_goal_target = compute_daily_goal_target(
+        practiced_today,
+        due_count_total,
+        daily_goal=DEFAULT_DAILY_DRILL_GOAL,
+    )
     clean_solve_rate = (
         round((clean_solves_total / total_drill_attempts) * 100.0, 1)
         if total_drill_attempts > 0
@@ -594,12 +615,16 @@ def get_training_queue(
         active_band_label=profile.band_label,
         summary=TrainingSummaryRead(
             due_count=effective_due_count,
+            total_due_count=due_count_total,
             review_due_count=effective_review_due,
             new_count=new_count,
             learning_count=learning_count,
             review_count=review_count,
             mastered_count=mastered_count,
             practiced_today_count=practiced_today,
+            daily_goal=DEFAULT_DAILY_DRILL_GOAL,
+            daily_goal_target=daily_goal_target,
+            practiced_today_drill_ids=practiced_today_drill_ids,
             clean_solve_rate_pct=clean_solve_rate,
         ),
         active_filter=TrainingActiveFilterRead(

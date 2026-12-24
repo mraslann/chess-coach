@@ -79,8 +79,11 @@ def archive_state_version(db: Session, user_id: int) -> tuple[object, ...]:
     )
 
 
+_IMPACT_CACHE_VERSION = 2
+
+
 def training_state_version(db: Session, user_id: int) -> tuple[object, ...]:
-    """Archive version plus training attempt watermark for Verified Improvement caching."""
+    """Archive version plus training attempt watermark for live-game impact caching."""
     base = archive_state_version(db, user_id)
     attempt_row = db.execute(
         select(
@@ -88,7 +91,7 @@ def training_state_version(db: Session, user_id: int) -> tuple[object, ...]:
             func.coalesce(func.max(TrainingAttempt.id), 0),
         ).where(TrainingAttempt.user_id == user_id)
     ).one()
-    return (*base, int(attempt_row[0] or 0), int(attempt_row[1] or 0))
+    return (*base, _IMPACT_CACHE_VERSION, int(attempt_row[0] or 0), int(attempt_row[1] or 0))
 
 
 def get_or_compute_cached[T](

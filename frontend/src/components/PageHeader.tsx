@@ -16,7 +16,7 @@ export function WorkspacePageShell({
 }: WorkspacePageShellProps) {
   return (
     <main aria-label={ariaLabel} className="flex-1 min-w-0 bg-[#121110]">
-      <div className="max-w-[1240px] mx-auto w-full px-5 sm:px-10 pt-7 sm:pt-9 pb-20">
+      <div className="max-w-[1240px] mx-auto w-full px-5 sm:px-10 pt-7 sm:pt-9 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-20">
         {children}
       </div>
     </main>

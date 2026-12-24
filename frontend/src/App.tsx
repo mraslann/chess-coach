@@ -2318,6 +2318,7 @@ function AuthenticatedWorkspace({
         <FloatingCoachDrawer
           activeTab={activeTab}
           hasStudyModalOpen={studyModalTarget !== null}
+          mobileAboveBottomBar={activeTab === "games" && !isDesktop && mobileView === "list"}
           overviewSection={overviewSection}
           overviewFilters={overviewFilters}
           studyOpenRequest={studyCoachOpenRequest}

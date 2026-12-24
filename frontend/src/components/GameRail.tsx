@@ -324,7 +324,7 @@ export const GameRail = memo(function GameRail({
           )}
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto divide-y divide-[#201E1A]">
+        <div className="flex-1 overflow-y-auto divide-y divide-[#201E1A] pb-20 min-[900px]:pb-0">
           {games.map((game) => {
             const selected = game.id === selectedGameId;
             const openingLabel =
@@ -423,8 +423,8 @@ export const GameRail = memo(function GameRail({
         </div>
       )}
 
-      {/* Flush bottom pagination bar */}
-      <div className="h-10 shrink-0 px-3.5 border-t border-[#24211D] flex items-center justify-between gap-2 text-xs text-[#7D776E] tabular">
+      {/* Flush bottom pagination bar (respects iOS safe-area inset on phones) */}
+      <div className="min-h-[44px] min-[900px]:min-h-0 min-[900px]:h-10 shrink-0 px-3.5 pb-[env(safe-area-inset-bottom,0px)] min-[900px]:pb-0 border-t border-[#24211D] bg-[#151412] flex items-center justify-between gap-2 text-xs text-[#7D776E] tabular">
         <div className="flex items-center gap-2 min-w-0">
           <span className="truncate">{paginationSummary}</span>
           {refreshing && (
@@ -437,7 +437,7 @@ export const GameRail = memo(function GameRail({
             type="button"
             disabled={clampedPage <= 1 || total === 0}
             onClick={() => onPageChange(Math.max(1, clampedPage - 1))}
-            className="px-2 py-0.5 rounded-[3px] font-semibold text-[#EFECE6] hover:bg-[#22201C] disabled:text-[#4E4A44] disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+            className="px-2.5 py-1.5 min-[900px]:px-2 min-[900px]:py-0.5 rounded-[3px] font-semibold text-[#EFECE6] hover:bg-[#22201C] disabled:text-[#4E4A44] disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
           >
             Prev
           </button>
@@ -447,7 +447,7 @@ export const GameRail = memo(function GameRail({
             onClick={() =>
               onPageChange(Math.min(effectiveTotalPages, clampedPage + 1))
             }
-            className="px-2 py-0.5 rounded-[3px] font-semibold text-[#EFECE6] hover:bg-[#22201C] disabled:text-[#4E4A44] disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+            className="px-2.5 py-1.5 min-[900px]:px-2 min-[900px]:py-0.5 rounded-[3px] font-semibold text-[#EFECE6] hover:bg-[#22201C] disabled:text-[#4E4A44] disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
           >
             Next
           </button>
