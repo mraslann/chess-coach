@@ -99,11 +99,14 @@ export class ApiError extends Error {
 
 let unauthorizedHandler: (() => void) | null = null;
 
-const CLIENT_READ_CACHE_TTL_MS = 45_000;
+const CLIENT_READ_CACHE_TTL_MS = 5 * 60_000;
+const CLIENT_READ_CACHE_MAX_ENTRIES = 120;
 const clientReadCache = new Map<string, { expiresAt: number; data: unknown }>();
+const inflightReadRequests = new Map<string, Promise<unknown>>();
 
 export function clearClientReadCache(): void {
   clientReadCache.clear();
+  inflightReadRequests.clear();
 }
 
 async function cachedGetJson<T>(
@@ -115,16 +118,49 @@ async function cachedGetJson<T>(
   if (hit && hit.expiresAt > now) {
     return hit.data as T;
   }
-  const data = await requestJson<T>(url, { signal });
-  if (clientReadCache.size >= 40) {
-    const oldest = clientReadCache.keys().next().value;
-    if (oldest) clientReadCache.delete(oldest);
+
+  let promise = inflightReadRequests.get(url) as Promise<T> | undefined;
+  if (!promise) {
+    promise = requestJson<T>(url)
+      .then((data) => {
+        if (clientReadCache.size >= CLIENT_READ_CACHE_MAX_ENTRIES) {
+          const oldest = clientReadCache.keys().next().value;
+          if (oldest) clientReadCache.delete(oldest);
+        }
+        clientReadCache.set(url, {
+          expiresAt: Date.now() + CLIENT_READ_CACHE_TTL_MS,
+          data,
+        });
+        return data;
+      })
+      .finally(() => {
+        inflightReadRequests.delete(url);
+      });
+    inflightReadRequests.set(url, promise);
   }
-  clientReadCache.set(url, {
-    expiresAt: Date.now() + CLIENT_READ_CACHE_TTL_MS,
-    data,
+
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      }
+    );
   });
-  return data;
 }
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
@@ -809,7 +845,7 @@ export async function getGameDetail(
   gameId: number,
   signal?: AbortSignal
 ): Promise<GameDetail> {
-  return requestJson<GameDetail>(`/api/games/${gameId}`, { signal });
+  return cachedGetJson<GameDetail>(`/api/games/${gameId}`, signal);
 }
 
 export async function getAnalysisStatus(
@@ -1039,9 +1075,9 @@ export async function getStudyGuideDetail(
   slug: string,
   signal?: AbortSignal
 ): Promise<PhaseStudyGuideDetail> {
-  return requestJson<PhaseStudyGuideDetail>(
+  return cachedGetJson<PhaseStudyGuideDetail>(
     `/api/study/guides/${encodeURIComponent(slug)}`,
-    { signal }
+    signal
   );
 }
 
@@ -1056,9 +1092,7 @@ export async function getOpeningStudyGuide(
   }
   const qs = params.toString();
   const base = `/api/study/openings/${encodeURIComponent(familyKey)}`;
-  return requestJson<OpeningStudyGuideDetail>(qs ? `${base}?${qs}` : base, {
-    signal,
-  });
+  return cachedGetJson<OpeningStudyGuideDetail>(qs ? `${base}?${qs}` : base, signal);
 }
 
 export async function getStudyCoachThreads(
@@ -1136,6 +1170,7 @@ export async function getTrainingQueue(
     theme?: string | null;
     includeUpcoming?: boolean;
     limit?: number;
+    bypassCache?: boolean;
   } = {},
   signal?: AbortSignal
 ): Promise<TrainingQueueResponse> {
@@ -1154,10 +1189,12 @@ export async function getTrainingQueue(
   }
   appendLocalTimezoneParams(params);
   const qs = params.toString();
-  return requestJson<TrainingQueueResponse>(
-    qs ? `/api/training/queue?${qs}` : "/api/training/queue",
-    { signal }
-  );
+  const url = qs ? `/api/training/queue?${qs}` : "/api/training/queue";
+  if (options.bypassCache) {
+    clientReadCache.delete(url);
+    return requestJson<TrainingQueueResponse>(url, { signal });
+  }
+  return cachedGetJson<TrainingQueueResponse>(url, signal);
 }
 
 export async function submitDrillAttempt(
@@ -1251,9 +1288,16 @@ export async function getTrainingImpact(
 // ---------------------------------------------------------------------------
 
 export async function triggerAutoSync(): Promise<AutoSyncResponse> {
-  return requestJson<AutoSyncResponse>("/api/accounts/auto-sync", {
+  const res = await requestJson<AutoSyncResponse>("/api/accounts/auto-sync", {
     method: "POST",
   });
+  if (
+    Array.isArray(res?.triggered_account_ids) &&
+    res.triggered_account_ids.length > 0
+  ) {
+    clearClientReadCache();
+  }
+  return res;
 }
 
 export interface GetRepertoireTreeParams {
@@ -1286,18 +1330,19 @@ export async function getRepertoireTree({
   params.set("time_class", time_class);
   params.set("rated", rated);
   params.set("recency", recency);
-  return requestJson<RepertoireTreeResponse>(
+  return cachedGetJson<RepertoireTreeResponse>(
     `/api/overview/repertoire-tree?${params.toString()}`,
-    { signal }
+    signal
   );
 }
 
 export async function getWeeklyDigest(
   signal?: AbortSignal
 ): Promise<WeeklyDigestResponse> {
-  return requestJson<WeeklyDigestResponse>("/api/overview/weekly-digest", {
-    signal,
-  });
+  return cachedGetJson<WeeklyDigestResponse>(
+    "/api/overview/weekly-digest",
+    signal
+  );
 }
 
 export async function getUserPreferences(

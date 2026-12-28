@@ -100,6 +100,19 @@ class _MoveAgg:
     best_move_counter: Counter[str] = field(default_factory=Counter)
 
 
+_SampleGameTuple = tuple[
+    int,
+    str,
+    datetime,
+    str,
+    str,
+    int | None,
+    Literal["win", "loss", "draw"],
+    str | None,
+    int,
+]
+
+
 @dataclass
 class _PosAgg:
     games: int = 0
@@ -108,7 +121,7 @@ class _PosAgg:
     losses: int = 0
     opening_counter: Counter[tuple[str | None, str | None]] = field(default_factory=Counter)
     moves: dict[str, _MoveAgg] = field(default_factory=dict)
-    sample_games: list[RepertoireSampleGame] = field(default_factory=list)
+    sample_games: list[_SampleGameTuple] = field(default_factory=list)
 
 
 @dataclass
@@ -226,27 +239,27 @@ def _build_slice_index(
     )
     ply_rows = db.execute(plies_stmt).all()
 
-    plies_by_game: dict[int, list[object]] = defaultdict(list)
+    plies_by_game: dict[int, list[tuple[object, ...]]] = defaultdict(list)
     for pr in ply_rows:
-        plies_by_game[int(pr.game_id)].append(pr)
+        plies_by_game[int(pr[0])].append(tuple(pr))
 
     positions: dict[str, _PosAgg] = {}
     leak_aggs: dict[tuple[str, str], _LeakAgg] = {}
 
     for g in games_rows:
-        gid = int(g.id)
+        gid = int(g[0])
         g_plies = plies_by_game.get(gid, [])
-        res = str(g.player_result)
+        res = str(g[4])
         is_win = res == "win"
         is_loss = res == "loss"
-        opp_name = str(g.black_username) if color == "white" else str(g.white_username)
-        opp_rating = g.black_rating if color == "white" else g.white_rating
+        opp_name = str(g[6]) if color == "white" else str(g[5])
+        opp_rating = g[8] if color == "white" else g[7]
         opp_rating_int = int(opp_rating) if opp_rating is not None else None
-        g_played_at = ensure_utc(g.played_at)
-        g_platform = str(g.platform)
-        g_time_class = str(g.time_class)
-        g_opening_name = str(g.opening_name) if g.opening_name else None
-        g_eco = str(g.eco_code) if g.eco_code else None
+        g_played_at = ensure_utc(g[2])
+        g_platform = str(g[1])
+        g_time_class = str(g[3])
+        g_opening_name = str(g[10]) if g[10] else None
+        g_eco = str(g[9]) if g[9] else None
         g_result_lit: Literal["win", "loss", "draw"] = (
             "win" if is_win else ("loss" if is_loss else "draw")
         )
@@ -257,14 +270,22 @@ def _build_slice_index(
         path_san: list[str] = []
 
         for p in g_plies:
-            ply_num = int(p.ply_number)  # type: ignore[attr-defined]
-            p_uci = str(p.uci)  # type: ignore[attr-defined]
-            p_san = str(p.san)  # type: ignore[attr-defined]
-            p_side = str(p.side_to_move)  # type: ignore[attr-defined]
-            p_fen_key = normalize_fen_key(str(p.fen))  # type: ignore[attr-defined]
-            wp_loss = p.win_prob_loss  # type: ignore[attr-defined]
-            cls = p.classification  # type: ignore[attr-defined]
-            best_san = p.best_move_san  # type: ignore[attr-defined]
+            ply_num = int(p[1])  # type: ignore[arg-type]
+            p_side = str(p[2])
+            p_san = str(p[3])
+            p_uci = str(p[4])
+            p_fen_raw = str(p[5])
+            fen_parts = p_fen_raw.split(" ", 4)
+            p_fen_key = (
+                f"{fen_parts[0]} {fen_parts[1]} {fen_parts[2]} {fen_parts[3]}"
+                if len(fen_parts) >= 4
+                else normalize_fen_key(p_fen_raw)
+            )
+            eval_cp = p[6]
+            eval_mate = p[7]
+            wp_loss = p[8]
+            cls = p[9]
+            best_san = p[10]
 
             # Record position & move transition from prev_key -> p_uci (dedup repetitions per game)
             if prev_key not in seen_in_game:
@@ -284,16 +305,16 @@ def _build_slice_index(
                     pos_agg.opening_counter[(g_opening_name, g_eco)] += 1
                 if len(pos_agg.sample_games) < MAX_SAMPLE_GAMES:
                     pos_agg.sample_games.append(
-                        RepertoireSampleGame(
-                            game_id=gid,
-                            platform=g_platform,
-                            played_at=g_played_at,
-                            time_class=g_time_class,
-                            opponent_username=opp_name,
-                            opponent_rating=opp_rating_int,
-                            player_result=g_result_lit,
-                            opening_name=g_opening_name,
-                            ply_at_position=ply_num - 1,
+                        (
+                            gid,
+                            g_platform,
+                            g_played_at,
+                            g_time_class,
+                            opp_name,
+                            opp_rating_int,
+                            g_result_lit,
+                            g_opening_name,
+                            ply_num - 1,
                         )
                     )
 
@@ -310,8 +331,8 @@ def _build_slice_index(
                     m_agg.draws += 1
 
                 ev_cp = _eval_to_player_cp(
-                    eval_cp=p.eval_cp,  # type: ignore[attr-defined]
-                    eval_mate=p.eval_mate,  # type: ignore[attr-defined]
+                    eval_cp=eval_cp,  # type: ignore[arg-type]
+                    eval_mate=eval_mate,  # type: ignore[arg-type]
                     player_color=color,
                 )
                 if ev_cp is not None:
@@ -319,7 +340,7 @@ def _build_slice_index(
                     m_agg.eval_cp_count += 1
                 if wp_loss is not None:
                     m_agg.analyzed_games += 1
-                    m_agg.wp_loss_sum += float(wp_loss)
+                    m_agg.wp_loss_sum += float(wp_loss)  # type: ignore[arg-type]
                     m_agg.wp_loss_count += 1
                     if cls in MISTAKE_CLASSIFICATIONS:
                         m_agg.mistake_count += 1
@@ -351,7 +372,7 @@ def _build_slice_index(
                     l_agg.opening_counter[g_opening_name] += 1
                 if wp_loss is not None:
                     l_agg.analyzed_games += 1
-                    l_agg.wp_loss_sum += float(wp_loss)
+                    l_agg.wp_loss_sum += float(wp_loss)  # type: ignore[arg-type]
                     if cls in MISTAKE_CLASSIFICATIONS:
                         l_agg.mistake_count += 1
                     if best_san and str(best_san) != p_san:
@@ -378,16 +399,16 @@ def _build_slice_index(
                 pos_agg.opening_counter[(g_opening_name, g_eco)] += 1
             if len(pos_agg.sample_games) < MAX_SAMPLE_GAMES:
                 pos_agg.sample_games.append(
-                    RepertoireSampleGame(
-                        game_id=gid,
-                        platform=g_platform,
-                        played_at=g_played_at,
-                        time_class=g_time_class,
-                        opponent_username=opp_name,
-                        opponent_rating=opp_rating_int,
-                        player_result=g_result_lit,
-                        opening_name=g_opening_name,
-                        ply_at_position=len(g_plies),
+                    (
+                        gid,
+                        g_platform,
+                        g_played_at,
+                        g_time_class,
+                        opp_name,
+                        opp_rating_int,
+                        g_result_lit,
+                        g_opening_name,
+                        len(g_plies),
                     )
                 )
 
@@ -639,7 +660,20 @@ def get_repertoire_tree(
         ),
         moves=moves_out,
         recurring_leaks=slice_index.recurring_leaks,
-        sample_games=pos_agg.sample_games,
+        sample_games=[
+            RepertoireSampleGame(
+                game_id=sg[0],
+                platform=sg[1],
+                played_at=sg[2],
+                time_class=sg[3],
+                opponent_username=sg[4],
+                opponent_rating=sg[5],
+                player_result=sg[6],
+                opening_name=sg[7],
+                ply_at_position=sg[8],
+            )
+            for sg in pos_agg.sample_games
+        ],
     )
 
 

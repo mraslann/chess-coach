@@ -93,13 +93,16 @@ export function CoachNextStepsStrip({
   onNavigateAction,
 }: CoachNextStepsStripProps) {
   const [data, setData] = useState<CoachNextStepsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (partition.total_archive_games === 0) {
       setData(null);
+      setLoading(false);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     getCoachNextSteps(filters, controller.signal)
       .then((res) => {
         if (!controller.signal.aborted) {
@@ -110,6 +113,11 @@ export function CoachNextStepsStrip({
         if (!controller.signal.aborted && !isAbortError(err)) {
           // Quietly omit strip on transient errors; never block Overview
           setData(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
         }
       });
     return () => controller.abort();
@@ -123,6 +131,17 @@ export function CoachNextStepsStrip({
     partition.overall_analyzed,
     partition.total_archive_games,
   ]);
+
+  if (loading && !data) {
+    return (
+      <section
+        aria-label="Loading today's focus"
+        className="pt-6 pb-6 border-b border-[#23201C]"
+      >
+        <div className="h-[92px] rounded-[6px] border border-[#23201C] bg-[#161513] animate-pulse" />
+      </section>
+    );
+  }
 
   if (!data || data.steps.length === 0) {
     return null;

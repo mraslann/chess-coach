@@ -89,7 +89,13 @@ export function TrainView({
     setQueueError(null);
 
     getTrainingQueue(
-      { category, theme, includeUpcoming, limit: 25 },
+      {
+        category,
+        theme,
+        includeUpcoming,
+        limit: 25,
+        bypassCache: reloadNonce > 0,
+      },
       controller.signal
     )
       .then((res) => {

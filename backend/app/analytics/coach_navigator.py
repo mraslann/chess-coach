@@ -10,6 +10,7 @@ from __future__ import annotations
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.analytics.cache import archive_state_version, get_or_compute_cached
 from app.analytics.habits_service import get_player_habits
 from app.analytics.overview_service import get_player_overview
 from app.analytics.repertoire_tree import get_repertoire_tree
@@ -114,14 +115,27 @@ def build_coach_next_steps(
     tz_offset_minutes: int | None = None,
 ) -> CoachNextStepsResponse:
     """Compute up to 3 concrete trend-backed next steps pointing directly into the webapp."""
-    overview = get_player_overview(
-        db,
-        user_id=user_id,
-        platform=platform,
-        time_class=time_class,
-        color=color,
-        rated=rated,
-        window=window,
+    arch_version = archive_state_version(db, user_id)
+    overview = get_or_compute_cached(
+        (
+            "overview",
+            arch_version,
+            time_class,
+            color,
+            rated,
+            window,
+            None,
+            platform,
+        ),
+        lambda: get_player_overview(
+            db,
+            user_id=user_id,
+            platform=platform,
+            time_class=time_class,
+            color=color,
+            rated=rated,
+            window=window,
+        ),
     )
     part = overview.partition
     steps: list[CoachNextStepItem] = []
@@ -253,17 +267,27 @@ def build_coach_next_steps(
         )
 
     # 4. Recent tactical / strategic / endgame habits -> Study Guide or filtered Games
-    habits = get_player_habits(
-        db,
-        user_id=user_id,
-        platform=platform,
-        time_class=time_class,
-        color=color,
-        rated=rated,
-        window=window,
-    )
-
     if len(steps) < 3:
+        habits = get_or_compute_cached(
+            (
+                "habits",
+                arch_version,
+                time_class,
+                color,
+                rated,
+                window,
+                platform,
+            ),
+            lambda: get_player_habits(
+                db,
+                user_id=user_id,
+                platform=platform,
+                time_class=time_class,
+                color=color,
+                rated=rated,
+                window=window,
+            ),
+        )
         def _rate_delta(rc: object | None) -> float:
             if rc is not None and getattr(rc, "status", None) == "ok":
                 delta = getattr(rc, "delta", None)

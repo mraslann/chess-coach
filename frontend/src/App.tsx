@@ -18,6 +18,7 @@ import {
   getAccounts,
   getAnalysisStatus,
   getAuthStatus,
+  getCoachNextSteps,
   getCoachStatus,
   getErrorMessage,
   getGameDetail,
@@ -25,6 +26,10 @@ import {
   getHealth,
   getLatestSyncRun,
   getOverview,
+  getOverviewHabits,
+  getStudyGuides,
+  getTrainingImpact,
+  getTrainingQueue,
   isAbortError,
   logout,
   setUnauthorizedHandler,
@@ -793,6 +798,9 @@ function AuthenticatedWorkspace({
     }
     setOverviewError(null);
 
+    // Fire Today's Focus in parallel with Overview so it never waits in a sequential waterfall
+    void getCoachNextSteps(overviewFilters).catch(() => {});
+
     getOverview(overviewFilters, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
@@ -815,6 +823,33 @@ function AuthenticatedWorkspace({
 
     return () => controller.abort();
   }, [accountId, overviewFilters, overviewRefreshNonce]);
+
+  // Gently warm secondary tabs (chunks + cached read APIs) once Overview settles so tab switches feel instant
+  useEffect(() => {
+    if (
+      accountId === null ||
+      !overviewData ||
+      overviewData.partition.total_archive_games === 0
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void getOverviewHabits(overviewFilters).catch(() => {});
+      void getStudyGuides().catch(() => {});
+      void getTrainingQueue({
+        category: "all",
+        theme: null,
+        includeUpcoming: false,
+        limit: 25,
+      }).catch(() => {});
+      void getTrainingImpact().catch(() => {});
+      void import("./components/train/TrainView").catch(() => {});
+      void import("./components/study/StudyView").catch(() => {});
+      void import("./components/GameRail").catch(() => {});
+      void import("./components/BoardStage").catch(() => {});
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [accountId, overviewData?.partition.total_archive_games, overviewFilters]);
 
   const dateRangeInvalid =
     !activeDrilldown && isDateRangeInvalid(filters.dateFrom, filters.dateTo);
