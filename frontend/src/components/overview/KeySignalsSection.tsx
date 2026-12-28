@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type {
   GameDrilldownDescriptor,
   KeySignal,
@@ -8,6 +9,8 @@ import {
   formatNumber,
   formatSignedDelta,
 } from "../../utils/format";
+
+const DEFAULT_VISIBLE_TAKEAWAYS = 3;
 
 interface KeySignalsSectionProps {
   signals: KeySignal[];
@@ -50,8 +53,13 @@ export function KeySignalsSection({
   partition,
   onDrilldown,
 }: KeySignalsSectionProps) {
+  const [expanded, setExpanded] = useState(false);
   const hasBaselineDepth =
     partition.recent_games >= 10 && partition.baseline_games >= 10;
+  const visibleSignals = expanded
+    ? signals
+    : signals.slice(0, DEFAULT_VISIBLE_TAKEAWAYS);
+  const hasMore = signals.length > DEFAULT_VISIBLE_TAKEAWAYS;
 
   return (
     <aside
@@ -63,61 +71,72 @@ export function KeySignalsSection({
           id="overview-key-signals-heading"
           className="text-[15px] font-semibold text-[#EFECE6]"
         >
-          Notable shifts
+          Key takeaways
         </h2>
-        <span className="text-[12px] text-[#78726A]">
-          {signals.length > 0 ? "Click any finding" : "Sample-guarded"}
-        </span>
+        {signals.length > 0 && (
+          <span className="text-[12px] text-[#78726A]">Click to inspect</span>
+        )}
       </div>
 
       {signals.length === 0 ? (
         <div className="py-4 border-t border-[#201E1A]">
           <p className="text-[13px] text-[#8E887E] leading-relaxed tabular">
             {hasBaselineDepth
-              ? "No material shifts detected in this window. Your recent play closely tracks your prior baseline across measured dimensions."
-              : `Not enough games in both windows yet for trend findings (${formatNumber(partition.recent_games)} recent, ${formatNumber(partition.baseline_games)} earlier).`}
+              ? "No major shifts in this window — recent results track your baseline."
+              : `Play a few more games for trend takeaways (${formatNumber(partition.recent_games)} recent, ${formatNumber(partition.baseline_games)} earlier).`}
           </p>
         </div>
       ) : (
-        <div className="divide-y divide-[#201E1A] flex-1">
-          {signals.map((signal) => {
-            const canDrill = signal.drilldown.expected_count > 0;
-            const magnitude = formatSignalMagnitude(signal);
-            const colorClass = getMagnitudeColorClass(signal.direction);
+        <>
+          <div className="divide-y divide-[#201E1A]">
+            {visibleSignals.map((signal) => {
+              const canDrill = signal.drilldown.expected_count > 0;
+              const magnitude = formatSignalMagnitude(signal);
+              const colorClass = getMagnitudeColorClass(signal.direction);
 
-            return (
-              <button
-                key={signal.signal_id}
-                type="button"
-                disabled={!canDrill}
-                onClick={() => {
-                  if (canDrill) {
-                    onDrilldown(signal.drilldown);
-                  }
-                }}
-                className="w-full text-left py-3.5 px-2 -mx-2 rounded-[5px] hover:bg-[#1A1815] disabled:hover:bg-transparent disabled:cursor-default flex items-baseline gap-4 transition-colors"
-              >
-                <span
-                  className={`w-[54px] shrink-0 text-[15px] font-semibold tabular ${colorClass}`}
+              return (
+                <button
+                  key={signal.signal_id}
+                  type="button"
+                  disabled={!canDrill}
+                  title={`${signal.detail} (${formatConfidenceLabel(signal.confidence)})`}
+                  onClick={() => {
+                    if (canDrill) {
+                      onDrilldown(signal.drilldown);
+                    }
+                  }}
+                  className="w-full text-left py-3 px-2 -mx-2 rounded-[5px] hover:bg-[#1A1815] disabled:hover:bg-transparent disabled:cursor-default flex items-baseline gap-3.5 transition-colors cursor-pointer"
                 >
-                  {magnitude}
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[13.5px] font-medium text-[#EFECE6] leading-snug">
-                    {signal.headline}
+                  <span
+                    className={`w-[50px] shrink-0 text-[15px] font-semibold tabular ${colorClass}`}
+                  >
+                    {magnitude}
                   </span>
-                  <span className="block text-[12px] text-[#8A847B] mt-0.5 leading-snug tabular">
-                    {signal.detail}
-                    <span className="text-[#736D65]">
-                      {" "}
-                      · {formatConfidenceLabel(signal.confidence).toLowerCase()}
+                  <span className="min-w-0">
+                    <span className="block text-[13.5px] font-medium text-[#EFECE6] leading-snug">
+                      {signal.headline}
+                    </span>
+                    <span className="block text-[12px] text-[#8A847B] mt-0.5 leading-snug truncate tabular">
+                      {signal.detail}
                     </span>
                   </span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {hasMore && (
+            <button
+              type="button"
+              onClick={() => setExpanded((prev) => !prev)}
+              className="mt-3 self-start text-[12px] font-medium text-[#C89B54] hover:underline cursor-pointer"
+            >
+              {expanded
+                ? "Show fewer takeaways"
+                : `Show all ${signals.length} takeaways`}
+            </button>
+          )}
+        </>
       )}
     </aside>
   );

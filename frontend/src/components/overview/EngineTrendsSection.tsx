@@ -9,6 +9,7 @@ import {
   formatPct,
   formatSignedDelta,
 } from "../../utils/format";
+import { CollapsibleSection } from "../CollapsibleSection";
 
 interface EngineTrendsSectionProps {
   engine: EngineTrends;
@@ -547,8 +548,18 @@ export function EngineTrendsSection({
             </div>
           </div>
 
-          {/* Row B: Three Practical Coaching Diagnostics (Conversion · Defense · Time Trouble) */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 pt-8">
+          {/* Row B: Secondary Coaching Diagnostics tucked into one clean disclosure */}
+          <CollapsibleSection
+            title="Conversion, defense & time trouble"
+            summary={`Conversion ${formatPct(conversion.overall.rate_pct)} · Defense ${formatPct(defense.overall.rate_pct)}${
+              time_management.status !== "not_applicable" &&
+              time_management.overall.clocked_analyzed_games > 0
+                ? ` · Time trouble ${formatPct(time_management.overall.time_trouble_game_rate_pct)}`
+                : ""
+            }`}
+            defaultOpen={false}
+          >
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-8 pt-2">
             {/* Winning Conversion */}
             <div className="space-y-3 min-w-0">
               <div className="flex items-baseline justify-between gap-2">
@@ -798,6 +809,7 @@ export function EngineTrendsSection({
               )}
             </div>
           </div>
+          </CollapsibleSection>
         </div>
       )}
     </section>

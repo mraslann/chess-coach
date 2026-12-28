@@ -31,6 +31,8 @@ interface OpeningsSectionProps {
   onOpenInAnalyze?: (movesUci: string[], label?: string) => void;
 }
 
+const DEFAULT_VISIBLE_OPENINGS = 8;
+
 type OpeningSortMode = "recent" | "volume" | "weakest" | "strongest";
 type OpeningsSubTab = "families" | "tree";
 
@@ -83,6 +85,7 @@ export function OpeningsSection({
   const [selectedSide, setSelectedSide] = useState<PlayerColor>("white");
   const [sortMode, setSortMode] = useState<OpeningSortMode>("recent");
   const [subTab, setSubTab] = useState<OpeningsSubTab>("families");
+  const [showAllOpenings, setShowAllOpenings] = useState(false);
 
   useEffect(() => {
     if (!repertoireTarget) return;
@@ -104,6 +107,10 @@ export function OpeningsSection({
     const base = major.length > 0 ? major : activeRows;
     return sortOpenings(base, sortMode);
   }, [activeRows, sortMode]);
+
+  const displayedRows = showAllOpenings
+    ? visibleRows
+    : visibleRows.slice(0, DEFAULT_VISIBLE_OPENINGS);
 
   return (
     <section
@@ -248,7 +255,7 @@ export function OpeningsSection({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1D1B18] text-[13.5px]">
-              {visibleRows.map((row) => {
+              {displayedRows.map((row) => {
                 const total = Math.max(1, row.total_games);
                 const wPct = (row.wins / total) * 100;
                 const dPct = (row.draws / total) * 100;
@@ -371,6 +378,19 @@ export function OpeningsSection({
               })}
             </tbody>
           </table>
+          {visibleRows.length > DEFAULT_VISIBLE_OPENINGS && (
+            <div className="pt-3">
+              <button
+                type="button"
+                onClick={() => setShowAllOpenings((prev) => !prev)}
+                className="text-[12px] font-medium text-[#C89B54] hover:underline cursor-pointer"
+              >
+                {showAllOpenings
+                  ? "Show fewer openings"
+                  : `Show all ${visibleRows.length} openings`}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>

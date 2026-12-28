@@ -14,6 +14,9 @@ import {
   formatPct,
   formatSignedDelta,
 } from "../../utils/format";
+import { CollapsibleSection } from "../CollapsibleSection";
+
+const DEFAULT_VISIBLE_HABIT_ITEMS = 3;
 
 interface HabitsViewProps {
   data: OverviewHabitsResponse | null;
@@ -327,6 +330,8 @@ export function HabitsView({
   const [expandedPlaybook, setExpandedPlaybook] =
     useState<ReachableEndgameType | null>("Rook");
   const [leakSort, setLeakSort] = useState<"recent" | "all_time">("recent");
+  const [showAllTactical, setShowAllTactical] = useState(false);
+  const [showAllStrategic, setShowAllStrategic] = useState(false);
 
   if (loading && !data) {
     return (
@@ -585,7 +590,10 @@ export function HabitsView({
                   </div>
 
                   <div className="divide-y divide-[#1E1C19]">
-                    {tactical_breakdown.items.map((motif) => (
+                    {(showAllTactical
+                      ? tactical_breakdown.items
+                      : tactical_breakdown.items.slice(0, DEFAULT_VISIBLE_HABIT_ITEMS)
+                    ).map((motif) => (
                       <div key={motif.motif_key} className="py-3 first:pt-0">
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <span className="text-[13px] font-medium text-[#EFECE6]">
@@ -652,6 +660,17 @@ export function HabitsView({
                       </div>
                     ))}
                   </div>
+                  {tactical_breakdown.items.length > DEFAULT_VISIBLE_HABIT_ITEMS && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTactical((prev) => !prev)}
+                      className="text-[12px] font-medium text-[#C89B54] hover:underline cursor-pointer"
+                    >
+                      {showAllTactical
+                        ? "Show fewer"
+                        : `Show all ${tactical_breakdown.items.length} patterns`}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -725,15 +744,20 @@ export function HabitsView({
                 </div>
               ) : (
                 <div className="divide-y divide-[#1E1C19]">
-                  {(leakSort === "recent" && partition.recent_analyzed > 0
-                    ? [...strategic_leaks.items].sort(
-                        (a, b) =>
-                          b.recent_games - a.recent_games ||
-                          b.total_win_prob_loss - a.total_win_prob_loss ||
-                          b.distinct_games - a.distinct_games
-                      )
-                    : strategic_leaks.items
-                  ).map((leak) => {
+                  {(() => {
+                    const sortedLeaks =
+                      leakSort === "recent" && partition.recent_analyzed > 0
+                        ? [...strategic_leaks.items].sort(
+                            (a, b) =>
+                              b.recent_games - a.recent_games ||
+                              b.total_win_prob_loss - a.total_win_prob_loss ||
+                              b.distinct_games - a.distinct_games
+                          )
+                        : strategic_leaks.items;
+                    return showAllStrategic
+                      ? sortedLeaks
+                      : sortedLeaks.slice(0, DEFAULT_VISIBLE_HABIT_ITEMS);
+                  })().map((leak) => {
                     const severityParts: Array<{
                       label: string;
                       tone: string;
@@ -862,6 +886,19 @@ export function HabitsView({
                       </div>
                     );
                   })}
+                  {strategic_leaks.items.length > DEFAULT_VISIBLE_HABIT_ITEMS && (
+                    <div className="pt-3">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllStrategic((prev) => !prev)}
+                        className="text-[12px] font-medium text-[#C89B54] hover:underline cursor-pointer"
+                      >
+                        {showAllStrategic
+                          ? "Show fewer"
+                          : `Show all ${strategic_leaks.items.length} strategic leaks`}
+                      </button>
+                    </div>
+                  )}
                   {strategic_leaks.below_threshold_count > 0 && (
                     <p className="pt-3 text-[12px] text-[#78726A]">
                       {formatNumber(strategic_leaks.below_threshold_count)}{" "}
@@ -883,26 +920,17 @@ export function HabitsView({
         )}
       </section>
 
-      {/* BAND 2: Endgame Playbook by Endgame Type */}
-      <section
-        aria-labelledby="habits-endgame-heading"
-        className="pb-10 border-b border-[#23201C]"
+      {/* BAND 2: Endgame Playbook by Endgame Type (collapsed by default with summary) */}
+      <CollapsibleSection
+        id="habits-endgame-heading"
+        title="Endgame playbook by type"
+        summary={
+          hasAnalyzed
+            ? `${formatNumber(endgame_playbook.total_endgame_games)} endgame games · ${endgame_playbook.items.length} types`
+            : `${endgame_playbook.items.length} endgame types`
+        }
+        defaultOpen={false}
       >
-        <div className="flex flex-wrap items-baseline justify-between gap-3 mb-5">
-          <div>
-            <h2
-              id="habits-endgame-heading"
-              className="text-[16px] font-semibold text-[#EFECE6]"
-            >
-              Endgame playbook by type
-            </h2>
-            <p className="text-[13px] text-[#8E887E] mt-0.5 tabular">
-              {hasAnalyzed
-                ? `${formatNumber(endgame_playbook.total_endgame_games)} of ${formatNumber(endgame_playbook.analyzed_games)} analyzed games reached an endgame · expand any row for practical study rules`
-                : "Expand any endgame family for practical golden rules; analyze games to track your own accuracy and conversion by type."}
-            </p>
-          </div>
-        </div>
 
         {/* Desktop / tablet table */}
         <div className="hidden md:block overflow-x-auto">
@@ -1117,30 +1145,19 @@ export function HabitsView({
             );
           })}
         </div>
-      </section>
+      </CollapsibleSection>
 
-      {/* BAND 3: Tilt & Session Fatigue */}
-      <section aria-labelledby="habits-tilt-heading">
-        <div className="flex flex-wrap items-baseline justify-between gap-3 mb-6">
-          <div>
-            <h2
-              id="habits-tilt-heading"
-              className="text-[16px] font-semibold text-[#EFECE6]"
-            >
-              Tilt and session fatigue
-            </h2>
-            <p className="text-[13px] text-[#8E887E] mt-0.5 tabular">
-              {tilt_and_fatigue.status === "not_applicable"
-                ? tilt_and_fatigue.not_applicable_reason ||
-                  "Live time controls only."
-                : `${formatNumber(tilt_and_fatigue.total_live_games)} live ${tilt_and_fatigue.total_live_games === 1 ? "game" : "games"} across ${formatNumber(tilt_and_fatigue.total_sessions)} ${tilt_and_fatigue.total_sessions === 1 ? "session" : "sessions"} (≤ ${tilt_and_fatigue.session_gap_minutes} min break · longest ${formatNumber(tilt_and_fatigue.longest_session_games)} ${tilt_and_fatigue.longest_session_games === 1 ? "game" : "games"})`}
-              {tilt_and_fatigue.status !== "not_applicable" &&
-              tilt_and_fatigue.daily_games_excluded > 0
-                ? ` · ${formatNumber(tilt_and_fatigue.daily_games_excluded)} daily excluded`
-                : ""}
-            </p>
-          </div>
-        </div>
+      {/* BAND 3: Tilt & Session Fatigue (collapsed by default with summary) */}
+      <CollapsibleSection
+        id="habits-tilt-heading"
+        title="Tilt and session fatigue"
+        summary={
+          tilt_and_fatigue.status === "not_applicable"
+            ? "Live games only"
+            : `${formatNumber(tilt_and_fatigue.total_sessions)} sessions · ${formatNumber(tilt_and_fatigue.total_live_games)} live games`
+        }
+        defaultOpen={false}
+      >
 
         {tilt_and_fatigue.status === "not_applicable" ||
         !tilt_and_fatigue.tilt ||
@@ -1164,7 +1181,7 @@ export function HabitsView({
             />
           </div>
         )}
-      </section>
+      </CollapsibleSection>
     </div>
   );
 }

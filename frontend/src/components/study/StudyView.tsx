@@ -26,6 +26,7 @@ import {
   type LiveStudyCoachContext,
   type StudyBoardModel,
 } from "./InteractiveStudyBoard";
+import { CollapsibleSection } from "../CollapsibleSection";
 import { PageHeader, WorkspacePageShell } from "../PageHeader";
 
 interface StudyViewProps {
@@ -125,16 +126,11 @@ function PhaseGuideCard({
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-[#78726A] tabular">
+      <div className="flex items-center gap-2 pt-0.5 text-[11.5px] text-[#78726A] tabular">
         <span>
           {item.scenario_count}{" "}
           {item.scenario_count === 1 ? "scenario" : "scenarios"}
         </span>
-        {item.recommendation_reason && (
-          <span className="text-[#9A948A] truncate">
-            {item.recommendation_reason}
-          </span>
-        )}
       </div>
     </button>
   );
@@ -321,8 +317,8 @@ export function StudyView({
         title="Study"
         subtitle={
           hub
-            ? `${formatProfileSubtitle(hub)} · ${hub.profile.band_summary}`
-            : "Interactive board-first guides across openings, tactics, middlegames, and endgames."
+            ? formatProfileSubtitle(hub)
+            : "Board-first study guides"
         }
         actions={
           <div className="flex items-center gap-2 shrink-0">
@@ -492,32 +488,27 @@ export function StudyView({
           </button>
         </div>
       ) : hub ? (
-        <div className="pt-7 space-y-10">
-          {/* Recommended for you (All phases view) */}
+        <div className="pt-6 space-y-6">
+          {/* Recommended for you (top 3 guides on All phases view, never duplicated below) */}
           {activePhase === "all" && hub.recommended.length > 0 && (
             <section
               aria-labelledby="study-recommended-heading"
-              className="pb-9 border-b border-[#23201C]"
+              className="pb-4 space-y-3"
             >
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2
                   id="study-recommended-heading"
-                  className="text-[16px] font-semibold text-[#EFECE6]"
+                  className="text-[15.5px] font-semibold text-[#EFECE6]"
                 >
                   Recommended for you
                 </h2>
                 <span className="text-[12px] text-[#78726A] tabular">
-                  Prioritized for {hub.profile.band_label}
-                  {hub.recent_window_games && hub.recent_window_games > 0
-                    ? ` · Last ${formatNumber(hub.recent_window_games)} analyzed games`
-                    : hub.analyzed_games > 0
-                      ? ` · ${formatNumber(hub.analyzed_games)} analyzed games`
-                      : ""}
+                  Based on your recent games
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
-                {hub.recommended.map((rec) => {
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-x-7">
+                {hub.recommended.slice(0, 3).map((rec) => {
                   const targetPhase = apiCategoryToStudyPhase(rec.category);
                   return (
                     <button
@@ -526,17 +517,19 @@ export function StudyView({
                       onClick={() => onOpenGuide(targetPhase, rec.slug)}
                       className="group text-left py-4 px-2 -mx-2 rounded-[4px] border-t border-[#23201C] hover:bg-[#171613] transition-colors flex flex-col justify-between gap-1.5 cursor-pointer"
                     >
-                      <div className="flex items-baseline justify-between gap-3">
-                        <h3 className="text-[15px] font-semibold text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors">
-                          {rec.title}
-                        </h3>
-                        <span className="text-[11.5px] text-[#C89B54] shrink-0 tabular">
-                          {rec.recommendation_reason}
-                        </span>
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-[14.5px] font-semibold text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors leading-snug">
+                            {rec.title}
+                          </h3>
+                          <span className="text-[11.5px] text-[#C89B54] shrink-0 tabular">
+                            {rec.recommendation_reason}
+                          </span>
+                        </div>
+                        <p className="text-[12.5px] text-[#8E887E] leading-relaxed">
+                          {rec.subtitle}
+                        </p>
                       </div>
-                      <p className="text-[13px] text-[#8E887E] leading-relaxed">
-                        {rec.subtitle}
-                      </p>
                     </button>
                   );
                 })}
@@ -544,268 +537,359 @@ export function StudyView({
             </section>
           )}
 
-          {/* Checkmates & Tactics (6 guides) */}
-          {showTactics && hub.tactics_checkmates.length > 0 && (
-            <section
-              aria-labelledby="study-tactics-heading"
-              className="pb-9 border-b border-[#23201C]"
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
-                <h2
-                  id="study-tactics-heading"
-                  className="text-[16px] font-semibold text-[#EFECE6]"
-                >
-                  Checkmates &amp; tactical patterns
-                </h2>
-                <span className="text-[12px] text-[#78726A] tabular">
-                  {hub.tactics_checkmates.length} interactive guides
-                </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
-                {hub.tactics_checkmates.map((item) => (
-                  <PhaseGuideCard
-                    key={item.slug}
-                    item={item}
-                    onSelect={() => onOpenGuide("tactics", item.slug)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Middlegame Plans & Position Evaluation (6 guides) */}
-          {showMiddlegame && hub.middlegame.length > 0 && (
-            <section
-              aria-labelledby="study-middlegame-heading"
-              className="pb-9 border-b border-[#23201C]"
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
-                <h2
-                  id="study-middlegame-heading"
-                  className="text-[16px] font-semibold text-[#EFECE6]"
-                >
-                  Middlegame plans &amp; position evaluation
-                </h2>
-                <span className="text-[12px] text-[#78726A] tabular">
-                  {hub.middlegame.length} interactive guides
-                </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
-                {hub.middlegame.map((item) => (
-                  <PhaseGuideCard
-                    key={item.slug}
-                    item={item}
-                    onSelect={() => onOpenGuide("middlegame", item.slug)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Endgames (Basic Checkmates + 5 practical families) */}
-          {showEndgame && hub.endgame.length > 0 && (
-            <section
-              aria-labelledby="study-endgame-heading"
-              className="pb-9 border-b border-[#23201C]"
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
-                <h2
-                  id="study-endgame-heading"
-                  className="text-[16px] font-semibold text-[#EFECE6]"
-                >
-                  Endgame study guides
-                </h2>
-                <span className="text-[12px] text-[#78726A] tabular">
-                  Basic checkmates &amp; 5 practical families
-                </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
-                {hub.endgame.map((item) => (
-                  <PhaseGuideCard
-                    key={item.slug}
-                    item={item}
-                    onSelect={() => onOpenGuide("endgame", item.slug)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Openings (Your played openings + 34 curated multi-response guides) */}
-          {showOpenings && (
-            <section aria-labelledby="study-openings-heading" className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2
-                    id="study-openings-heading"
-                    className="text-[16px] font-semibold text-[#EFECE6]"
-                  >
-                    Opening study guides
-                  </h2>
-                  <p className="text-[12.5px] text-[#8E887E] mt-0.5">
-                    Multi-response plans, pawn structures, piece squares, and live what-if exploration.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div
-                    role="group"
-                    aria-label="Filter openings by side"
-                    className="inline-flex rounded-[5px] border border-[#272420] bg-[#161513] p-0.5 text-[12px]"
-                  >
-                    {(
-                      [
-                        ["all", "All"],
-                        ["white", "White"],
-                        ["black", "Black"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        aria-pressed={openingSideFilter === key}
-                        onClick={() => setOpeningSideFilter(key)}
-                        className={`px-2.5 py-1 rounded-[4px] transition-colors cursor-pointer ${
-                          openingSideFilter === key
-                            ? "bg-[#24211D] text-[#EFECE6] font-medium"
-                            : "text-[#8E887E] hover:text-[#D5D0C7]"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="relative">
-                    <Search
-                      className="w-3.5 h-3.5 text-[#78726A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
+          {/* Checkmates & Tactics */}
+          {showTactics &&
+            hub.tactics_checkmates.length > 0 &&
+            (() => {
+              const recSlugs = new Set(
+                activePhase === "all"
+                  ? hub.recommended.slice(0, 3).map((r) => r.slug)
+                  : []
+              );
+              const items = hub.tactics_checkmates.filter(
+                (i) => !recSlugs.has(i.slug)
+              );
+              if (items.length === 0) return null;
+              const grid = (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
+                  {items.map((item) => (
+                    <PhaseGuideCard
+                      key={item.slug}
+                      item={item}
+                      onSelect={() => onOpenGuide("tactics", item.slug)}
                     />
-                    <input
-                      type="text"
-                      value={openingSearch}
-                      onChange={(e) => setOpeningSearch(e.target.value)}
-                      placeholder="Filter opening or ECO…"
-                      aria-label="Filter openings by name or ECO code"
-                      className="h-8 w-[190px] sm:w-[220px] pl-8 pr-2.5 rounded-[5px] bg-[#161513] border border-[#272420] focus:border-[#C89B54]/60 focus:outline-none text-[12.5px] text-[#EFECE6] placeholder:text-[#6E6961]"
-                    />
-                  </div>
+                  ))}
                 </div>
-              </div>
-
-              {/* Your Played Openings */}
-              {filteredPlayedOpenings.length > 0 && (
-                <div className="space-y-3">
+              );
+              if (activePhase === "all") {
+                return (
+                  <CollapsibleSection
+                    id="study-tactics-heading"
+                    title="Checkmates & tactical patterns"
+                    summary={`${items.length} guides`}
+                    defaultOpen={false}
+                  >
+                    {grid}
+                  </CollapsibleSection>
+                );
+              }
+              return (
+                <section
+                  aria-labelledby="study-tactics-heading"
+                  className="pb-6 space-y-4"
+                >
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="text-[13.5px] font-semibold text-[#D5D0C7]">
-                      Your played openings
-                    </h3>
-                    <span className="text-[12px] text-[#78726A]">
-                      Ordered by played recently
+                    <h2
+                      id="study-tactics-heading"
+                      className="text-[16px] font-semibold text-[#EFECE6]"
+                    >
+                      Checkmates &amp; tactical patterns
+                    </h2>
+                    <span className="text-[12px] text-[#78726A] tabular">
+                      {items.length} guides
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8">
-                    {filteredPlayedOpenings.slice(0, 12).map((row) => (
-                      <button
-                        key={`${row.color}:${row.family_key}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedOpeningColor(row.color);
-                          onOpenGuide("openings", row.family_key);
-                        }}
-                        className="group text-left py-3.5 px-2 -mx-2 rounded-[4px] border-t border-[#23201C] hover:bg-[#171613] transition-colors flex items-start justify-between gap-3 cursor-pointer"
+                  {grid}
+                </section>
+              );
+            })()}
+
+          {/* Middlegame Plans */}
+          {showMiddlegame &&
+            hub.middlegame.length > 0 &&
+            (() => {
+              const recSlugs = new Set(
+                activePhase === "all"
+                  ? hub.recommended.slice(0, 3).map((r) => r.slug)
+                  : []
+              );
+              const items = hub.middlegame.filter((i) => !recSlugs.has(i.slug));
+              if (items.length === 0) return null;
+              const grid = (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
+                  {items.map((item) => (
+                    <PhaseGuideCard
+                      key={item.slug}
+                      item={item}
+                      onSelect={() => onOpenGuide("middlegame", item.slug)}
+                    />
+                  ))}
+                </div>
+              );
+              if (activePhase === "all") {
+                return (
+                  <CollapsibleSection
+                    id="study-middlegame-heading"
+                    title="Middlegame plans"
+                    summary={`${items.length} guides`}
+                    defaultOpen={false}
+                  >
+                    {grid}
+                  </CollapsibleSection>
+                );
+              }
+              return (
+                <section
+                  aria-labelledby="study-middlegame-heading"
+                  className="pb-6 space-y-4"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2
+                      id="study-middlegame-heading"
+                      className="text-[16px] font-semibold text-[#EFECE6]"
+                    >
+                      Middlegame plans
+                    </h2>
+                    <span className="text-[12px] text-[#78726A] tabular">
+                      {items.length} guides
+                    </span>
+                  </div>
+                  {grid}
+                </section>
+              );
+            })()}
+
+          {/* Endgames */}
+          {showEndgame &&
+            hub.endgame.length > 0 &&
+            (() => {
+              const recSlugs = new Set(
+                activePhase === "all"
+                  ? hub.recommended.slice(0, 3).map((r) => r.slug)
+                  : []
+              );
+              const items = hub.endgame.filter((i) => !recSlugs.has(i.slug));
+              if (items.length === 0) return null;
+              const grid = (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
+                  {items.map((item) => (
+                    <PhaseGuideCard
+                      key={item.slug}
+                      item={item}
+                      onSelect={() => onOpenGuide("endgame", item.slug)}
+                    />
+                  ))}
+                </div>
+              );
+              if (activePhase === "all") {
+                return (
+                  <CollapsibleSection
+                    id="study-endgame-heading"
+                    title="Endgame guides"
+                    summary={`${items.length} guides`}
+                    defaultOpen={false}
+                  >
+                    {grid}
+                  </CollapsibleSection>
+                );
+              }
+              return (
+                <section
+                  aria-labelledby="study-endgame-heading"
+                  className="pb-6 space-y-4"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2
+                      id="study-endgame-heading"
+                      className="text-[16px] font-semibold text-[#EFECE6]"
+                    >
+                      Endgame guides
+                    </h2>
+                    <span className="text-[12px] text-[#78726A] tabular">
+                      {items.length} guides
+                    </span>
+                  </div>
+                  {grid}
+                </section>
+              );
+            })()}
+
+          {/* Openings */}
+          {showOpenings &&
+            (() => {
+              const openingsBody = (
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    {activePhase !== "all" && (
+                      <h2
+                        id="study-openings-heading"
+                        className="text-[16px] font-semibold text-[#EFECE6]"
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-baseline gap-2">
-                            <span className="text-[14px] font-medium text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors truncate">
-                              {row.display_name}
+                        Opening guides
+                      </h2>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div
+                        role="group"
+                        aria-label="Filter openings by side"
+                        className="inline-flex rounded-[5px] border border-[#272420] bg-[#161513] p-0.5 text-[12px]"
+                      >
+                        {(
+                          [
+                            ["all", "All"],
+                            ["white", "White"],
+                            ["black", "Black"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            aria-pressed={openingSideFilter === key}
+                            onClick={() => setOpeningSideFilter(key)}
+                            className={`px-2.5 py-1 rounded-[4px] transition-colors cursor-pointer ${
+                              openingSideFilter === key
+                                ? "bg-[#24211D] text-[#EFECE6] font-medium"
+                                : "text-[#8E887E] hover:text-[#D5D0C7]"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="relative">
+                        <Search
+                          className="w-3.5 h-3.5 text-[#78726A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <input
+                          type="text"
+                          value={openingSearch}
+                          onChange={(e) => setOpeningSearch(e.target.value)}
+                          placeholder="Filter opening or ECO…"
+                          aria-label="Filter openings by name or ECO code"
+                          className="h-8 w-[190px] sm:w-[220px] pl-8 pr-2.5 rounded-[5px] bg-[#161513] border border-[#272420] focus:border-[#C89B54]/60 focus:outline-none text-[12.5px] text-[#EFECE6] placeholder:text-[#6E6961]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Your Played Openings */}
+                  {filteredPlayedOpenings.length > 0 && (
+                    <div className="space-y-3">
+                      <h3 className="text-[13.5px] font-semibold text-[#D5D0C7]">
+                        Your played openings
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8">
+                        {filteredPlayedOpenings.slice(0, 12).map((row) => (
+                          <button
+                            key={`${row.color}:${row.family_key}`}
+                            type="button"
+                            onClick={() => {
+                              setSelectedOpeningColor(row.color);
+                              onOpenGuide("openings", row.family_key);
+                            }}
+                            className="group text-left py-3.5 px-2 -mx-2 rounded-[4px] border-t border-[#23201C] hover:bg-[#171613] transition-colors flex items-start justify-between gap-3 cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-[14px] font-medium text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors truncate">
+                                  {row.display_name}
+                                </span>
+                                {row.eco && (
+                                  <span className="text-[11.5px] text-[#78726A] tabular shrink-0">
+                                    {row.eco}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[12px] text-[#8E887E] mt-1 tabular">
+                                As {row.color === "white" ? "White" : "Black"} ·{" "}
+                                {formatNumber(row.total_games)}{" "}
+                                {row.total_games === 1 ? "game" : "games"} ·{" "}
+                                {formatPct(row.score_pct, 0)}
+                              </p>
+                            </div>
+                            <span className="text-[11.5px] text-[#C89B54] shrink-0 pt-0.5">
+                              {row.is_curated
+                                ? `${row.response_count} lines`
+                                : "Guide"}
                             </span>
-                            {row.eco && (
-                              <span className="text-[11.5px] text-[#78726A] tabular shrink-0">
-                                {row.eco}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Curated Library */}
+                  <div className="space-y-3">
+                    <h3 className="text-[13.5px] font-semibold text-[#D5D0C7] tabular">
+                      Curated opening library ({filteredCuratedOpenings.length})
+                    </h3>
+                    {filteredCuratedOpenings.length === 0 ? (
+                      <p className="text-[13px] text-[#78726A] py-4">
+                        No openings match &ldquo;{openingSearch}&rdquo;.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
+                        {filteredCuratedOpenings.map((item) => (
+                          <button
+                            key={item.family_key}
+                            type="button"
+                            onClick={() => {
+                              setSelectedOpeningColor(item.recommended_side);
+                              onOpenGuide("openings", item.family_key);
+                            }}
+                            className="group text-left py-4 px-2 -mx-2 rounded-[4px] border-t border-[#23201C] hover:bg-[#171613] transition-colors flex flex-col justify-between gap-2 cursor-pointer"
+                          >
+                            <div className="space-y-1">
+                              <div className="flex items-baseline justify-between gap-2">
+                                <span className="text-[14.5px] font-semibold text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors">
+                                  {item.name}
+                                </span>
+                                <span className="text-[11.5px] font-semibold text-[#C89B54] tabular shrink-0">
+                                  {item.eco}
+                                </span>
+                              </div>
+                              <p className="text-[12.5px] text-[#8E887E] leading-relaxed">
+                                {item.description}
+                              </p>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 pt-1 text-[11.5px] text-[#78726A] tabular">
+                              <span>
+                                {item.recommended_side === "white"
+                                  ? "For White"
+                                  : "For Black"}{" "}
+                                · {item.response_count} responses
                               </span>
-                            )}
-                          </div>
-                          <p className="text-[12px] text-[#8E887E] mt-1 tabular">
-                            As {row.color === "white" ? "White" : "Black"} ·{" "}
-                            {row.recent_games && row.recent_games > 0
-                              ? `${formatNumber(row.recent_games)} recent · `
-                              : ""}
-                            {formatNumber(row.total_games)}{" "}
-                            {row.total_games === 1 ? "game" : "games"} ·{" "}
-                            {formatPct(row.score_pct, 0)}
-                          </p>
-                        </div>
-                        <span className="text-[11.5px] text-[#C89B54] shrink-0 pt-0.5">
-                          {row.is_curated
-                            ? `${row.response_count} lines`
-                            : "Guide"}
-                        </span>
-                      </button>
-                    ))}
+                              {item.played_games_white +
+                                item.played_games_black >
+                                0 && (
+                                <span className="text-[#9A948A]">
+                                  Played{" "}
+                                  {formatNumber(
+                                    item.played_games_white +
+                                      item.played_games_black
+                                  )}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
-              )}
+              );
 
-              {/* Full 34-Opening Curated Library */}
-              <div className="space-y-3">
-                <h3 className="text-[13.5px] font-semibold text-[#D5D0C7] tabular">
-                  Curated opening library ({filteredCuratedOpenings.length})
-                </h3>
-                {filteredCuratedOpenings.length === 0 ? (
-                  <p className="text-[13px] text-[#78726A] py-4">
-                    No openings match &ldquo;{openingSearch}&rdquo;.
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8">
-                    {filteredCuratedOpenings.map((item) => (
-                      <button
-                        key={item.family_key}
-                        type="button"
-                        onClick={() => {
-                          setSelectedOpeningColor(item.recommended_side);
-                          onOpenGuide("openings", item.family_key);
-                        }}
-                        className="group text-left py-4 px-2 -mx-2 rounded-[4px] border-t border-[#23201C] hover:bg-[#171613] transition-colors flex flex-col justify-between gap-2 cursor-pointer"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <span className="text-[14.5px] font-semibold text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors">
-                              {item.name}
-                            </span>
-                            <span className="text-[11.5px] font-semibold text-[#C89B54] tabular shrink-0">
-                              {item.eco}
-                            </span>
-                          </div>
-                          <p className="text-[12.5px] text-[#8E887E] leading-relaxed">
-                            {item.description}
-                          </p>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 pt-1 text-[11.5px] text-[#78726A] tabular">
-                          <span>
-                            {item.recommended_side === "white"
-                              ? "For White"
-                              : "For Black"}{" "}
-                            · {item.response_count} responses
-                          </span>
-                          {item.played_games_white + item.played_games_black >
-                            0 && (
-                            <span className="text-[#9A948A]">
-                              Played{" "}
-                              {formatNumber(
-                                item.played_games_white +
-                                  item.played_games_black
-                              )}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </section>
-          )}
+              if (activePhase === "all") {
+                return (
+                  <CollapsibleSection
+                    id="study-openings-heading"
+                    title="Opening guides"
+                    summary={`${hub.played_openings.length} played · ${hub.curated_openings.length} curated`}
+                    defaultOpen={false}
+                  >
+                    {openingsBody}
+                  </CollapsibleSection>
+                );
+              }
+              return (
+                <section aria-labelledby="study-openings-heading">
+                  {openingsBody}
+                </section>
+              );
+            })()}
         </div>
       ) : null}
     </WorkspacePageShell>

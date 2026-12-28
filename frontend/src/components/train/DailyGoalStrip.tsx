@@ -6,9 +6,15 @@ export const DEFAULT_DAILY_DRILL_GOAL = 10;
 
 interface DailyGoalStripProps {
   summary: TrainingSummary;
+  onShuffle?: () => void;
+  shuffleDisabled?: boolean;
 }
 
-export function DailyGoalStrip({ summary }: DailyGoalStripProps) {
+export function DailyGoalStrip({
+  summary,
+  onShuffle,
+  shuffleDisabled = false,
+}: DailyGoalStripProps) {
   const practiced = Math.max(0, summary.practiced_today_count);
   const backlog = Math.max(
     0,
@@ -54,11 +60,23 @@ export function DailyGoalStrip({ summary }: DailyGoalStripProps) {
               : `Today: ${formatNumber(practiced)} of ${formatNumber(effectiveTarget)} drills`}
           </span>
         </div>
-        {backlog > 0 && (
-          <span className="text-[12px] text-[#78726A]">
-            {formatNumber(backlog)} in backlog
-          </span>
-        )}
+        <div className="flex items-center gap-3 shrink-0">
+          {backlog > 0 && (
+            <span className="text-[12px] text-[#78726A]">
+              {formatNumber(backlog)} in backlog
+            </span>
+          )}
+          {onShuffle && (
+            <button
+              type="button"
+              disabled={shuffleDisabled}
+              onClick={onShuffle}
+              className="text-[12px] font-medium text-[#C89B54] hover:underline disabled:opacity-50 cursor-pointer"
+            >
+              Shuffle
+            </button>
+          )}
+        </div>
       </div>
 
       <div

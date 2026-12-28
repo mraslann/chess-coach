@@ -11,6 +11,7 @@ import {
 
 interface ArchiveTrendsSectionProps {
   terminations: TerminationProfile;
+  embedded?: boolean;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
 }
 
@@ -125,24 +126,27 @@ function TerminationBarGroup({
 
 export function ArchiveTrendsSection({
   terminations,
+  embedded = false,
   onDrilldown,
 }: ArchiveTrendsSectionProps) {
   return (
     <section
-      aria-labelledby="overview-terminations-heading"
-      className="pt-8 min-w-0"
+      aria-labelledby={embedded ? undefined : "overview-terminations-heading"}
+      className={embedded ? "min-w-0 pt-1" : "pt-8 min-w-0"}
     >
-      <div className="flex items-baseline justify-between gap-2 mb-5">
-        <h2
-          id="overview-terminations-heading"
-          className="text-[15px] font-semibold text-[#EFECE6]"
-        >
-          How games end
-        </h2>
-        <span className="text-[12px] text-[#78726A] tabular">
-          {formatPct(terminations.draw_rate.overall)} drawn overall
-        </span>
-      </div>
+      {!embedded && (
+        <div className="flex items-baseline justify-between gap-2 mb-5">
+          <h2
+            id="overview-terminations-heading"
+            className="text-[15px] font-semibold text-[#EFECE6]"
+          >
+            How games end
+          </h2>
+          <span className="text-[12px] text-[#78726A] tabular">
+            {formatPct(terminations.draw_rate.overall)} drawn overall
+          </span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
         <div>

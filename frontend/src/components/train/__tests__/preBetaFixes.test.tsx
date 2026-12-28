@@ -116,6 +116,7 @@ describe("Pre-beta Fix 1: Honest impact labels & neutral early-trend styling", (
         impact: impactData,
         loading: false,
         error: null,
+        defaultExpanded: true,
         onRetry: () => {},
         onDrillTheme: () => {},
         onDrilldown: () => {},

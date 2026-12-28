@@ -22,13 +22,13 @@ import type {
   PlatformFilter,
   PlayerColor,
   TimeClass,
-  WindowPartitionSummary,
 } from "../../api/types";
 import { DEFAULT_OVERVIEW_FILTERS } from "../../api/types";
 import { formatNumber, formatWindowLabel } from "../../utils/format";
 import type { OverviewSectionTab } from "../../utils/navigation";
 import { CoachSetupPrompt } from "../coach/CoachSetupPrompt";
 import { OverviewCoachBrief } from "../coach/OverviewCoachBrief";
+import { CollapsibleSection } from "../CollapsibleSection";
 import { WorkspacePageShell } from "../PageHeader";
 import { ArchiveTrendsSection } from "./ArchiveTrendsSection";
 import { CoachNextStepsStrip } from "./CoachNextStepsStrip";
@@ -117,22 +117,6 @@ const OVERVIEW_SECTION_TABS: { value: OverviewSectionTab; label: string }[] = [
   { value: "habits", label: "Habits" },
   { value: "coach", label: "Coach" },
 ];
-
-function buildComparisonSentence(partition: WindowPartitionSummary): string {
-  const baselineLabel = `${formatNumber(partition.baseline_games)} earlier ${
-    partition.baseline_games === 1 ? "game" : "games"
-  }`;
-
-  if (partition.window === "last_30_games" && partition.recent_games === 30) {
-    return `Comparing your last 30 games against ${baselineLabel}`;
-  }
-  if (partition.window === "last_50_games" && partition.recent_games === 50) {
-    return `Comparing your last 50 games against ${baselineLabel}`;
-  }
-  return `Comparing your ${formatWindowLabel(partition.window).toLowerCase()} (${formatNumber(partition.recent_games)} ${
-    partition.recent_games === 1 ? "game" : "games"
-  }) against ${baselineLabel}`;
-}
 
 export function OverviewView({
   account,
@@ -287,11 +271,19 @@ export function OverviewView({
     loadHabits,
   ]);
 
-  const mobileFilterSummary = [
+  const activeFilterCount = [
+    activePlatform !== "all",
+    filters.time_class !== "all",
+    filters.color !== "both",
+    filters.rated !== "rated_only",
+    filters.window !== "last_30_games",
+  ].filter(Boolean).length;
+
+  const sliceSummaryParts = [
+    formatWindowLabel(filters.window),
     activePlatform !== "all"
       ? PLATFORM_OPTIONS.find((o) => o.value === activePlatform)?.label
       : null,
-    formatWindowLabel(filters.window),
     filters.time_class !== "all"
       ? TIME_CLASS_OPTIONS.find((o) => o.value === filters.time_class)?.label
       : null,
@@ -299,9 +291,9 @@ export function OverviewView({
       ? COLOR_OPTIONS.find((o) => o.value === filters.color)?.label
       : null,
     filters.rated === "all" ? "All games" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ].filter(Boolean);
+
+  const compactSliceSummary = sliceSummaryParts.join(" · ");
 
   function handleTimeClassChange(nextTc: OverviewTimeClassFilter) {
     onFiltersChange({
@@ -353,9 +345,9 @@ export function OverviewView({
                 </span>
               )}
             </div>
-            <p className="text-[13.5px] text-[#8E887E] mt-1.5 tabular">
+            <p className="text-[13px] text-[#8E887E] mt-1 tabular">
               {partition && partition.overall_games > 0
-                ? buildComparisonSentence(partition)
+                ? compactSliceSummary
                 : account.display_username}
             </p>
           </div>
@@ -363,35 +355,38 @@ export function OverviewView({
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
+              aria-expanded={mobileFiltersOpen}
+              onClick={() => setMobileFiltersOpen((prev) => !prev)}
+              className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-[4px] border text-[12.5px] font-medium transition-colors cursor-pointer ${
+                mobileFiltersOpen || activeFilterCount > 0
+                  ? "border-[#C89B54]/60 bg-[#C89B54]/10 text-[#EFECE6]"
+                  : "border-[#2D2923] bg-[#171613] hover:bg-[#1E1C18] text-[#D6D1C7] hover:border-[#3D3932]"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Filters</span>
+              {activeFilterCount > 0 && (
+                <span className="text-[11px] font-semibold text-[#C89B54] tabular">
+                  ({activeFilterCount})
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setWeeklyBriefOpen(true)}
               className="h-8 px-3 rounded-[4px] border border-[#2D2923] hover:border-[#C89B54]/60 bg-[#171613] hover:bg-[#1E1C18] text-[12.5px] font-medium text-[#D6D1C7] hover:text-[#EFECE6] transition-colors cursor-pointer"
             >
               Weekly brief
             </button>
-
-            {/* Mobile compact filter toggle so rating sits cleanly above the fold */}
-            <button
-              type="button"
-              aria-expanded={mobileFiltersOpen}
-              onClick={() => setMobileFiltersOpen((prev) => !prev)}
-              className={`md:hidden shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[4px] border text-[12px] transition-colors cursor-pointer ${
-                mobileFiltersOpen
-                  ? "border-[#C89B54]/60 bg-[#C89B54]/10 text-[#EFECE6]"
-                  : "border-[#272420] bg-transparent text-[#C7C1B8] hover:border-[#3D3932]"
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="max-w-[140px] truncate">{mobileFilterSummary}</span>
-            </button>
           </div>
         </div>
 
+        {mobileFiltersOpen && (
           <div
             role="region"
             aria-label="Overview filters"
-            className={`${
-              mobileFiltersOpen ? "grid grid-cols-2" : "hidden"
-            } md:flex flex-wrap items-center gap-2`}
+            className="grid grid-cols-2 sm:flex flex-wrap items-center gap-2 pt-1"
           >
             {showSourceSelector && (
               <>
@@ -512,7 +507,18 @@ export function OverviewView({
                 </option>
               ))}
             </select>
+
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onFiltersChange(DEFAULT_OVERVIEW_FILTERS)}
+                className="text-[12px] text-[#C89B54] hover:underline px-1.5 py-1 cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
           </div>
+        )}
         </header>
 
         {/* Non-blocking inline refresh/filter error strip when stale data is still visible */}
@@ -708,8 +714,8 @@ export function OverviewView({
                   />
                 )}
 
-                {/* ABOVE THE FOLD: Rating & Record Left | Notable Shifts Right */}
-                <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 pt-7 pb-10 border-b border-[#23201C]">
+                {/* ABOVE THE FOLD: Rating & Record Left | Key Takeaways Right */}
+                <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 pt-7 pb-6">
                   <div className="lg:col-span-8 min-w-0">
                     <RatingTrajectoryChart
                       trajectory={data.archive.rating_trajectory}
@@ -730,12 +736,6 @@ export function OverviewView({
                     onDrilldown={onDrilldown}
                   />
                 </section>
-
-                {/* Compact 3-column How Games End strip */}
-                <ArchiveTrendsSection
-                  terminations={data.archive.terminations}
-                  onDrilldown={onDrilldown}
-                />
               </>
             )}
 
@@ -753,15 +753,29 @@ export function OverviewView({
             )}
 
             {sectionTab === "performance" && (
-              <EngineTrendsSection
-                engine={data.engine}
-                analysisStatus={analysisStatus}
-                analysisBusy={analysisBusy}
-                analysisError={analysisError}
-                onAnalyzeLatest50={onAnalyzeLatest50}
-                onResumeAnalysis={onResumeAnalysis}
-                onDrilldown={onDrilldown}
-              />
+              <div className="space-y-6">
+                <EngineTrendsSection
+                  engine={data.engine}
+                  analysisStatus={analysisStatus}
+                  analysisBusy={analysisBusy}
+                  analysisError={analysisError}
+                  onAnalyzeLatest50={onAnalyzeLatest50}
+                  onResumeAnalysis={onResumeAnalysis}
+                  onDrilldown={onDrilldown}
+                />
+                <CollapsibleSection
+                  id="overview-terminations-heading"
+                  title="How games end"
+                  summary={`${formatNumber(data.archive.terminations.wins_total.overall)}W · ${formatNumber(data.archive.terminations.draws_total.overall)}D · ${formatNumber(data.archive.terminations.losses_total.overall)}L`}
+                  defaultOpen={false}
+                >
+                  <ArchiveTrendsSection
+                    terminations={data.archive.terminations}
+                    embedded
+                    onDrilldown={onDrilldown}
+                  />
+                </CollapsibleSection>
+              </div>
             )}
 
             {sectionTab === "habits" && (

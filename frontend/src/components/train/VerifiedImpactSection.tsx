@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import type {
   GameDrilldownDescriptor,
   ImpactVerdict,
@@ -12,6 +14,7 @@ interface VerifiedImpactSectionProps {
   impact: TrainingImpactResponse | null;
   loading: boolean;
   error: string | null;
+  defaultExpanded?: boolean;
   onRetry: () => void;
   onDrillTheme: (themeKey: string) => void;
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
@@ -94,29 +97,74 @@ export function VerifiedImpactSection({
   impact,
   loading,
   error,
+  defaultExpanded = false,
   onRetry,
   onDrillTheme,
   onDrilldown,
 }: VerifiedImpactSectionProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
+  const hasThemes = Boolean(impact && impact.themes.length > 0);
+  const verifiedCount = impact
+    ? impact.themes.filter(
+        (item) => resolveDisplayVerdict(item).verdict === "improving"
+      ).length
+    : 0;
+  const themeSummaryLine = impact
+    ? `${formatNumber(impact.themes.length)} ${
+        impact.themes.length === 1 ? "theme" : "themes"
+      } tracked${
+        verifiedCount > 0
+          ? ` · ${formatNumber(verifiedCount)} verified`
+          : " · 0 verified yet"
+      }`
+    : "";
+
   return (
     <section
       aria-labelledby="verified-impact-heading"
-      className="border-t border-[#23201C] pt-6 space-y-4"
+      className="border-t border-[#23201C] pt-5 space-y-4"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2
-          id="verified-impact-heading"
-          className="text-[15.5px] font-bold text-[#EFECE6]"
+      {hasThemes ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-3 text-left group cursor-pointer"
         >
-          Progress in live games
-        </h2>
-        <p className="text-[12.5px] text-[#8E887E]">
-          Compares analyzed games before vs. after you began drilling each theme · Verifies once you reach {MIN_VERIFIED_PRACTICE_ATTEMPTS}+ drill attempts, {impact?.min_games_required ?? 10}+ live games, and 95% confidence
-        </p>
-      </div>
+          <div className="min-w-0 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <h2
+              id="verified-impact-heading"
+              className="text-[15px] font-semibold text-[#EFECE6] group-hover:text-[#F5DFB6] transition-colors"
+            >
+              Progress in live games
+            </h2>
+            <span className="text-[12.5px] text-[#8E887E] tabular">
+              {themeSummaryLine}
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1 text-[12px] text-[#8E887E] group-hover:text-[#EFECE6] shrink-0 transition-colors">
+            <span>{expanded ? "Hide details" : "Show details"}</span>
+            {expanded ? (
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+          </span>
+        </button>
+      ) : (
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2
+            id="verified-impact-heading"
+            className="text-[15px] font-semibold text-[#EFECE6]"
+          >
+            Progress in live games
+          </h2>
+        </div>
+      )}
 
       {loading && !impact ? (
-        <div className="py-8 text-[13px] text-[#8E887E]">
+        <div className="py-4 text-[13px] text-[#8E887E]">
           Loading live-game progress…
         </div>
       ) : error ? (
@@ -135,7 +183,7 @@ export function VerifiedImpactSection({
         </div>
       ) : !impact || (impact.themes.length === 0 && impact.suggested_themes.length === 0) ? (
         <p className="text-[13px] text-[#8E887E]">
-          Complete your first drill above to start measuring before-and-after performance in subsequent live games.
+          Complete your first drill above to start tracking how practiced themes change in live games.
         </p>
       ) : impact.themes.length === 0 ? (
         <div className="divide-y divide-[#1E1C19] border-t border-[#23201C] tabular">
@@ -165,8 +213,11 @@ export function VerifiedImpactSection({
             </div>
           ))}
         </div>
-      ) : (
+      ) : !expanded ? null : (
         <>
+          <p className="text-[12px] text-[#78726A]">
+            Verifies once a theme reaches {MIN_VERIFIED_PRACTICE_ATTEMPTS}+ drill attempts, {impact.min_games_required}+ analyzed games before and after, and 95% confidence.
+          </p>
           {/* Desktop Editorial Table (open canvas, hairline rules matching HabitsView) */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse tabular">

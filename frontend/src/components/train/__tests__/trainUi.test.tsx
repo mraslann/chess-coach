@@ -301,6 +301,7 @@ describe("Spec 008 UI components", () => {
         impact: impactData,
         loading: false,
         error: null,
+        defaultExpanded: true,
         onRetry: () => {},
         onDrillTheme: () => {},
         onDrilldown: () => {},
