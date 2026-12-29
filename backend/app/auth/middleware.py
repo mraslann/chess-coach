@@ -136,7 +136,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 content={
                     "detail": {
                         "code": "auth_required",
-                        "message": "Sign in to access ChessCoach.",
+                        "message": "Sign in to access Chess Study Room.",
                     }
                 },
                 headers={"Cache-Control": "no-store"},

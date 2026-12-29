@@ -111,7 +111,7 @@ def create_app(
 
     docs_enabled = resolved_settings.api_docs_enabled()
     application = FastAPI(
-        title="Chess Coach API",
+        title="Chess Study Room API",
         version="0.1.0",
         lifespan=lifespan,
         docs_url="/docs" if docs_enabled else None,

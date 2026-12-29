@@ -1,4 +1,4 @@
-/* ChessCoach Minimal Production Service Worker
+/* Chess Study Room Minimal Production Service Worker
  *
  * Security & freshness invariants:
  * - Strictly NEVER caches /api or /api/* (100% network-only bypass).
@@ -60,7 +60,7 @@ self.addEventListener("fetch", (event) => {
         const cached = await caches.match("/offline.html");
         return (
           cached ||
-          new Response("You're offline — reconnect to reach your ChessCoach server.", {
+          new Response("You're offline — reconnect to reach Chess Study Room.", {
             status: 503,
             headers: { "Content-Type": "text/plain; charset=utf-8" },
           })

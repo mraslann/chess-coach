@@ -21,7 +21,7 @@ export function PrivacyNoticeModal({
                 Privacy &amp; Data Notice
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-xs text-[#8E887E]">
-                How ChessCoach handles your account, games, and optional API keys.
+                How Chess Study Room handles your account, games, and optional API keys.
               </Dialog.Description>
             </div>
             <Dialog.Close
@@ -61,7 +61,7 @@ export function PrivacyNoticeModal({
                 3. Cookies &amp; Deletion
               </h3>
               <p>
-                ChessCoach uses a single HttpOnly session cookie solely for
+                Chess Study Room uses a single HttpOnly session cookie solely for
                 authentication — no ad trackers or third-party analytics. You can
                 permanently delete your account and all stored games, drills,
                 coaching threads, and saved keys at any time from{" "}
@@ -70,7 +70,7 @@ export function PrivacyNoticeModal({
             </section>
 
             <p className="pt-2 border-t border-[#272420] text-[11px] text-[#78726A]">
-              ChessCoach is an independent tool and is not affiliated with
+              Chess Study Room is an independent tool and is not affiliated with
               Chess.com.
             </p>
           </div>

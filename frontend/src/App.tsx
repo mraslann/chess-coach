@@ -2473,7 +2473,7 @@ export function App() {
       .catch((err) => {
         if (isAbortError(err)) return;
         setAuthBootError(
-          getErrorMessage(err, "Unable to reach the Chess Coach service.")
+          getErrorMessage(err, "Unable to reach the Chess Study Room service.")
         );
       })
       .finally(() => {
@@ -2531,7 +2531,7 @@ export function App() {
       >
         <div className="w-full max-w-[380px] space-y-3">
           <h1 className="text-lg font-bold tracking-[-0.02em]">
-            Unable to reach ChessCoach
+            Unable to reach Chess Study Room
           </h1>
           <p className="text-sm text-[#8E887E] leading-relaxed">
             {authBootError}

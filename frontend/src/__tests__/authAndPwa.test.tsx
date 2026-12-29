@@ -104,7 +104,7 @@ describe("Spec 010 frontend auth client", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            detail: { code: "auth_required", message: "Sign in to access ChessCoach." },
+            detail: { code: "auth_required", message: "Sign in to access Chess Study Room." },
           }),
           { status: 401, headers: { "Content-Type": "application/json" } }
         )
@@ -161,7 +161,7 @@ describe("Spec 010 SignInView and TopStudioBar auth + safe-area rendering", () =
     expect(html).toContain('type="password"');
     expect(html).toContain("Sign in");
     expect(html).toContain(
-      "Chess Coach is an independent tool and is not affiliated with Chess.com."
+      "Chess Study Room is an independent tool and is not affiliated with Chess.com."
     );
     expect(html).toContain("pt-[env(safe-area-inset-top,0px)]");
   });
@@ -219,8 +219,8 @@ describe("Spec 010 PWA manifest, service worker, offline page & HTML meta invari
       icons: Array<{ src: string; sizes: string; purpose: string }>;
     };
 
-    expect(manifest.name).toBe("ChessCoach");
-    expect(manifest.short_name).toBe("ChessCoach");
+    expect(manifest.name).toBe("Chess Study Room");
+    expect(manifest.short_name).toBe("Chess Study Room");
     expect(manifest.display).toBe("standalone");
     expect(manifest.start_url).toBe("/");
     expect(manifest.scope).toBe("/");

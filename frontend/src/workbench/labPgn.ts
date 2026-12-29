@@ -136,8 +136,8 @@ export function buildLabPgn(
   const isCustomRoot = normalizedRoot !== STANDARD_START_FEN;
   const chess = new Chess(normalizedRoot);
 
-  chess.setHeader("Event", title?.trim() || "ChessCoach Analysis Lab");
-  chess.setHeader("Site", "ChessCoach");
+  chess.setHeader("Event", title?.trim() || "Chess Study Room Analysis Lab");
+  chess.setHeader("Site", "Chess Study Room");
   if (isCustomRoot) {
     chess.setHeader("SetUp", "1");
     chess.setHeader("FEN", normalizedRoot);

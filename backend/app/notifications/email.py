@@ -216,7 +216,7 @@ def _wrap_html_card(title: str, body_html: str) -> str:
         f"<h2 style=\"margin:0 0 12px;color:#EFECE6;font-size:20px;\">{html.escape(title)}</h2>"
         f"{body_html}"
         "<p style=\"margin:24px 0 0;font-size:12px;color:#8E887E;\">"
-        "ChessCoach · Independent chess analysis &amp; training workbench."
+        "Chess Study Room · Independent chess analysis &amp; training workbench."
         "</p></div></body></html>"
     )
 
@@ -236,7 +236,7 @@ async def send_invite_request_alert(
         line for line in [f"Email: {requester_email}", handle_line, note_line] if line
     )
     text_body = (
-        "Someone requested an invite to ChessCoach:\n\n"
+        "Someone requested an invite to Chess Study Room:\n\n"
         f"{details_text}\n\n"
         f"Review and approve in your Admin Console: {app_url}\n"
     )
@@ -258,14 +258,15 @@ async def send_invite_request_alert(
         f"{extra_html}"
         f"<p style=\"margin:18px 0 0;\"><a href=\"{html.escape(app_url, quote=True)}\" "
         "style=\"display:inline-block;padding:10px 16px;background:#C89B54;color:#121110;"
-        "font-weight:700;text-decoration:none;border-radius:4px;\">Open ChessCoach Admin</a></p>"
+        "font-weight:700;text-decoration:none;border-radius:4px;\">"
+        "Open Chess Study Room Admin</a></p>"
     )
     return await sender.send(
         EmailPayload(
             to=admin_email,
-            subject=f"ChessCoach invite request: {requester_email}",
+            subject=f"Chess Study Room invite request: {requester_email}",
             text_body=text_body,
-            html_body=_wrap_html_card("New ChessCoach Invite Request", body_html),
+            html_body=_wrap_html_card("New Chess Study Room Invite Request", body_html),
         )
     )
 
@@ -278,13 +279,13 @@ async def send_invite_email(
     ttl_days: int,
 ) -> EmailSendResult:
     text_body = (
-        "You've been invited to join the ChessCoach beta!\n\n"
+        "You've been invited to join the Chess Study Room beta!\n\n"
         f"Create your account using this single-use link (valid for {ttl_days} days):\n"
         f"{invite_url}\n"
     )
     body_html = (
         "<p style=\"margin:0 0 14px;color:#D6D0C4;\">"
-        "You&apos;ve been invited to join the ChessCoach beta.</p>"
+        "You&apos;ve been invited to join the Chess Study Room beta.</p>"
         f"<p style=\"margin:16px 0;\"><a href=\"{html.escape(invite_url, quote=True)}\" "
         "style=\"display:inline-block;padding:10px 18px;background:#C89B54;color:#121110;"
         "font-weight:700;text-decoration:none;border-radius:4px;\">Accept Invite</a></p>"
@@ -294,9 +295,9 @@ async def send_invite_email(
     return await sender.send(
         EmailPayload(
             to=to_email,
-            subject="Your ChessCoach invite is ready",
+            subject="Your Chess Study Room invite is ready",
             text_body=text_body,
-            html_body=_wrap_html_card("Welcome to ChessCoach", body_html),
+            html_body=_wrap_html_card("Welcome to Chess Study Room", body_html),
         )
     )
 
@@ -309,14 +310,14 @@ async def send_password_reset_email(
     ttl_minutes: int,
 ) -> EmailSendResult:
     text_body = (
-        "A password reset was requested for your ChessCoach account.\n\n"
+        "A password reset was requested for your Chess Study Room account.\n\n"
         f"Set a new password using this single-use link (valid for {ttl_minutes} minutes):\n"
         f"{reset_url}\n\n"
         "If you did not request this, you can safely ignore this email.\n"
     )
     body_html = (
         "<p style=\"margin:0 0 14px;color:#D6D0C4;\">"
-        "A password reset was requested for your ChessCoach account.</p>"
+        "A password reset was requested for your Chess Study Room account.</p>"
         f"<p style=\"margin:16px 0;\"><a href=\"{html.escape(reset_url, quote=True)}\" "
         "style=\"display:inline-block;padding:10px 18px;background:#C89B54;color:#121110;"
         "font-weight:700;text-decoration:none;border-radius:4px;\">Reset Password</a></p>"
@@ -327,7 +328,7 @@ async def send_password_reset_email(
     return await sender.send(
         EmailPayload(
             to=to_email,
-            subject="Reset your ChessCoach password",
+            subject="Reset your Chess Study Room password",
             text_body=text_body,
             html_body=_wrap_html_card("Reset Your Password", body_html),
         )

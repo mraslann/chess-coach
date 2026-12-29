@@ -324,7 +324,7 @@ export function AccountSettingsModal({
                     </h3>
                     <p className="mt-1 text-xs text-[#8E887E] leading-relaxed">
                       Quietly pulls new Chess.com and Lichess games when you
-                      open ChessCoach if your last sync was more than 6 hours
+                      open Chess Study Room if your last sync was more than 6 hours
                       ago.
                     </p>
                   </div>
@@ -703,7 +703,7 @@ export function AccountSettingsModal({
           {tab === "privacy" && (
             <div className="mt-4 space-y-3 text-xs leading-relaxed text-[#C9C3B8]">
               <p>
-                ChessCoach stores your login email, a salted scrypt password
+                Chess Study Room stores your login email, a salted scrypt password
                 hash, your public Chess.com games, Stockfish analyses, drills,
                 and coaching threads — isolated strictly to your account.
               </p>
@@ -715,7 +715,7 @@ export function AccountSettingsModal({
                 time.
               </p>
               <p className="text-[11px] text-[#78726A]">
-                ChessCoach is an independent tool and is not affiliated with
+                Chess Study Room is an independent tool and is not affiliated with
                 Chess.com.
               </p>
             </div>

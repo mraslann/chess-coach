@@ -300,7 +300,7 @@ export const TopStudioBar = memo(function TopStudioBar({
           <button
             type="button"
             onClick={onBrandClick}
-            aria-label="ChessCoach home"
+            aria-label="Chess Study Room home"
             className="flex items-center rounded-[4px] focus:outline-none shrink-0"
           >
             <BrandMark compactOnMobile={Boolean(account)} />
@@ -866,7 +866,7 @@ export const TopStudioBar = memo(function TopStudioBar({
                       </span>
                     </div>
                     <p className="text-[11px] leading-snug text-[#68635B]">
-                      Chess Coach is an independent tool and is not affiliated with Chess.com or Lichess.
+                      Chess Study Room is an independent tool and is not affiliated with Chess.com or Lichess.
                     </p>
                   </div>
                 </Popover.Content>

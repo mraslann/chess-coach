@@ -85,7 +85,7 @@ def _platform_site_label(game: Game) -> str:
         return "Chess.com"
     if game.platform == "lichess":
         return "Lichess"
-    return "ChessCoach"
+    return "Chess Study Room"
 
 
 def export_annotated_pgn(game: Game, *, include_annotations: bool = True) -> str:
@@ -164,7 +164,7 @@ def export_annotated_pgn(game: Game, *, include_annotations: bool = True) -> str
                 has_any_annotation = True
 
     if include_annotations and has_any_annotation:
-        pgn_game.headers["Annotator"] = "ChessCoach (Stockfish)"
+        pgn_game.headers["Annotator"] = "Chess Study Room (Stockfish)"
 
     exporter = chess.pgn.StringExporter(headers=True, variations=True, comments=True)
     rendered = pgn_game.accept(exporter).strip()

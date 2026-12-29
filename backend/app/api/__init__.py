@@ -207,7 +207,7 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={
                 "code": "auth_required",
-                "message": "Sign in to access ChessCoach.",
+                "message": "Sign in to access Chess Study Room.",
             },
             headers={"Cache-Control": "no-store"},
         )

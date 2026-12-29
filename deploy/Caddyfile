@@ -5,6 +5,9 @@
 }
 
 {$APP_SITE_ADDRESS::80} {
+	@www host www.chessstudyroom.com
+	redir @www https://chessstudyroom.com{uri} permanent
+
 	encode zstd gzip
 
 	header {

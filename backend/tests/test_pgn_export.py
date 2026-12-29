@@ -149,7 +149,7 @@ def test_export_annotated_pgn_includes_evals_nags_and_best_move(tmp_path: Path) 
         assert expected_name in res.headers["content-disposition"]
 
         pgn_text = res.text
-        assert '[Annotator "ChessCoach (Stockfish)"]' in pgn_text
+        assert '[Annotator "Chess Study Room (Stockfish)"]' in pgn_text
         assert "[%eval 0.25]" in pgn_text
         assert "[%eval #3]" in pgn_text
         assert "Best was Nf6." in pgn_text

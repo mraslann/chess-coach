@@ -37,7 +37,7 @@ const TOUR_STEPS: FloatingTourStep[] = [
     placement: "bottom",
     title: "Overview",
     body: "Your command center — track rating momentum, recurring habits, your Opening Repertoire Tree, and Coach's Next Steps based on your latest games.",
-    tip: "Start here whenever you open ChessCoach to see where to focus.",
+    tip: "Start here whenever you open Chess Study Room to see where to focus.",
   },
   {
     target: "tab-games",

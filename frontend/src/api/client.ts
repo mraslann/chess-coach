@@ -301,7 +301,7 @@ async function requestJson<T>(
         ...(options.headers ?? {}),
       },
     },
-    "Unable to reach the Chess Coach service. Confirm the server is running and try again."
+    "Unable to reach Chess Study Room. Confirm the server is running and try again."
   );
 
   if (!response.ok) {
@@ -539,7 +539,7 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   const response = await fetchOrThrow(
     "/api/health",
     { headers: { Accept: "application/json" }, signal },
-    "Unable to reach the Chess Coach service health endpoint."
+    "Unable to reach the Chess Study Room health endpoint."
   );
 
   // Health endpoint may return 503 with structured JSON when DB or engine is degraded.
@@ -561,7 +561,7 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
       maybeNotifyUnauthorized("/api/health", 401);
       throw new ApiError(
         401,
-        "Sign in to access ChessCoach.",
+        "Sign in to access Chess Study Room.",
         "auth_required"
       );
     }
@@ -1259,7 +1259,7 @@ export async function exportGamePgn(
       method: "GET",
       signal,
     },
-    "Unable to reach the ChessCoach server to export PGN."
+    "Unable to reach the Chess Study Room server to export PGN."
   );
 
   if (!response.ok) {

@@ -44,11 +44,11 @@ export function BrandMark({ compactOnMobile = false }: BrandMarkProps) {
     <span className="inline-flex items-center gap-2.5">
       <SightlineKnightIcon size={22} />
       <span
-        className={`text-[15.5px] font-bold tracking-[-0.025em] text-[#EFECE6] ${
-          compactOnMobile ? "hidden min-[480px]:inline" : ""
+        className={`text-[15.5px] font-bold tracking-[-0.025em] text-[#EFECE6] whitespace-nowrap ${
+          compactOnMobile ? "hidden min-[560px]:inline" : ""
         }`.trim()}
       >
-        Chess<span className="font-normal text-[#B6B0A6]">Coach</span>
+        Chess <span className="font-normal text-[#B6B0A6]">Study Room</span>
       </span>
     </span>
   );

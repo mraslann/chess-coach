@@ -1,6 +1,6 @@
 {
-  "name": "ChessCoach",
-  "short_name": "ChessCoach",
+  "name": "Chess Study Room",
+  "short_name": "Chess Study Room",
   "description": "Personal chess improvement workbench with Stockfish analysis, trends, and mistake drills.",
   "start_url": "/",
   "scope": "/",

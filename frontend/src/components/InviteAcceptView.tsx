@@ -121,7 +121,7 @@ export function InviteAcceptView({
           ) : (
             <>
               <h1 className="text-[25px] font-bold tracking-[-0.025em] leading-tight">
-                Join ChessCoach.
+                Join Chess Study Room.
               </h1>
               <p className="mt-2 text-sm text-[#8E887E] leading-relaxed">
                 Invited as{" "}

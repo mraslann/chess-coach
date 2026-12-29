@@ -439,13 +439,18 @@ def render_weekly_digest_email(
     safe_base = app_url.rstrip("/")
     train_url = f"{safe_base}/?tab=train"
     subject = (
-        f"ChessCoach Weekly Brief — {digest.games_played} "
+        f"Chess Study Room Weekly Brief — {digest.games_played} "
         f"{'game' if digest.games_played == 1 else 'games'} this week"
         if digest.games_played > 0
-        else "ChessCoach Weekly Brief — Ready for a quick warm-up"
+        else "Chess Study Room Weekly Brief — Ready for a quick warm-up"
     )
 
-    lines: list[str] = [f"Hi {display_name},", "", "Here is your 7-day ChessCoach summary:", ""]
+    lines: list[str] = [
+        f"Hi {display_name},",
+        "",
+        "Here is your 7-day Chess Study Room summary:",
+        "",
+    ]
     if digest.games_played > 0:
         score_txt = f" ({digest.score_pct:.1f}%)" if digest.score_pct is not None else ""
         lines.append(
@@ -484,7 +489,7 @@ def render_weekly_digest_email(
     lines.extend(
         [
             "",
-            f"Open ChessCoach: {safe_base}",
+            f"Open Chess Study Room: {safe_base}",
             "You can turn off weekly digest emails anytime in Account Settings.",
         ]
     )
@@ -528,7 +533,8 @@ def render_weekly_digest_email(
         "<div style='background:#121110;color:#EFECE6;"
         "font-family:system-ui,-apple-system,sans-serif;"
         "padding:24px;max-width:560px;margin:0 auto;border-radius:8px;border:1px solid #2B2823;'>"
-        "<h2 style='margin:0 0 6px;color:#EFECE6;font-size:20px;'>ChessCoach Weekly Brief</h2>"
+        "<h2 style='margin:0 0 6px;color:#EFECE6;font-size:20px;'>"
+        "Chess Study Room Weekly Brief</h2>"
         f"<p style='margin:0 0 18px;color:#8E887E;font-size:13px;'>Hi {esc_name}, here is your "
         "7-day progress snapshot.</p>"
         f"{stats_html}"
@@ -563,7 +569,7 @@ def render_weekly_digest_email(
         )
         + f"<a href='{esc_base}' style='display:inline-block;background:#211F1B;color:#EFECE6;"
         f"text-decoration:none;font-weight:600;font-size:13px;padding:9px 14px;"
-        f"border-radius:4px;border:1px solid #322E28;'>Open ChessCoach</a>"
+        f"border-radius:4px;border:1px solid #322E28;'>Open Chess Study Room</a>"
         "</div>"
         "<p style='margin:20px 0 0;color:#6F6A62;font-size:11.5px;'>"
         "Manage or disable weekly digest emails anytime in Account Settings.</p>"

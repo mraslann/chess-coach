@@ -402,7 +402,7 @@ export function SignInView({
                 Request beta access.
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-[#8E887E]">
-                ChessCoach is currently invite-only. Leave your email and
+                Chess Study Room is currently invite-only. Leave your email and
                 optional Chess.com handle and you&apos;ll get an invite link
                 once approved.
               </p>
@@ -549,7 +549,7 @@ export function SignInView({
 
           <div className="mt-5 flex items-center justify-between gap-3 text-xs text-[#68635B]">
             <p className="leading-relaxed">
-              Chess Coach is an independent tool and is not affiliated with
+              Chess Study Room is an independent tool and is not affiliated with
               Chess.com.
             </p>
             {isMultiUser && (
