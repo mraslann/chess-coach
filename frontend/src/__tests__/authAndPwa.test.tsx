@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -262,5 +262,26 @@ describe("Spec 010 PWA manifest, service worker, offline page & HTML meta invari
     expect(html).toContain('name="theme-color" content="#121110"');
     expect(html).toContain('name="apple-mobile-web-app-capable" content="yes"');
     expect(html).toContain('content="black-translucent"');
+  });
+
+  it("includes Open Graph and Twitter Card link preview metadata with og-image.png", () => {
+    const html = readFileSync(resolve(FRONTEND_ROOT, "index.html"), "utf-8");
+    expect(html).toContain('rel="canonical" href="https://chessstudyroom.com/"');
+    expect(html).toContain('property="og:title" content="Chess Study Room"');
+    expect(html).toContain('property="og:url" content="https://chessstudyroom.com/"');
+    expect(html).toContain(
+      'property="og:image" content="https://chessstudyroom.com/og-image.png"'
+    );
+    expect(html).toContain('name="twitter:card" content="summary_large_image"');
+    expect(html).toContain(
+      'name="twitter:image" content="https://chessstudyroom.com/og-image.png"'
+    );
+
+    const ogImagePath = resolve(FRONTEND_ROOT, "public/og-image.png");
+    expect(existsSync(ogImagePath)).toBe(true);
+    const pngSignature = readFileSync(ogImagePath).subarray(0, 8);
+    expect(pngSignature.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(
+      true
+    );
   });
 });
