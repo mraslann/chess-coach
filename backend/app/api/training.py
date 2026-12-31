@@ -75,6 +75,7 @@ from app.training.scheduler import (
     is_drill_review_due,
     priority_reason_for_drill,
     rank_drills_for_queue,
+    select_balanced_filtered_drills,
     select_varied_all_due_drills,
 )
 from app.training.sparring import (
@@ -486,14 +487,23 @@ def get_training_queue(
             recent_theme_hits[r.primary_theme] += 1
     active_recent_themes = {k for k, cnt in recent_theme_hits.items() if cnt >= 2}
 
-    if shuffle and category == "all" and cleaned_theme is None and not include_upcoming:
-        ranked_scalars = select_varied_all_due_drills(
-            queue_pool,
-            limit=limit,
-            now=now,
-            recent_game_ids=recent_game_ids,
-            active_recent_themes=active_recent_themes,
-        )
+    if shuffle and not include_upcoming:
+        if category == "all" and cleaned_theme is None:
+            ranked_scalars = select_varied_all_due_drills(
+                queue_pool,
+                limit=limit,
+                now=now,
+                recent_game_ids=recent_game_ids,
+                active_recent_themes=active_recent_themes,
+            )
+        else:
+            ranked_scalars = select_balanced_filtered_drills(
+                queue_pool,
+                limit=limit,
+                now=now,
+                recent_game_ids=recent_game_ids,
+                active_recent_themes=active_recent_themes,
+            )
     else:
         ranked_scalars = rank_drills_for_queue(
             queue_pool,
@@ -571,6 +581,8 @@ def get_training_queue(
                 interval_days=d.interval_days,
                 repetitions=d.repetitions,
                 attempts_count=d.attempts_count,
+                clean_solves_count=int(d.clean_solves_count or 0),
+                last_practiced_at=d.last_practiced_at,
                 opponent_username=d.opponent_username,
                 game_played_at=d.game_played_at,
                 opening_name=opening_name,
@@ -621,6 +633,7 @@ def get_training_queue(
             learning_count=learning_count,
             review_count=review_count,
             mastered_count=mastered_count,
+            practiced_count=learning_count + review_count + mastered_count,
             practiced_today_count=practiced_today,
             daily_goal=DEFAULT_DAILY_DRILL_GOAL,
             daily_goal_target=daily_goal_target,

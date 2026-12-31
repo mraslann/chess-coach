@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { TrainingImpactResponse, TrainingSummary } from "../../../api/types";
 import { DailyGoalStrip } from "../DailyGoalStrip";
+import { DrillBoardStage } from "../DrillBoardStage";
 import { VerifiedImpactSection } from "../VerifiedImpactSection";
 
 function makeSummary(overrides: Partial<TrainingSummary> = {}): TrainingSummary {
@@ -166,5 +167,77 @@ describe("Pre-beta Fix 2: Calm Daily Goal strip states", () => {
       })
     );
     expect(htmlSmallPool).toContain("Today: 2 of 4 drills");
+  });
+
+  it("DrillBoardStage clearly distinguishes returning saved reviews from fresh game drills", () => {
+    const baseDrill = {
+      id: 44,
+      game_id: 101,
+      ply_number: 17,
+      move_number: 9,
+      fen_before: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      side_to_move: "black" as const,
+      last_move_uci: "e2e4",
+      last_move_san: "e4",
+      phase: "middlegame" as const,
+      category: "tactics" as const,
+      primary_theme: "hung_piece",
+      theme_label: "Hanging pieces",
+      theme_cue: "Check undefended pieces.",
+      hint_origin_square: "e7",
+      study_guide_slug: null,
+      is_multi_move: false,
+      expected_steps: 1,
+      status: "review" as const,
+      due_at: "2026-12-29T20:43:14Z",
+      interval_days: 4,
+      repetitions: 2,
+      attempts_count: 2,
+      clean_solves_count: 2,
+      last_practiced_at: "2026-12-26T20:43:14Z",
+      opponent_username: "Opp1",
+      game_played_at: "2026-12-09T18:55:13Z",
+      opening_name: "Italian Game",
+      priority_reason: "Due for review",
+    };
+
+    const reviewHtml = renderToStaticMarkup(
+      createElement(DrillBoardStage, {
+        drill: baseDrill,
+        queuePositionLabel: "Drill 1 of 25",
+        activeBand: "club",
+        activeBandLabel: "Club (1400–1799)",
+        onResolved: () => {},
+        onNext: () => {},
+        onSkip: () => {},
+        onDismissed: () => {},
+        onOpenInGames: () => {},
+        onAskCoach: () => {},
+      })
+    );
+    expect(reviewHtml).toContain("Review (solved 2×)");
+
+    const newHtml = renderToStaticMarkup(
+      createElement(DrillBoardStage, {
+        drill: {
+          ...baseDrill,
+          status: "new" as const,
+          attempts_count: 0,
+          clean_solves_count: 0,
+          last_practiced_at: null,
+          game_played_at: "2026-12-30T14:27:50Z",
+        },
+        queuePositionLabel: "Drill 2 of 25",
+        activeBand: "club",
+        activeBandLabel: "Club (1400–1799)",
+        onResolved: () => {},
+        onNext: () => {},
+        onSkip: () => {},
+        onDismissed: () => {},
+        onOpenInGames: () => {},
+        onAskCoach: () => {},
+      })
+    );
+    expect(newHtml).toContain("New · Game");
   });
 });

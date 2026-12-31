@@ -1647,6 +1647,7 @@ export interface TrainingSummary {
   learning_count: number;
   review_count: number;
   mastered_count: number;
+  practiced_count?: number;
   practiced_today_count: number;
   daily_goal?: number;
   daily_goal_target?: number;
@@ -1699,6 +1700,8 @@ export interface TrainingDrillCard {
   interval_days: number;
   repetitions: number;
   attempts_count: number;
+  clean_solves_count?: number;
+  last_practiced_at?: string | null;
   opponent_username: string;
   game_played_at: string;
   opening_name: string | null;
@@ -2053,6 +2056,11 @@ export interface TablebaseLookupResponse {
 }
 
 export type RepertoireDrillMode = "line" | "leaks";
+export type RepertoireDrillProgressStatus =
+  | "new"
+  | "learning"
+  | "review"
+  | "mastered";
 
 export interface RepertoireDrillStep {
   ply: number;
@@ -2072,6 +2080,7 @@ export interface RepertoireDrillStep {
 
 export interface RepertoireDrillLine {
   id: string;
+  line_key?: string;
   title: string;
   opening_name: string | null;
   eco_code: string | null;
@@ -2079,6 +2088,17 @@ export interface RepertoireDrillLine {
   setup_moves_uci: string[];
   setup_moves_san: string[];
   steps: RepertoireDrillStep[];
+  progress_status?: RepertoireDrillProgressStatus;
+  attempts_count?: number;
+  clean_completions_count?: number;
+  due_at?: string | null;
+  last_practiced_at?: string | null;
+}
+
+export interface RepertoireDrillSavedSummary {
+  practiced_lines: number;
+  mastered_lines: number;
+  due_lines: number;
 }
 
 export interface RepertoireDrillResponse {
@@ -2089,5 +2109,26 @@ export interface RepertoireDrillResponse {
   rated: OverviewRatedScope;
   recency: RepertoireRecencyFilter;
   total_matching_games: number;
+  saved_summary?: RepertoireDrillSavedSummary;
   lines: RepertoireDrillLine[];
+}
+
+export interface RepertoireDrillCompleteRequest {
+  color: PlayerColor;
+  mode: RepertoireDrillMode;
+  line_key: string;
+  opening_name?: string | null;
+  clean: boolean;
+}
+
+export interface RepertoireDrillCompleteResponse {
+  line_key: string;
+  status: "learning" | "review" | "mastered";
+  attempts_count: number;
+  clean_completions_count: number;
+  repetitions: number;
+  interval_days: number;
+  due_at: string;
+  last_practiced_at: string;
+  saved_summary: RepertoireDrillSavedSummary;
 }

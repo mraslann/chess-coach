@@ -55,6 +55,8 @@ import type {
   PhaseStudyGuideDetail,
   PlatformFilter,
   PlayerColor,
+  RepertoireDrillCompleteRequest,
+  RepertoireDrillCompleteResponse,
   RepertoireDrillMode,
   RepertoireDrillResponse,
   RepertoireRecencyFilter,
@@ -1412,6 +1414,25 @@ export async function getRepertoireDrill({
   return requestJson<RepertoireDrillResponse>(
     `/api/overview/repertoire-drill?${params.toString()}`,
     { signal }
+  );
+}
+
+export async function recordRepertoireDrillCompletion(
+  payload: RepertoireDrillCompleteRequest
+): Promise<RepertoireDrillCompleteResponse> {
+  clearClientReadCache();
+  return requestJson<RepertoireDrillCompleteResponse>(
+    "/api/overview/repertoire-drill/complete",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        color: payload.color,
+        mode: payload.mode,
+        line_key: payload.line_key,
+        opening_name: payload.opening_name ?? null,
+        clean: payload.clean,
+      }),
+    }
   );
 }
 

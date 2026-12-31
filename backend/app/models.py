@@ -1339,6 +1339,88 @@ class AIUsageDaily(Base):
     user: Mapped[User] = relationship(back_populates="ai_usage_days")
 
 
+class RepertoireDrillProgress(Base):
+    """Per-user spaced-repetition progress for Repertoire Trainer opening lines & leaks."""
+
+    __tablename__ = "repertoire_drill_progress"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "line_key",
+            name="uq_repertoire_drill_progress_user_line",
+        ),
+        CheckConstraint(
+            "color IN ('white', 'black')",
+            name="ck_repertoire_drill_progress_color",
+        ),
+        CheckConstraint(
+            "mode IN ('line', 'leaks')",
+            name="ck_repertoire_drill_progress_mode",
+        ),
+        CheckConstraint(
+            "status IN ('learning', 'review', 'mastered')",
+            name="ck_repertoire_drill_progress_status",
+        ),
+        CheckConstraint(
+            "attempts_count >= 0",
+            name="ck_repertoire_drill_progress_attempts_count",
+        ),
+        CheckConstraint(
+            "clean_completions_count >= 0",
+            name="ck_repertoire_drill_progress_clean_count",
+        ),
+        CheckConstraint(
+            "repetitions >= 0",
+            name="ck_repertoire_drill_progress_repetitions",
+        ),
+        CheckConstraint(
+            "interval_days >= 0",
+            name="ck_repertoire_drill_progress_interval_days",
+        ),
+        Index(
+            "ix_repertoire_drill_progress_user_color_due",
+            "user_id",
+            "color",
+            "due_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    color: Mapped[str] = mapped_column(String(8), nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="line")
+    line_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    opening_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="learning", server_default="learning"
+    )
+    attempts_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    clean_completions_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    repetitions: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    interval_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    ease_factor: Mapped[float] = mapped_column(
+        Float, nullable=False, default=2.5, server_default="2.5"
+    )
+    due_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now
+    )
+    last_practiced_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
 @event.listens_for(Game, "before_insert")
 @event.listens_for(Game, "before_update")
 def _sync_game_opening_family_key(_mapper: Any, _connection: Any, target: Game) -> None:

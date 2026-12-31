@@ -673,7 +673,17 @@ export function DrillBoardStage({
           </span>
           <span className="text-[12px] text-[#8E887E] tabular">
             {queuePositionLabel}
-            {drill.priority_reason ? ` · ${drill.priority_reason}` : ""}
+            {drill.attempts_count > 0
+              ? ` · ${
+                  (drill.clean_solves_count ?? 0) > 0
+                    ? `Review (solved ${drill.clean_solves_count}×)`
+                    : `Review (tried ${drill.attempts_count}×)`
+                }${
+                  drill.last_practiced_at
+                    ? ` · Last ${formatLocalDate(drill.last_practiced_at)}`
+                    : ""
+                }`
+              : ` · New · Game ${formatLocalDate(drill.game_played_at)}`}
           </span>
         </div>
 

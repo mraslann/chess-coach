@@ -18,12 +18,14 @@ import {
   getRepertoireDrill,
   getRepertoireTree,
   isAbortError,
+  recordRepertoireDrillCompletion,
 } from "../../api/client";
 import type {
   OverviewFilterSlice,
   PlayerColor,
   RepertoireDrillLine,
   RepertoireDrillMode,
+  RepertoireDrillSavedSummary,
   RepertoireDrillStep,
   RepertoireHistoryStep,
   RepertoireLeakItem,
@@ -71,6 +73,7 @@ interface DrillSessionState {
   lineDone: boolean;
   cleanLines: number;
   completedLines: number;
+  savedSummary: RepertoireDrillSavedSummary | null;
   feedback: DrillFeedback | null;
   shapes: ChessBoardVisualShape[];
 }
@@ -136,7 +139,8 @@ function replayLocalPath(movesUci: string[]): {
 
 function createInitialSession(
   mode: RepertoireDrillMode,
-  lines: RepertoireDrillLine[]
+  lines: RepertoireDrillLine[],
+  savedSummary: RepertoireDrillSavedSummary | null = null
 ): DrillSessionState {
   const firstLine = lines[0];
   return {
@@ -151,6 +155,7 @@ function createInitialSession(
     lineDone: false,
     cleanLines: 0,
     completedLines: 0,
+    savedSummary,
     feedback: null,
     shapes: [],
   };
@@ -323,7 +328,9 @@ export function RepertoireTreeView({
           return;
         }
         setFlipped(false);
-        setDrill(createInitialSession(mode, res.lines));
+        setDrill(
+          createInitialSession(mode, res.lines, res.saved_summary ?? null)
+        );
       } catch (err) {
         setDrillError(
           getErrorMessage(err, "Couldn't prepare a repertoire drill right now.")
@@ -370,6 +377,44 @@ export function RepertoireTreeView({
         : "white"
       : color;
 
+  const persistCompletedLine = useCallback(
+    (line: RepertoireDrillLine, mode: RepertoireDrillMode, clean: boolean) => {
+      if (!line.line_key) return;
+      void recordRepertoireDrillCompletion({
+        color,
+        mode,
+        line_key: line.line_key,
+        opening_name: line.opening_name,
+        clean,
+      })
+        .then((saved) => {
+          setDrill((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              savedSummary: saved.saved_summary,
+              lines: prev.lines.map((ln) =>
+                ln.line_key === saved.line_key
+                  ? {
+                      ...ln,
+                      progress_status: saved.status,
+                      attempts_count: saved.attempts_count,
+                      clean_completions_count: saved.clean_completions_count,
+                      due_at: saved.due_at,
+                      last_practiced_at: saved.last_practiced_at,
+                    }
+                  : ln
+              ),
+            };
+          });
+        })
+        .catch(() => {
+          // Never interrupt an active board session if background persistence fails
+        });
+    },
+    [color]
+  );
+
   const advanceAfterPlayerSuccess = useCallback(
     (
       playedUci: string,
@@ -380,6 +425,13 @@ export function RepertoireTreeView({
     ) => {
       if (loadSoundEnabled()) {
         playChessMoveSound(playedSan);
+      }
+      if (drill && activeDrillLine) {
+        const willFinish = drill.stepIndex + 1 >= activeDrillLine.steps.length;
+        if (willFinish) {
+          const isClean = !drill.hadMistakeOnLine && !drill.revealed;
+          persistCompletedLine(activeDrillLine, drill.mode, isClean);
+        }
       }
       setDrill((prev) => {
         if (!prev) return prev;
@@ -405,7 +457,7 @@ export function RepertoireTreeView({
         };
       });
     },
-    []
+    [activeDrillLine, drill, persistCompletedLine]
   );
 
   const handleDrillPlayerMove = useCallback(
@@ -936,21 +988,43 @@ export function RepertoireTreeView({
               {/* Trainer Header */}
               <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-[#23201C]">
                 <div>
-                  <div className="text-[11px] uppercase tracking-[0.06em] font-semibold text-[#C89B54]">
-                    {drill.mode === "leaks"
-                      ? "Opening Leak Trainer"
-                      : "Active Repertoire Trainer"}
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.06em] font-semibold text-[#C89B54]">
+                    <span>
+                      {drill.mode === "leaks"
+                        ? "Opening Leak Trainer"
+                        : "Active Repertoire Trainer"}
+                    </span>
+                    {activeDrillLine.progress_status &&
+                      activeDrillLine.progress_status !== "new" && (
+                        <span className="normal-case tracking-normal text-[11px] font-medium px-1.5 py-0.5 rounded-[3px] border border-[#2F2B26] bg-[#1C1A17] text-[#B6B0A6]">
+                          {activeDrillLine.progress_status === "mastered"
+                            ? "Mastered"
+                            : `Solved ${activeDrillLine.clean_completions_count ?? 0}×`}
+                          {activeDrillLine.last_practiced_at
+                            ? ` · Last ${formatShortLocalDate(activeDrillLine.last_practiced_at)}`
+                            : ""}
+                        </span>
+                      )}
                   </div>
                   <h3 className="mt-1 text-[16px] font-semibold text-[#EFECE6]">
                     {activeDrillLine.title}
                   </h3>
                 </div>
-                <div className="text-xs text-[#9A948A] tabular">
-                  Line {drill.lineIndex + 1} of {drill.lines.length}
-                  {drill.completedLines > 0 && (
-                    <span className="ml-2 text-[#68A27E] font-semibold">
-                      · {drill.cleanLines}/{drill.completedLines} clean
-                    </span>
+                <div className="text-right text-xs text-[#9A948A] tabular">
+                  <div>
+                    Line {drill.lineIndex + 1} of {drill.lines.length}
+                    {drill.completedLines > 0 && (
+                      <span className="ml-2 text-[#68A27E] font-semibold">
+                        · {drill.cleanLines}/{drill.completedLines} clean
+                      </span>
+                    )}
+                  </div>
+                  {drill.savedSummary && drill.savedSummary.practiced_lines > 0 && (
+                    <div className="text-[11px] text-[#78726A] mt-0.5">
+                      Saved: {formatNumber(drill.savedSummary.practiced_lines)}{" "}
+                      practiced ·{" "}
+                      {formatNumber(drill.savedSummary.mastered_lines)} mastered
+                    </div>
                   )}
                 </div>
               </div>

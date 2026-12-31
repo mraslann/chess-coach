@@ -389,7 +389,7 @@ def test_sm2_schedule_progression_and_actionable_due_count(db_session: Session) 
         outcome="solved",
         now=now,
     )
-    assert (u2.interval_days, u2.status, u2.repetitions) == (3, "review", 2)
+    assert (u2.interval_days, u2.status, u2.repetitions) == (4, "review", 2)
 
     u3 = compute_sm2_update(
         current_interval_days=u2.interval_days,
@@ -398,7 +398,7 @@ def test_sm2_schedule_progression_and_actionable_due_count(db_session: Session) 
         outcome="solved",
         now=now,
     )
-    assert (u3.interval_days, u3.status, u3.repetitions) == (7, "review", 3)
+    assert (u3.interval_days, u3.status, u3.repetitions) == (14, "mastered", 3)
 
     u4 = compute_sm2_update(
         current_interval_days=u3.interval_days,
@@ -407,16 +407,7 @@ def test_sm2_schedule_progression_and_actionable_due_count(db_session: Session) 
         outcome="solved",
         now=now,
     )
-    assert (u4.interval_days, u4.status, u4.repetitions) == (14, "mastered", 4)
-
-    u5 = compute_sm2_update(
-        current_interval_days=u4.interval_days,
-        current_ease_factor=u4.ease_factor,
-        current_repetitions=u4.repetitions,
-        outcome="solved",
-        now=now,
-    )
-    assert u5.interval_days >= 30 and u5.status == "mastered"
+    assert u4.interval_days >= 30 and u4.status == "mastered"
 
     # Hinted / playable -> 1d learning, does not reset mastery repetitions to 0
     uh = compute_sm2_update(
@@ -766,3 +757,107 @@ def test_select_varied_all_due_drills_mixes_phases_and_randomizes() -> None:
     assert sum(1 for d in deck_a if d.status == "learning") == 2
     # Different seeds produce genuinely different drill sequences
     assert [d.id for d in deck_a] != [d.id for d in deck_b]
+
+
+def test_rank_and_filtered_selection_prioritize_recent_games_and_cap_overdue() -> None:
+    """Recent week's games beat older blunders, and filtered tabs cap overdue reviews & shuffle."""
+    import random
+    from dataclasses import dataclass
+
+    from app.training.scheduler import select_balanced_filtered_drills
+
+    @dataclass
+    class _FakeDrill:
+        id: int
+        game_id: int
+        status: str
+        due_at: datetime
+        primary_theme: str
+        theme_tags: str
+        category: str
+        win_prob_loss: float
+        game_played_at: datetime
+
+    now = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+    recent_new = _FakeDrill(
+        id=1,
+        game_id=1001,
+        status="new",
+        due_at=now,
+        primary_theme="hung_piece",
+        theme_tags="|hung_piece|",
+        category="tactics",
+        win_prob_loss=30.0,
+        game_played_at=now - timedelta(days=1),
+    )
+    older_big_blunder = _FakeDrill(
+        id=2,
+        game_id=1002,
+        status="new",
+        due_at=now,
+        primary_theme="hung_piece",
+        theme_tags="|hung_piece|",
+        category="tactics",
+        win_prob_loss=85.0,
+        game_played_at=now - timedelta(days=20),
+    )
+    ranked_new = rank_drills_for_queue(
+        [older_big_blunder, recent_new],
+        now=now,
+        recent_game_ids={1001, 1002},
+        active_recent_themes={"hung_piece"},
+    )
+    # This week's mistake surfaces ahead of a 20-day-old blunder even if older loss was larger
+    assert [d.id for d in ranked_new] == [1, 2]
+
+    # Filtered queue with 10 overdue reviews + 20 fresh drills caps reviews at ~20% (<= 4 of 20)
+    pool: list[_FakeDrill] = []
+    for i in range(10):
+        pool.append(
+            _FakeDrill(
+                id=100 + i,
+                game_id=2000 + i,
+                status="learning",
+                due_at=now - timedelta(days=5 - i * 0.2),
+                primary_theme="hung_piece",
+                theme_tags="|hung_piece|",
+                category="tactics",
+                win_prob_loss=40.0,
+                game_played_at=now - timedelta(days=18),
+            )
+        )
+    for i in range(20):
+        pool.append(
+            _FakeDrill(
+                id=200 + i,
+                game_id=3000 + i,
+                status="new",
+                due_at=now,
+                primary_theme="hung_piece",
+                theme_tags="|hung_piece|",
+                category="tactics",
+                win_prob_loss=28.0 + i * 0.5,
+                game_played_at=now - timedelta(hours=i * 6),
+            )
+        )
+
+    deck_1 = select_balanced_filtered_drills(
+        pool,
+        limit=20,
+        now=now,
+        recent_game_ids={d.game_id for d in pool},
+        active_recent_themes={"hung_piece"},
+        rng=random.Random(11),
+    )
+    deck_2 = select_balanced_filtered_drills(
+        pool,
+        limit=20,
+        now=now,
+        recent_game_ids={d.game_id for d in pool},
+        active_recent_themes={"hung_piece"},
+        rng=random.Random(22),
+    )
+    assert len(deck_1) == 20
+    assert sum(1 for d in deck_1 if d.status == "learning") == 4
+    assert sum(1 for d in deck_1 if d.status == "new") == 16
+    assert [d.id for d in deck_1] != [d.id for d in deck_2]

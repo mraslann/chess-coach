@@ -15,7 +15,7 @@ from app.analytics.habits_service import get_player_habits
 from app.analytics.overview_service import get_player_overview
 from app.analytics.repertoire_tree import get_repertoire_tree
 from app.coaching.study_catalog import PhaseStudyGuide, get_study_guide_catalog
-from app.models import TrainingDrill, utc_now
+from app.models import Game, GameAnalysisSummary, TrainingDrill, utc_now
 from app.schemas import (
     CoachNavigationAction,
     CoachNextStepItem,
@@ -52,7 +52,11 @@ def _find_study_guide_for_motif(
 
 
 def _top_due_drill_theme(db: Session, user_id: int) -> tuple[str, str, int, int] | None:
-    """Return `(theme_key, theme_label, theme_due_count, total_due_count)` for active due drills."""
+    """Return `(theme_key, theme_label, theme_due_count, total_due_count)` for active due drills.
+
+    Prioritizes due drills from the user's most recent 50 analyzed games so `Today's focus`
+    evolves as new games arrive, falling back to the full archive if recent games have none.
+    """
     now = utc_now()
     due_filter = (
         TrainingDrill.user_id == user_id,
@@ -70,16 +74,45 @@ def _top_due_drill_theme(db: Session, user_id: int) -> tuple[str, str, int, int]
     if total_due == 0:
         return None
 
-    rows = db.execute(
-        select(
-            TrainingDrill.primary_theme,
-            func.count(TrainingDrill.id).label("cnt"),
-        )
-        .where(*due_filter)
-        .group_by(TrainingDrill.primary_theme)
-        .order_by(func.count(TrainingDrill.id).desc(), TrainingDrill.primary_theme.asc())
-        .limit(5)
-    ).all()
+    recent_game_ids = list(
+        db.scalars(
+            select(Game.id)
+            .select_from(Game)
+            .join(GameAnalysisSummary, GameAnalysisSummary.game_id == Game.id)
+            .where(
+                Game.user_id == user_id,
+                Game.analysis_status == "analyzed",
+                Game.ply_count >= 1,
+            )
+            .order_by(Game.played_at.desc(), Game.id.desc())
+            .limit(50)
+        ).all()
+    )
+
+    rows = []
+    if recent_game_ids:
+        rows = db.execute(
+            select(
+                TrainingDrill.primary_theme,
+                func.count(TrainingDrill.id).label("cnt"),
+            )
+            .where(*due_filter, TrainingDrill.game_id.in_(recent_game_ids))
+            .group_by(TrainingDrill.primary_theme)
+            .order_by(func.count(TrainingDrill.id).desc(), TrainingDrill.primary_theme.asc())
+            .limit(5)
+        ).all()
+
+    if not rows:
+        rows = db.execute(
+            select(
+                TrainingDrill.primary_theme,
+                func.count(TrainingDrill.id).label("cnt"),
+            )
+            .where(*due_filter)
+            .group_by(TrainingDrill.primary_theme)
+            .order_by(func.count(TrainingDrill.id).desc(), TrainingDrill.primary_theme.asc())
+            .limit(5)
+        ).all()
     if not rows:
         return None
 

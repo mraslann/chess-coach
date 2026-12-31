@@ -18,7 +18,7 @@ MIN_EASE_FACTOR = 1.3
 MAX_EASE_FACTOR = 2.8
 MAX_INTERVAL_DAYS = 90
 
-_CLEAN_SOLVE_LADDER = (1, 3, 7, 14)
+_CLEAN_SOLVE_LADDER = (1, 4, 14)
 
 
 @dataclass(frozen=True)
@@ -57,7 +57,7 @@ def compute_sm2_update(
 
         if next_rep == 1:
             next_status: DrillStatusKind = "learning"
-        elif next_rep <= 3:
+        elif next_rep == 2:
             next_status = "review"
         else:
             next_status = "mastered"
@@ -177,33 +177,117 @@ def rank_drills_for_queue[DrillLikeT: Any](
 ) -> list[DrillLikeT]:
     """Deterministic priority ordering (FR-006):
     0: Overdue/due learning & review (due_at ASC)
-    1: New from last 50 analyzed games with active recent leak (win_prob_loss DESC, played_at DESC)
-    2: New from last 50 analyzed games (win_prob_loss DESC, played_at DESC)
-    3: Older new drills (win_prob_loss DESC, played_at DESC)
+    1: New from last 50 analyzed games with active leak (newest week first, loss DESC)
+    2: New from last 50 analyzed games (newest week first, loss DESC)
+    3: Older new drills (newest week first, loss DESC)
     4: Due mastered retention checks (due_at ASC)
     5: Upcoming (practice ahead) cards (due_at ASC)
     """
     now_utc = ensure_utc(now)
+    now_ts = now_utc.timestamp()
 
-    def sort_key(d: Any) -> tuple[int, float, float, int]:
+    def _recency_week_bucket(played_ts: float) -> int:
+        age_sec = max(0.0, now_ts - played_ts)
+        return int(age_sec // (7 * 86400))
+
+    def sort_key(d: Any) -> tuple[int, float, float, float, int]:
         due_ts = ensure_utc(d.due_at).timestamp()
         played_ts = ensure_utc(d.game_played_at).timestamp()
         loss = float(d.win_prob_loss or 0.0)
-        if d.status in ("learning", "review") and due_ts <= now_utc.timestamp():
-            return (0, due_ts, -loss, d.id)
+        if d.status in ("learning", "review") and due_ts <= now_ts:
+            return (0, due_ts, -loss, -played_ts, d.id)
         if d.status == "new":
             in_recent = d.game_id in recent_game_ids
             is_hot = d.primary_theme in active_recent_themes
+            week_bucket = _recency_week_bucket(played_ts)
             if in_recent and is_hot:
-                return (1, -loss, -played_ts, d.id)
+                return (1, float(week_bucket), -loss, -played_ts, d.id)
             if in_recent:
-                return (2, -loss, -played_ts, d.id)
-            return (3, -loss, -played_ts, d.id)
-        if d.status == "mastered" and due_ts <= now_utc.timestamp():
-            return (4, due_ts, -loss, d.id)
-        return (5, due_ts, -loss, d.id)
+                return (2, float(week_bucket), -loss, -played_ts, d.id)
+            return (3, float(week_bucket), -loss, -played_ts, d.id)
+        if d.status == "mastered" and due_ts <= now_ts:
+            return (4, due_ts, -loss, -played_ts, d.id)
+        return (5, due_ts, -loss, -played_ts, d.id)
 
     return sorted(drills, key=sort_key)
+
+
+def _spread_adjacent_games[DrillLikeT: Any](deck: list[DrillLikeT]) -> list[DrillLikeT]:
+    """Separate adjacent drills from the same game where possible."""
+    for i in range(1, len(deck)):
+        if deck[i].game_id == deck[i - 1].game_id:
+            for j in range(i + 1, len(deck)):
+                if deck[j].game_id != deck[i - 1].game_id:
+                    deck[i], deck[j] = deck[j], deck[i]
+                    break
+    return deck
+
+
+def select_balanced_filtered_drills[DrillLikeT: Any](
+    drills: Sequence[DrillLikeT],
+    *,
+    limit: int,
+    now: datetime,
+    recent_game_ids: set[int],
+    active_recent_themes: set[str],
+    rng: random.Random | None = None,
+) -> list[DrillLikeT]:
+    """Select a fresh, balanced session deck for filtered category/theme queues.
+
+    Prevents overdue older drills from pinning permanently to the top of filtered tabs
+    or theme views by capping due reviews to ~20% of the deck (when fresh drills exist)
+    and sampling fresh drills from the top recency-prioritized window.
+    """
+    if not drills or limit <= 0:
+        return []
+
+    gen = rng if rng is not None else random.Random()
+    ranked = rank_drills_for_queue(
+        drills,
+        now=now,
+        recent_game_ids=recent_game_ids,
+        active_recent_themes=active_recent_themes,
+    )
+    if len(ranked) <= 1:
+        return list(ranked[:limit])
+
+    due_reviews = [d for d in ranked if is_drill_review_due(d, now)]
+    fresh_drills = [d for d in ranked if not is_drill_review_due(d, now)]
+
+    chosen: list[DrillLikeT] = []
+    chosen_ids: set[int] = set()
+
+    # Cap overdue reviews (~20% of session) when fresh drills are available so new games surface
+    if due_reviews:
+        if fresh_drills:
+            review_cap = min(len(due_reviews), max(2, limit // 5))
+        else:
+            review_cap = min(len(due_reviews), limit)
+        review_pool = list(due_reviews[: max(review_cap * 3, 12)])
+        gen.shuffle(review_pool)
+        for d in review_pool[:review_cap]:
+            chosen.append(d)
+            chosen_ids.add(int(d.id))
+
+    remaining_slots = limit - len(chosen)
+    if remaining_slots > 0 and fresh_drills:
+        # Sample from top recency-first priority window so newest games dominate while staying fresh
+        window_size = min(len(fresh_drills), max(remaining_slots * 2, 20))
+        fresh_window = list(fresh_drills[:window_size])
+        gen.shuffle(fresh_window)
+        for d in fresh_window[:remaining_slots]:
+            chosen.append(d)
+            chosen_ids.add(int(d.id))
+
+    # Top up from remaining overdue reviews if fresh drills didn't fill the deck
+    if len(chosen) < limit:
+        leftover = [d for d in ranked if int(d.id) not in chosen_ids]
+        for d in leftover[: limit - len(chosen)]:
+            chosen.append(d)
+            chosen_ids.add(int(d.id))
+
+    gen.shuffle(chosen)
+    return _spread_adjacent_games(chosen)[:limit]
 
 
 def _drill_belongs_to_bucket(drill: Any, bucket: str) -> bool:
@@ -249,11 +333,16 @@ def select_varied_all_due_drills[DrillLikeT: Any](
     chosen: list[DrillLikeT] = []
     chosen_ids: set[int] = set()
 
-    # 1. Keep overdue spaced-repetition reviews (up to ~1/3 of session, lightly shuffled)
+    # 1. Keep overdue spaced-repetition reviews (balanced ~20% cap when fresh drills exist)
     due_reviews = [d for d in ranked if is_drill_review_due(d, now)]
+    has_fresh = any(not is_drill_review_due(d, now) for d in ranked)
     if due_reviews:
-        review_cap = min(len(due_reviews), max(3, limit // 3))
-        review_pool = list(due_reviews[: max(review_cap * 2, 10)])
+        review_cap = (
+            min(len(due_reviews), max(2, limit // 5))
+            if has_fresh
+            else min(len(due_reviews), limit)
+        )
+        review_pool = list(due_reviews[: max(review_cap * 3, 12)])
         gen.shuffle(review_pool)
         for d in review_pool[:review_cap]:
             chosen.append(d)
@@ -305,10 +394,4 @@ def select_varied_all_due_drills[DrillLikeT: Any](
     # Combine & shuffle while separating adjacent drills from the same game where possible
     deck = chosen + mixed_picks
     gen.shuffle(deck)
-    for i in range(1, len(deck)):
-        if deck[i].game_id == deck[i - 1].game_id:
-            for j in range(i + 1, len(deck)):
-                if deck[j].game_id != deck[i - 1].game_id:
-                    deck[i], deck[j] = deck[j], deck[i]
-                    break
-    return deck[:limit]
+    return _spread_adjacent_games(deck)[:limit]

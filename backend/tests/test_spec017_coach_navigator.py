@@ -213,3 +213,141 @@ def test_verifier_allows_valid_navigation_actions_and_strips_hallucinations() ->
     ]
     # Illegal trailing move stripped safely
     assert attachments.navigation_actions[1].moves_uci == ["e2e4", "c7c5"]
+
+
+def test_coach_next_steps_weights_drill_theme_to_recent_games() -> None:
+    """Today's focus picks the top drill theme from recent 50 games over older archive volume."""
+    from app.analytics.coach_navigator import _top_due_drill_theme
+    from app.models import GameAnalysisSummary
+
+    _client, sf, user_id = _seed_navigator_env()
+    with sf() as db:
+        acct = db.query(LinkedAccount).filter(LinkedAccount.user_id == user_id).one()
+        now = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+
+        # Seed 55 older analyzed games (with 30 old 'hung_piece' drills)
+        for i in range(55):
+            g = Game(
+                user_id=user_id,
+                linked_account_id=acct.id,
+                platform="chesscom",
+                external_game_id=f"old-g-{i}",
+                external_url=f"https://www.chess.com/game/live/old-{i}",
+                played_at=now - timedelta(days=120 - i),
+                time_class="rapid",
+                time_control="600",
+                rated=True,
+                rules="chess",
+                player_color="white",
+                white_username="NavPlayer",
+                black_username=f"OldOpp{i}",
+                player_result="loss",
+                termination="resigned",
+                ply_count=6,
+                analysis_status="analyzed",
+                pgn="1. e4 e5 *",
+            )
+            db.add(g)
+            db.flush()
+            db.add(
+                GameAnalysisSummary(
+                    game_id=g.id,
+                    engine_name="Stockfish 17.1",
+                    analysis_depth=14,
+                    multipv_count=3,
+                    analyzed_at=g.played_at,
+                )
+            )
+            if i < 20:
+                db.add(
+                    TrainingDrill(
+                        user_id=user_id,
+                        linked_account_id=acct.id,
+                        game_id=g.id,
+                        ply_number=3,
+                        fen_before=chess.STARTING_FEN,
+                        side_to_move="white",
+                        played_uci="e2e4",
+                        played_san="e4",
+                        best_move_uci="d2d4",
+                        best_move_san="d4",
+                        best_line_san=["d4"],
+                        win_prob_white_before=55.0,
+                        win_prob_loss=20.0,
+                        phase="middlegame",
+                        classification="blunder",
+                        category="tactics",
+                        primary_theme="hung_piece",
+                        secondary_themes=[],
+                        theme_tags="|hung_piece|",
+                        game_played_at=g.played_at,
+                        opponent_username=f"OldOpp{i}",
+                        status="new",
+                    )
+                )
+
+        # Seed 50 brand-new analyzed games where the recent theme is 'fork_or_double_attack'
+        for i in range(50):
+            g = Game(
+                user_id=user_id,
+                linked_account_id=acct.id,
+                platform="chesscom",
+                external_game_id=f"new-g-{i}",
+                external_url=f"https://www.chess.com/game/live/new-{i}",
+                played_at=now - timedelta(hours=50 - i),
+                time_class="rapid",
+                time_control="600",
+                rated=True,
+                rules="chess",
+                player_color="white",
+                white_username="NavPlayer",
+                black_username=f"NewOpp{i}",
+                player_result="loss",
+                termination="resigned",
+                ply_count=6,
+                analysis_status="analyzed",
+                pgn="1. e4 e5 *",
+            )
+            db.add(g)
+            db.flush()
+            db.add(
+                GameAnalysisSummary(
+                    game_id=g.id,
+                    engine_name="Stockfish 17.1",
+                    analysis_depth=14,
+                    multipv_count=3,
+                    analyzed_at=g.played_at,
+                )
+            )
+            if i < 4:
+                db.add(
+                    TrainingDrill(
+                        user_id=user_id,
+                        linked_account_id=acct.id,
+                        game_id=g.id,
+                        ply_number=3,
+                        fen_before=chess.STARTING_FEN,
+                        side_to_move="white",
+                        played_uci="e2e4",
+                        played_san="e4",
+                        best_move_uci="d2d4",
+                        best_move_san="d4",
+                        best_line_san=["d4"],
+                        win_prob_white_before=55.0,
+                        win_prob_loss=20.0,
+                        phase="middlegame",
+                        classification="blunder",
+                        category="tactics",
+                        primary_theme="fork_or_double_attack",
+                        secondary_themes=[],
+                        theme_tags="|fork_or_double_attack|",
+                        game_played_at=g.played_at,
+                        opponent_username=f"NewOpp{i}",
+                        status="new",
+                    )
+                )
+        db.commit()
+
+        top = _top_due_drill_theme(db, user_id)
+        assert top is not None
+        assert top[0] == "fork_or_double_attack"

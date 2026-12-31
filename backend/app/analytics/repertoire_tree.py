@@ -9,6 +9,7 @@ analyzed.
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from collections import Counter, OrderedDict, defaultdict
 from dataclasses import dataclass, field
@@ -20,13 +21,16 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.analytics.partitioning import ensure_utc
-from app.models import Game, GamePly, utc_now
+from app.models import Game, GamePly, RepertoireDrillProgress, utc_now
 from app.schemas import (
     PlatformFilter,
     RatedScope,
+    RepertoireDrillCompleteResponse,
     RepertoireDrillLine,
     RepertoireDrillModeLiteral,
+    RepertoireDrillProgressStatusLiteral,
     RepertoireDrillResponse,
+    RepertoireDrillSavedSummary,
     RepertoireDrillStep,
     RepertoireHistoryStep,
     RepertoireLeakItem,
@@ -37,6 +41,7 @@ from app.schemas import (
     RepertoireTreeResponse,
     TimeClassFilter,
 )
+from app.training.scheduler import compute_sm2_update
 
 MAX_REPERTOIRE_PLY = 24  # 12 full moves per side
 LEAK_SCAN_MAX_PLY = 20  # 10 full moves per side
@@ -884,6 +889,174 @@ def _pick_player_drill_step(
     )
 
 
+def _make_repertoire_line_key(
+    *,
+    mode: RepertoireDrillModeLiteral,
+    color: Literal["white", "black"],
+    prefix_uci: list[str],
+    tail_tokens: list[str],
+) -> str:
+    raw = f"{mode}:{color}:{','.join(prefix_uci)}|{','.join(tail_tokens)}"
+    if len(raw) <= 240:
+        return raw
+    digest = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+    return f"{mode}:{color}:h:{digest}"
+
+
+def _load_repertoire_progress_map(
+    db: Session,
+    *,
+    user_id: int,
+    color: Literal["white", "black"],
+    now_utc: datetime,
+) -> tuple[dict[str, RepertoireDrillProgress], RepertoireDrillSavedSummary]:
+    rows = list(
+        db.scalars(
+            select(RepertoireDrillProgress).where(
+                RepertoireDrillProgress.user_id == user_id,
+                RepertoireDrillProgress.color == color,
+            )
+        ).all()
+    )
+    by_key = {row.line_key: row for row in rows}
+    practiced = len(rows)
+    mastered = sum(1 for r in rows if r.status == "mastered")
+    due = sum(1 for r in rows if ensure_utc(r.due_at) <= now_utc)
+    return by_key, RepertoireDrillSavedSummary(
+        practiced_lines=practiced,
+        mastered_lines=mastered,
+        due_lines=due,
+    )
+
+
+def _apply_progress_to_line(
+    line: RepertoireDrillLine,
+    prog: RepertoireDrillProgress | None,
+) -> RepertoireDrillLine:
+    if prog is None:
+        return line
+    status_val: RepertoireDrillProgressStatusLiteral = (
+        prog.status if prog.status in ("learning", "review", "mastered") else "learning"
+    )  # type: ignore[assignment]
+    return line.model_copy(
+        update={
+            "progress_status": status_val,
+            "attempts_count": int(prog.attempts_count or 0),
+            "clean_completions_count": int(prog.clean_completions_count or 0),
+            "due_at": ensure_utc(prog.due_at),
+            "last_practiced_at": (
+                ensure_utc(prog.last_practiced_at) if prog.last_practiced_at else None
+            ),
+        }
+    )
+
+
+def _repertoire_line_sort_key(
+    line: RepertoireDrillLine,
+    *,
+    now_utc: datetime,
+    original_index: int,
+) -> tuple[int, int, float, int]:
+    """Keep due reviews and fresh lines ahead of already-completed-not-due lines."""
+    if line.progress_status == "new":
+        # Fresh unpracticed lines first (leaks before non-leaks)
+        return (0, 0 if line.is_leak_drill else 1, 0.0, original_index)
+    due_ts = ensure_utc(line.due_at).timestamp() if line.due_at else 0.0
+    if due_ts <= now_utc.timestamp():
+        # Due for review right alongside fresh lines (prioritized)
+        return (0, 0 if line.is_leak_drill else 1, due_ts, original_index)
+    # Recently solved & not yet due -> push to back so fresh lines surface on reload
+    return (1, 0 if line.is_leak_drill else 1, due_ts, original_index)
+
+
+def record_repertoire_drill_completion(
+    db: Session,
+    *,
+    user_id: int,
+    color: Literal["white", "black"],
+    mode: RepertoireDrillModeLiteral,
+    line_key: str,
+    opening_name: str | None = None,
+    clean: bool = True,
+    now: datetime | None = None,
+) -> RepertoireDrillCompleteResponse:
+    """Persist spaced-repetition progress for a completed Repertoire Trainer line or leak."""
+    now_utc = ensure_utc(now or utc_now())
+    cleaned_key = line_key.strip()
+    row = db.scalar(
+        select(RepertoireDrillProgress).where(
+            RepertoireDrillProgress.user_id == user_id,
+            RepertoireDrillProgress.line_key == cleaned_key,
+        )
+    )
+    if row is None:
+        row = RepertoireDrillProgress(
+            user_id=user_id,
+            color=color,
+            mode=mode,
+            line_key=cleaned_key,
+            opening_name=(opening_name or "").strip()[:255] or None,
+            status="learning",
+            attempts_count=0,
+            clean_completions_count=0,
+            repetitions=0,
+            interval_days=0,
+            ease_factor=2.5,
+            due_at=now_utc,
+            last_practiced_at=now_utc,
+            created_at=now_utc,
+            updated_at=now_utc,
+        )
+        db.add(row)
+
+    upd = compute_sm2_update(
+        current_interval_days=int(row.interval_days or 0),
+        current_ease_factor=float(row.ease_factor or 2.5),
+        current_repetitions=int(row.repetitions or 0),
+        outcome="solved" if clean else "failed",
+        now=now_utc,
+    )
+    next_status: Literal["learning", "review", "mastered"] = (
+        upd.status if upd.status in ("learning", "review", "mastered") else "learning"
+    )  # type: ignore[assignment]
+
+    row.color = color
+    row.mode = mode
+    if opening_name:
+        row.opening_name = opening_name.strip()[:255] or row.opening_name
+    row.status = next_status
+    row.interval_days = upd.interval_days
+    row.ease_factor = upd.ease_factor
+    row.repetitions = upd.repetitions
+    row.due_at = upd.due_at
+    row.last_practiced_at = now_utc
+    row.attempts_count = int(row.attempts_count or 0) + 1
+    if clean:
+        row.clean_completions_count = int(row.clean_completions_count or 0) + 1
+    row.updated_at = now_utc
+
+    db.commit()
+    db.refresh(row)
+
+    _, saved_summary = _load_repertoire_progress_map(
+        db,
+        user_id=user_id,
+        color=color,
+        now_utc=now_utc,
+    )
+    return RepertoireDrillCompleteResponse(
+        line_key=row.line_key,
+        status=next_status,
+        attempts_count=int(row.attempts_count),
+        clean_completions_count=int(row.clean_completions_count),
+        repetitions=int(row.repetitions),
+        interval_days=int(row.interval_days),
+        due_at=ensure_utc(row.due_at),
+        last_practiced_at=ensure_utc(row.last_practiced_at or now_utc),
+        saved_summary=saved_summary,
+    )
+
+
 def build_repertoire_drill(
     db: Session,
     *,
@@ -900,9 +1073,16 @@ def build_repertoire_drill(
 ) -> RepertoireDrillResponse:
     """Build curated active repertoire drill lines from the user's cached opening tree."""
     clamped_max = max(1, min(12, max_lines))
+    now_utc = ensure_utc(now or utc_now())
     prefix_board, prefix_history = parse_repertoire_path(moves_uci or [])
     prefix_uci = [step.uci for step in prefix_history]
     prefix_san = [step.san for step in prefix_history]
+    progress_by_key, saved_summary = _load_repertoire_progress_map(
+        db,
+        user_id=user_id,
+        color=color,
+        now_utc=now_utc,
+    )
 
     slice_index = _get_or_build_slice_index(
         db,
@@ -912,7 +1092,7 @@ def build_repertoire_drill(
         time_class=time_class,
         rated=rated,
         recency=recency,
-        now=now,
+        now=now_utc,
     )
     if slice_index is None:
         return RepertoireDrillResponse(
@@ -923,6 +1103,7 @@ def build_repertoire_drill(
             rated=rated,
             recency=recency,
             total_matching_games=0,
+            saved_summary=saved_summary,
             lines=[],
         )
 
@@ -930,8 +1111,6 @@ def build_repertoire_drill(
 
     if mode == "leaks":
         for idx, leak in enumerate(slice_index.recurring_leaks):
-            if len(lines_out) >= clamped_max:
-                break
             if prefix_uci and leak.path_uci[: len(prefix_uci)] != prefix_uci:
                 continue
             try:
@@ -1002,18 +1181,32 @@ def build_repertoire_drill(
                 if not leak.opening_name
                 else f"{leak.opening_name} · avoid {leak.played_san}"
             )
-            lines_out.append(
-                RepertoireDrillLine(
-                    id=f"leak-{idx}-{leak.played_uci}-{len(leak_hist)}",
-                    title=title,
-                    opening_name=leak.opening_name,
-                    eco_code=None,
-                    is_leak_drill=True,
-                    setup_moves_uci=[s.uci for s in setup_hist],
-                    setup_moves_san=[s.san for s in setup_hist],
-                    steps=steps,
-                )
+            line_key = _make_repertoire_line_key(
+                mode="leaks",
+                color=color,
+                prefix_uci=list(leak.path_uci),
+                tail_tokens=[leak.played_uci],
             )
+            raw_line = RepertoireDrillLine(
+                id=f"leak-{idx}-{leak.played_uci}-{len(leak_hist)}",
+                line_key=line_key,
+                title=title,
+                opening_name=leak.opening_name,
+                eco_code=None,
+                is_leak_drill=True,
+                setup_moves_uci=[s.uci for s in setup_hist],
+                setup_moves_san=[s.san for s in setup_hist],
+                steps=steps,
+            )
+            lines_out.append(_apply_progress_to_line(raw_line, progress_by_key.get(line_key)))
+
+        indexed_leaks = list(enumerate(lines_out))
+        indexed_leaks.sort(
+            key=lambda pair: _repertoire_line_sort_key(
+                pair[1], now_utc=now_utc, original_index=pair[0]
+            )
+        )
+        lines_out = [ln for _, ln in indexed_leaks[:clamped_max]]
         return RepertoireDrillResponse(
             color=color,
             mode="leaks",
@@ -1022,11 +1215,13 @@ def build_repertoire_drill(
             rated=rated,
             recency=recency,
             total_matching_games=slice_index.total_matching_games,
+            saved_summary=saved_summary,
             lines=lines_out,
         )
 
     # mode == "line": expand realistic opponent branches starting at prefix_board
     max_player_turns = 3
+    candidate_cap = max(clamped_max * 2, 12)
     seen_signatures: set[tuple[str, ...]] = set()
 
     def _expand(
@@ -1035,7 +1230,7 @@ def build_repertoire_drill(
         player_turns_done: int,
         branch_budget: int,
     ) -> None:
-        if len(lines_out) >= clamped_max:
+        if len(lines_out) >= candidate_cap:
             return
         cur_ply = len(prefix_uci) + len(steps_so_far) + 1
         if player_turns_done >= max_player_turns or cur_ply > MAX_REPERTOIRE_PLY:
@@ -1075,7 +1270,7 @@ def build_repertoire_drill(
         fanout = min(branch_budget, len(opp_moves))
         expanded_any = False
         for opp_agg in opp_moves[:fanout]:
-            if len(lines_out) >= clamped_max:
+            if len(lines_out) >= candidate_cap:
                 break
             try:
                 mv = chess.Move.from_uci(opp_agg.uci)
@@ -1111,7 +1306,7 @@ def build_repertoire_drill(
         end_board: chess.Board,
         steps_so_far: list[RepertoireDrillStep],
     ) -> None:
-        if len(lines_out) >= clamped_max:
+        if len(lines_out) >= candidate_cap:
             return
         # Trim trailing opponent moves so every line ends on a player checkpoint
         trimmed = list(steps_so_far)
@@ -1145,23 +1340,35 @@ def build_repertoire_drill(
             move_tag = "Line"
         title = f"{opening_name} · {move_tag}" if opening_name else f"Repertoire line · {move_tag}"
 
-        lines_out.append(
-            RepertoireDrillLine(
-                id=f"line-{len(lines_out) + 1}-{'-'.join(sig[:3])}",
-                title=title,
-                opening_name=opening_name,
-                eco_code=eco_code,
-                is_leak_drill=has_leak,
-                setup_moves_uci=list(prefix_uci),
-                setup_moves_san=list(prefix_san),
-                steps=trimmed,
-            )
+        line_key = _make_repertoire_line_key(
+            mode="line",
+            color=color,
+            prefix_uci=list(prefix_uci),
+            tail_tokens=list(sig),
         )
+        raw_line = RepertoireDrillLine(
+            id=f"line-{len(lines_out) + 1}-{'-'.join(sig[:3])}",
+            line_key=line_key,
+            title=title,
+            opening_name=opening_name,
+            eco_code=eco_code,
+            is_leak_drill=has_leak,
+            setup_moves_uci=list(prefix_uci),
+            setup_moves_san=list(prefix_san),
+            steps=trimmed,
+        )
+        lines_out.append(_apply_progress_to_line(raw_line, progress_by_key.get(line_key)))
 
     _expand(prefix_board.copy(stack=False), [], 0, 3)
 
-    # Sort leak-fixing lines first while preserving frequency order otherwise
-    lines_out.sort(key=lambda ln: (0 if ln.is_leak_drill else 1))
+    # Prioritize fresh/due lines (leaks first) ahead of recently completed lines
+    indexed_lines = list(enumerate(lines_out))
+    indexed_lines.sort(
+        key=lambda pair: _repertoire_line_sort_key(
+            pair[1], now_utc=now_utc, original_index=pair[0]
+        )
+    )
+    lines_out = [ln for _, ln in indexed_lines[:clamped_max]]
 
     return RepertoireDrillResponse(
         color=color,
@@ -1171,5 +1378,6 @@ def build_repertoire_drill(
         rated=rated,
         recency=recency,
         total_matching_games=slice_index.total_matching_games,
+        saved_summary=saved_summary,
         lines=lines_out,
     )

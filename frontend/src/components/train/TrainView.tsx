@@ -152,6 +152,7 @@ export function TrainView({
       setImpactNonce((n) => n + 1);
       setQueueData((prev) => {
         if (!prev) return prev;
+        const wasNew = activeDrill?.status === "new";
         const wasMastered = activeDrill?.status === "mastered";
         const nowMastered = res.schedule?.status === "mastered";
         const prevTodayIds = prev.summary.practiced_today_drill_ids ?? [];
@@ -165,6 +166,11 @@ export function TrainView({
         const nextPracticedToday = alreadyCountedToday
           ? prev.summary.practiced_today_count
           : prev.summary.practiced_today_count + 1;
+        const prevPracticedTotal =
+          prev.summary.practiced_count ??
+          prev.summary.learning_count +
+            prev.summary.review_count +
+            prev.summary.mastered_count;
         const nextDueCount = Math.max(0, prev.summary.due_count - 1);
         const nextTotalDueCount = Math.max(
           0,
@@ -176,6 +182,7 @@ export function TrainView({
             ...prev.summary,
             due_count: nextDueCount,
             total_due_count: nextTotalDueCount,
+            practiced_count: prevPracticedTotal + (wasNew ? 1 : 0),
             mastered_count:
               prev.summary.mastered_count +
               (!wasMastered && nowMastered ? 1 : 0),
@@ -261,11 +268,24 @@ export function TrainView({
         subtitle={
           <>
             {summary
-              ? `${formatNumber(summary.mastered_count)} mastered${
-                  summary.clean_solve_rate_pct !== null
-                    ? ` · ${summary.clean_solve_rate_pct.toFixed(1)}% clean solve rate`
-                    : ""
-                }`
+              ? (() => {
+                  const practicedTotal =
+                    summary.practiced_count ??
+                    summary.learning_count +
+                      summary.review_count +
+                      summary.mastered_count;
+                  const parts: string[] = [];
+                  if (practicedTotal > 0) {
+                    parts.push(`${formatNumber(practicedTotal)} practiced`);
+                  }
+                  parts.push(`${formatNumber(summary.mastered_count)} mastered`);
+                  if (summary.clean_solve_rate_pct !== null) {
+                    parts.push(
+                      `${summary.clean_solve_rate_pct.toFixed(1)}% clean solve rate`
+                    );
+                  }
+                  return parts.join(" · ");
+                })()
               : "Spaced-repetition drills from your analyzed mistakes"}
             {queueData ? ` · ${queueData.active_band_label}` : ""}
           </>
@@ -321,7 +341,7 @@ export function TrainView({
         <DailyGoalStrip
           summary={summary}
           onShuffle={
-            !theme && category === "all" && (summary.due_count ?? 0) > 1
+            (summary.due_count ?? 0) > 1
               ? () => setReloadNonce((n) => n + 1)
               : undefined
           }

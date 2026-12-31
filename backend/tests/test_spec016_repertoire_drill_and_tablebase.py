@@ -285,3 +285,76 @@ def test_repertoire_drill_line_and_leaks_modes() -> None:
         params={"color": "white", "moves_uci": "e2e5"},
     )
     assert bad_path.status_code == 422
+
+
+def test_repertoire_drill_completion_persists_and_rotates_completed_lines() -> None:
+    client, _sf, _uid = _seed_repertoire_db()
+
+    initial = client.get(
+        "/api/overview/repertoire-drill",
+        params={"color": "white", "moves_uci": "e2e4,c7c5,g1f3", "mode": "line"},
+    )
+    assert initial.status_code == 200, initial.text
+    first_data = initial.json()
+    assert first_data["saved_summary"]["practiced_lines"] == 0
+    assert len(first_data["lines"]) == 2
+    first_line = first_data["lines"][0]
+    second_line = first_data["lines"][1]
+    assert first_line["line_key"]
+    assert first_line["progress_status"] == "new"
+
+    # Complete the first line cleanly -> persisted as 'learning' with due_at in future
+    c1 = client.post(
+        "/api/overview/repertoire-drill/complete",
+        json={
+            "color": "white",
+            "mode": "line",
+            "line_key": first_line["line_key"],
+            "opening_name": first_line["opening_name"],
+            "clean": True,
+        },
+    )
+    assert c1.status_code == 200, c1.text
+    c1_body = c1.json()
+    assert c1_body["status"] == "learning"
+    assert c1_body["attempts_count"] == 1
+    assert c1_body["clean_completions_count"] == 1
+    assert c1_body["saved_summary"]["practiced_lines"] == 1
+    assert c1_body["saved_summary"]["mastered_lines"] == 0
+
+    # Re-fetching the drill now surfaces the fresh unpracticed line FIRST
+    reloaded = client.get(
+        "/api/overview/repertoire-drill",
+        params={"color": "white", "moves_uci": "e2e4,c7c5,g1f3", "mode": "line"},
+    )
+    assert reloaded.status_code == 200
+    reloaded_data = reloaded.json()
+    assert reloaded_data["saved_summary"]["practiced_lines"] == 1
+    assert reloaded_data["lines"][0]["line_key"] == second_line["line_key"]
+    assert reloaded_data["lines"][1]["line_key"] == first_line["line_key"]
+    assert reloaded_data["lines"][1]["progress_status"] == "learning"
+    assert reloaded_data["lines"][1]["clean_completions_count"] == 1
+
+    # Two more clean completions graduate the line to 'mastered' (3-solve mastery)
+    c2 = client.post(
+        "/api/overview/repertoire-drill/complete",
+        json={
+            "color": "white",
+            "mode": "line",
+            "line_key": first_line["line_key"],
+            "clean": True,
+        },
+    )
+    assert c2.status_code == 200 and c2.json()["status"] == "review"
+    c3 = client.post(
+        "/api/overview/repertoire-drill/complete",
+        json={
+            "color": "white",
+            "mode": "line",
+            "line_key": first_line["line_key"],
+            "clean": True,
+        },
+    )
+    assert c3.status_code == 200
+    assert c3.json()["status"] == "mastered"
+    assert c3.json()["saved_summary"]["mastered_lines"] == 1

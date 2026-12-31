@@ -1704,6 +1704,7 @@ class TrainingSummaryRead(BaseModel):
     learning_count: int = 0
     review_count: int = 0
     mastered_count: int = 0
+    practiced_count: int = 0
     practiced_today_count: int = 0
     daily_goal: int = 10
     daily_goal_target: int = 10
@@ -1756,6 +1757,8 @@ class TrainingDrillCardRead(BaseModel):
     interval_days: int
     repetitions: int
     attempts_count: int
+    clean_solves_count: int = 0
+    last_practiced_at: datetime | None = None
     opponent_username: str
     game_played_at: datetime
     opening_name: str | None = None
@@ -2116,6 +2119,7 @@ class TablebaseLookupResponse(BaseModel):
 
 
 RepertoireDrillModeLiteral = Literal["line", "leaks"]
+RepertoireDrillProgressStatusLiteral = Literal["new", "learning", "review", "mastered"]
 
 
 class RepertoireDrillStep(BaseModel):
@@ -2136,6 +2140,7 @@ class RepertoireDrillStep(BaseModel):
 
 class RepertoireDrillLine(BaseModel):
     id: str
+    line_key: str = ""
     title: str
     opening_name: str | None = None
     eco_code: str | None = None
@@ -2143,6 +2148,17 @@ class RepertoireDrillLine(BaseModel):
     setup_moves_uci: list[str] = Field(default_factory=list)
     setup_moves_san: list[str] = Field(default_factory=list)
     steps: list[RepertoireDrillStep] = Field(default_factory=list)
+    progress_status: RepertoireDrillProgressStatusLiteral = "new"
+    attempts_count: int = 0
+    clean_completions_count: int = 0
+    due_at: datetime | None = None
+    last_practiced_at: datetime | None = None
+
+
+class RepertoireDrillSavedSummary(BaseModel):
+    practiced_lines: int = 0
+    mastered_lines: int = 0
+    due_lines: int = 0
 
 
 class RepertoireDrillResponse(BaseModel):
@@ -2153,7 +2169,30 @@ class RepertoireDrillResponse(BaseModel):
     rated: RatedScope = "rated_only"
     recency: RepertoireRecencyFilter = "all"
     total_matching_games: int = 0
+    saved_summary: RepertoireDrillSavedSummary = Field(
+        default_factory=RepertoireDrillSavedSummary
+    )
     lines: list[RepertoireDrillLine] = Field(default_factory=list)
+
+
+class RepertoireDrillCompleteRequest(BaseModel):
+    color: Literal["white", "black"]
+    mode: RepertoireDrillModeLiteral = "line"
+    line_key: str = Field(..., min_length=4, max_length=255)
+    opening_name: str | None = Field(default=None, max_length=255)
+    clean: bool = True
+
+
+class RepertoireDrillCompleteResponse(BaseModel):
+    line_key: str
+    status: Literal["learning", "review", "mastered"]
+    attempts_count: int
+    clean_completions_count: int
+    repetitions: int
+    interval_days: int
+    due_at: datetime
+    last_practiced_at: datetime
+    saved_summary: RepertoireDrillSavedSummary
 
 
 # ---------------------------------------------------------------------------

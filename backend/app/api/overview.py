@@ -19,6 +19,7 @@ from app.analytics.repertoire_tree import (
     InvalidRepertoirePathError,
     build_repertoire_drill,
     get_repertoire_tree,
+    record_repertoire_drill_completion,
 )
 from app.analytics.weekly_digest import build_weekly_digest
 from app.api import get_current_user, get_db_session
@@ -30,6 +31,8 @@ from app.schemas import (
     OverviewResponse,
     PlatformFilter,
     RatedScope,
+    RepertoireDrillCompleteRequest,
+    RepertoireDrillCompleteResponse,
     RepertoireDrillModeLiteral,
     RepertoireDrillResponse,
     RepertoireRecencyFilter,
@@ -177,6 +180,24 @@ def read_repertoire_drill(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
+
+
+@router.post("/repertoire-drill/complete", response_model=RepertoireDrillCompleteResponse)
+def complete_repertoire_drill(
+    payload: RepertoireDrillCompleteRequest,
+    db: Session = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> RepertoireDrillCompleteResponse:
+    """Persist spaced-repetition progress when a Repertoire Trainer line or leak finishes."""
+    return record_repertoire_drill_completion(
+        db,
+        user_id=user.id,
+        color=payload.color,
+        mode=payload.mode,
+        line_key=payload.line_key,
+        opening_name=payload.opening_name,
+        clean=payload.clean,
+    )
 
 
 @router.get("/next-steps", response_model=CoachNextStepsResponse)
