@@ -30,11 +30,24 @@
   }
 
   select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
     appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238E887E' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 8px center;
     padding-right: 26px;
+    line-height: 1.35;
+    vertical-align: middle;
+  }
+
+  /* Chromium 135+ Customizable Select renders a native ::picker-icon even with appearance: none */
+  select::picker-icon {
+    display: none;
+  }
+
+  select::-ms-expand {
+    display: none;
   }
 
   select option {

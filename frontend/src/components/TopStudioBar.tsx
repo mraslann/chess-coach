@@ -294,9 +294,9 @@ export const TopStudioBar = memo(function TopStudioBar({
   return (
     <>
       <header className="sticky top-0 z-30 shrink-0 bg-[#161513] border-b border-[#272420] pt-[env(safe-area-inset-top,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] select-none">
-        <div className="h-[52px] px-2.5 sm:px-5 flex items-center justify-between gap-1.5 sm:gap-3">
-        {/* Left: Sightline Knight Brand Mark + Four-Tab Nav + Games Rail Toggle (Games tab only) */}
-        <div className="flex items-center gap-1.5 sm:gap-4 min-w-0">
+        <div className="h-[52px] px-2 sm:px-5 flex items-center justify-between gap-1 sm:gap-3">
+        {/* Left: Sightline Knight Brand Mark + Five-Tab Nav + Games Rail Toggle (Games tab only) */}
+        <div className="flex items-center gap-1 sm:gap-4 min-w-0">
           <button
             type="button"
             onClick={onBrandClick}
@@ -313,11 +313,10 @@ export const TopStudioBar = memo(function TopStudioBar({
             >
               {(
                 [
-                  ["overview", "Overview"],
+                  ["coach", "Coach"],
+                  ["practice", "Practice"],
                   ["games", "Games"],
-                  ["study", "Study"],
-                  ["train", "Train"],
-                  ["analyze", "Analyze"],
+                  ["insights", "Insights"],
                 ] as const
               ).map(([tabKey, label]) => {
                 const isActive = activeTab === tabKey;
@@ -328,7 +327,7 @@ export const TopStudioBar = memo(function TopStudioBar({
                     data-tour-target={`tab-${tabKey}`}
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => onSelectTab(tabKey)}
-                    className={`relative h-full px-1.5 sm:px-3 text-[12.5px] font-semibold transition-colors flex items-center whitespace-nowrap cursor-pointer ${
+                    className={`relative h-full px-2 sm:px-3 text-[12.5px] font-semibold transition-colors flex items-center whitespace-nowrap cursor-pointer ${
                       isActive
                         ? "text-[#EFECE6]"
                         : "text-[#8E887E] hover:text-[#D6D1C7]"
@@ -338,7 +337,7 @@ export const TopStudioBar = memo(function TopStudioBar({
                     {isActive && (
                       <span
                         aria-hidden="true"
-                        className="absolute left-1 right-1 sm:left-2.5 sm:right-2.5 bottom-0 h-[2px] bg-[#C89B54]"
+                        className="absolute left-1.5 right-1.5 sm:left-2.5 sm:right-2.5 bottom-0 h-[2px] bg-[#C89B54]"
                       />
                     )}
                   </button>

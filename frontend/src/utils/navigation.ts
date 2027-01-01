@@ -11,6 +11,8 @@ export type OverviewSectionTab =
   | "habits"
   | "coach";
 
+export type PracticeModeTab = "drills" | "openings" | "guides" | "board";
+
 export type StudyPhaseTab =
   | "all"
   | "openings"
@@ -26,6 +28,13 @@ const VALID_SECTIONS = new Set<OverviewSectionTab>([
   "performance",
   "habits",
   "coach",
+]);
+
+const VALID_PRACTICE_MODES = new Set<PracticeModeTab>([
+  "drills",
+  "openings",
+  "guides",
+  "board",
 ]);
 
 const VALID_STUDY_PHASES = new Set<StudyPhaseTab>([
@@ -71,6 +80,7 @@ export function apiCategoryToStudyPhase(category: string): StudyPhaseTab {
 export interface AppNavState {
   tab: WorkspaceTab;
   section: OverviewSectionTab;
+  practiceMode?: PracticeModeTab;
   gameId: number | null;
   gamePly?: number | null;
   mobileView: "list" | "board";
@@ -83,8 +93,9 @@ export interface AppNavState {
 }
 
 export const DEFAULT_APP_NAV_STATE: AppNavState = {
-  tab: "overview",
+  tab: "coach",
   section: "summary",
+  practiceMode: "drills",
   gameId: null,
   gamePly: null,
   mobileView: "list",
@@ -95,6 +106,14 @@ export const DEFAULT_APP_NAV_STATE: AppNavState = {
   trainCategory: "all",
   trainTheme: null,
 };
+
+function parsePracticeMode(
+  raw: string | null | undefined
+): PracticeModeTab | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().toLowerCase() as PracticeModeTab;
+  return VALID_PRACTICE_MODES.has(cleaned) ? cleaned : null;
+}
 
 function parseStudyPhase(raw: string | null | undefined): StudyPhaseTab | null {
   if (!raw) return null;
@@ -126,6 +145,91 @@ function parseTrainTheme(raw: string | null | undefined): string | null {
   return VALID_TRAIN_THEME_RE.test(cleaned) ? cleaned : null;
 }
 
+function normalizeTabAndPracticeMode(
+  rawTab: string | null,
+  rawSection: string | null,
+  rawMode: string | null,
+  rawTrainMode: string | null,
+  stateObj: Partial<AppNavState> | null
+): { tab: WorkspaceTab; practiceMode: PracticeModeTab } {
+  const explicitMode = parsePracticeMode(rawMode);
+
+  // Canonical 4-tab values: Coach | Practice | Games | Insights
+  if (rawTab === "coach" || rawTab === "today") {
+    return { tab: "coach", practiceMode: explicitMode ?? "drills" };
+  }
+  if (rawTab === "games") {
+    return { tab: "games", practiceMode: explicitMode ?? "drills" };
+  }
+  if (rawTab === "insights") {
+    if (rawSection === "coach") {
+      return { tab: "coach", practiceMode: "drills" };
+    }
+    return { tab: "insights", practiceMode: explicitMode ?? "drills" };
+  }
+  if (rawTab === "practice") {
+    return {
+      tab: "practice",
+      practiceMode:
+        explicitMode ?? parsePracticeMode(stateObj?.practiceMode) ?? "drills",
+    };
+  }
+
+  // Backward-compatible legacy query parameters
+  if (rawTab === "overview") {
+    if (rawSection === "coach") {
+      return { tab: "coach", practiceMode: "drills" };
+    }
+    return { tab: "insights", practiceMode: "drills" };
+  }
+  if (rawTab === "train") {
+    return {
+      tab: "practice",
+      practiceMode: rawTrainMode === "lab" ? "board" : "drills",
+    };
+  }
+  if (rawTab === "study") {
+    return { tab: "practice", practiceMode: "guides" };
+  }
+  if (rawTab === "analyze") {
+    return { tab: "practice", practiceMode: "board" };
+  }
+
+  // Fallback to history.state if valid, else default to `coach`
+  const stateTab = stateObj?.tab as string | undefined;
+  if (stateTab === "today") {
+    return { tab: "coach", practiceMode: "drills" };
+  }
+  if (
+    stateTab === "coach" ||
+    stateTab === "games" ||
+    stateTab === "practice" ||
+    stateTab === "insights"
+  ) {
+    return {
+      tab: stateTab,
+      practiceMode: parsePracticeMode(stateObj?.practiceMode) ?? "drills",
+    };
+  }
+  if (stateTab === "overview") {
+    return { tab: "insights", practiceMode: "drills" };
+  }
+  if (stateTab === "study") {
+    return { tab: "practice", practiceMode: "guides" };
+  }
+  if (stateTab === "analyze") {
+    return { tab: "practice", practiceMode: "board" };
+  }
+  if (stateTab === "train") {
+    return {
+      tab: "practice",
+      practiceMode: stateObj?.trainMode === "lab" ? "board" : "drills",
+    };
+  }
+
+  return { tab: "coach", practiceMode: "drills" };
+}
+
 export function parseNavStateFromLocation(
   search: string,
   historyState?: unknown
@@ -133,6 +237,7 @@ export function parseNavStateFromLocation(
   const params = new URLSearchParams(search);
   const rawTab = params.get("tab");
   const rawSection = params.get("section");
+  const rawMode = params.get("mode");
   const rawGame = params.get("game");
   const rawPly = params.get("ply");
   const rawView = params.get("view");
@@ -147,29 +252,22 @@ export function parseNavStateFromLocation(
       ? (historyState as Partial<AppNavState>)
       : null;
 
-  const tab: WorkspaceTab =
-    rawTab === "games" ||
-    rawTab === "overview" ||
-    rawTab === "study" ||
-    rawTab === "train" ||
-    rawTab === "analyze"
-      ? rawTab === "train" && rawTrainMode === "lab"
-        ? "analyze"
-        : rawTab
-      : stateObj?.tab === "games" ||
-          stateObj?.tab === "overview" ||
-          stateObj?.tab === "study" ||
-          stateObj?.tab === "train" ||
-          stateObj?.tab === "analyze"
-        ? stateObj.tab
-        : "overview";
+  const { tab, practiceMode } = normalizeTabAndPracticeMode(
+    rawTab,
+    rawSection,
+    rawMode,
+    rawTrainMode,
+    stateObj
+  );
 
-  const section: OverviewSectionTab =
+  const rawResolvedSection: OverviewSectionTab =
     rawSection && VALID_SECTIONS.has(rawSection as OverviewSectionTab)
       ? (rawSection as OverviewSectionTab)
       : stateObj?.section && VALID_SECTIONS.has(stateObj.section)
         ? stateObj.section
         : "summary";
+  const section: OverviewSectionTab =
+    rawResolvedSection === "coach" ? "summary" : rawResolvedSection;
 
   let gameId: number | null = null;
   if (rawGame !== null && /^\d+$/.test(rawGame)) {
@@ -216,29 +314,29 @@ export function parseNavStateFromLocation(
 
   const studyGuide: string | null =
     parseStudyGuideSlug(rawGuide) ??
-    (tab === "study" ? parseStudyGuideSlug(stateObj?.studyGuide) : null);
+    (tab === "practice" && practiceMode === "guides"
+      ? parseStudyGuideSlug(stateObj?.studyGuide)
+      : null);
 
-  const trainMode: TrainModeTab =
-    rawTrainMode === "lab"
-      ? "lab"
-      : rawTrainMode === "drills"
-        ? "drills"
-        : tab === "train" && stateObj?.trainMode === "lab"
-          ? "lab"
-          : "drills";
+  const trainMode: TrainModeTab = practiceMode === "board" ? "lab" : "drills";
 
   const trainCategory: TrainingCategoryFilter =
     parseTrainCategory(rawCategory) ??
-    (tab === "train" ? parseTrainCategory(stateObj?.trainCategory) : null) ??
+    (tab === "practice" && practiceMode === "drills"
+      ? parseTrainCategory(stateObj?.trainCategory)
+      : null) ??
     "all";
 
   const trainTheme: string | null =
     parseTrainTheme(rawTheme) ??
-    (tab === "train" ? parseTrainTheme(stateObj?.trainTheme) : null);
+    (tab === "practice" && practiceMode === "drills"
+      ? parseTrainTheme(stateObj?.trainTheme)
+      : null);
 
   return {
     tab,
     section,
+    practiceMode,
     gameId,
     gamePly,
     mobileView,
@@ -253,28 +351,34 @@ export function parseNavStateFromLocation(
 
 export function buildUrlForNavState(state: AppNavState): string {
   const params = new URLSearchParams();
-  if (state.tab === "overview") {
-    if (state.section !== "summary") {
-      params.set("tab", "overview");
+  if (state.tab === "coach") {
+    return "/";
+  }
+  if (state.tab === "insights") {
+    params.set("tab", "insights");
+    if (state.section !== "summary" && state.section !== "coach") {
       params.set("section", state.section);
     }
-  } else if (state.tab === "study") {
-    params.set("tab", "study");
-    if (state.studyPhase && state.studyPhase !== "all") {
-      params.set("phase", state.studyPhase);
+  } else if (state.tab === "practice") {
+    params.set("tab", "practice");
+    const mode = state.practiceMode ?? "drills";
+    if (mode !== "drills") {
+      params.set("mode", mode);
     }
-    if (state.studyGuide) {
-      params.set("guide", state.studyGuide);
-    }
-  } else if (state.tab === "analyze") {
-    params.set("tab", "analyze");
-  } else if (state.tab === "train") {
-    params.set("tab", "train");
-    if (state.trainCategory && state.trainCategory !== "all") {
-      params.set("category", state.trainCategory);
-    }
-    if (state.trainTheme) {
-      params.set("theme", state.trainTheme);
+    if (mode === "drills") {
+      if (state.trainCategory && state.trainCategory !== "all") {
+        params.set("category", state.trainCategory);
+      }
+      if (state.trainTheme) {
+        params.set("theme", state.trainTheme);
+      }
+    } else if (mode === "guides") {
+      if (state.studyPhase && state.studyPhase !== "all") {
+        params.set("phase", state.studyPhase);
+      }
+      if (state.studyGuide) {
+        params.set("guide", state.studyGuide);
+      }
     }
   } else {
     params.set("tab", "games");
@@ -296,6 +400,7 @@ export function isSameNavLocation(a: AppNavState, b: AppNavState): boolean {
   return (
     a.tab === b.tab &&
     a.section === b.section &&
+    (a.practiceMode ?? "drills") === (b.practiceMode ?? "drills") &&
     a.gameId === b.gameId &&
     (a.gamePly ?? null) === (b.gamePly ?? null) &&
     a.mobileView === b.mobileView &&

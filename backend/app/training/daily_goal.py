@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from app.analytics.partitioning import ensure_utc
 from app.models import TrainingAttempt
 
-# Calm, achievable daily drill target (intentional default without a settings screen).
-DEFAULT_DAILY_DRILL_GOAL = 10
+# Calm, achievable daily drill target (unified with Coach's daily 5-drill step).
+DEFAULT_DAILY_DRILL_GOAL = 5
 
 
 def resolve_local_day_bounds(

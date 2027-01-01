@@ -12,6 +12,7 @@ from app.analysis.scoring import mover_had_forced_mate, win_prob_for_side
 from app.coaching.step_visualizer import build_step_visuals
 from app.engine.interactive_evaluator import InteractivePositionEvaluator, detect_terminal_reason
 from app.schemas import BoardVisualShapeRead, GradeVerdictLiteral, GradingSourceLiteral
+from app.training.explainer import explain_correct_move, explain_incorrect_move
 
 SOLVED_WP_TOLERANCE = 4.0
 PLAYABLE_WP_TOLERANCE = 8.0
@@ -43,6 +44,8 @@ class GradeOutcome:
     best_move_san: str | None
     played_game_uci: str | None
     played_game_san: str | None
+    refutation_move_uci: str | None
+    refutation_move_san: str | None
     best_line_san: list[str]
     visual_shapes: list[BoardVisualShapeRead]
     sparring_start_fen: str | None
@@ -124,8 +127,9 @@ def _build_sparring_start(
 def _lookup_stored_pv_move(
     top_pvs: list[dict[str, Any]] | None,
     candidate_uci: str,
-) -> tuple[float, int | None] | None:
-    """Return `(eval_win_prob_white, eval_mate)` if candidate_uci is in persisted top_pvs."""
+    board_after_cand: chess.Board,
+) -> tuple[float, int | None, str | None] | None:
+    """Return `(eval_win_prob_white, eval_mate, opp_reply_uci)` if candidate is in top_pvs."""
     if not top_pvs:
         return None
     for pv in top_pvs:
@@ -136,7 +140,18 @@ def _lookup_stored_pv_move(
             if isinstance(wp, (int, float)):
                 raw_mate = pv.get("eval_mate")
                 mate_val = int(raw_mate) if isinstance(raw_mate, int) else None
-                return float(wp), mate_val
+                opp_reply_uci: str | None = None
+                san_line = pv.get("san_line")
+                if isinstance(san_line, list) and len(san_line) >= 2 and isinstance(
+                    san_line[1], str
+                ):
+                    try:
+                        opp_mv = board_after_cand.parse_san(san_line[1].strip())
+                        if opp_mv in board_after_cand.legal_moves:
+                            opp_reply_uci = opp_mv.uci()
+                    except ValueError:
+                        opp_reply_uci = None
+                return float(wp), mate_val, opp_reply_uci
     return None
 
 
@@ -205,7 +220,7 @@ async def grade_candidate_move(
     # Action 1: Explicit reveal
     # ------------------------------------------------------------------
     if action == "reveal":
-        shapes, caption = _build_reveal_visuals(
+        shapes, raw_caption = _build_reveal_visuals(
             fen_before=fen_before,
             best_move_uci=best_uci_clean,
             best_move_san=best_move_san,
@@ -213,6 +228,24 @@ async def grade_candidate_move(
             refutation_uci=None if is_step_two else refutation_uci,
             include_blunder_arrows=not is_step_two,
         )
+        try:
+            best_mv_obj = chess.Move.from_uci(best_uci_clean)
+            caption = (
+                explain_correct_move(
+                    board_before=board_before,
+                    winning_move=best_mv_obj,
+                    best_line_san=list(best_line_san),
+                    eval_mate_before=effective_mate_before,
+                    played_game_uci=None if is_step_two else played_uci_clean,
+                    played_game_san=None if is_step_two else played_game_san,
+                    game_refutation_uci=None if is_step_two else refutation_uci,
+                    fallback_caption=raw_caption,
+                )
+                if best_mv_obj in board_before.legal_moves
+                else raw_caption
+            )
+        except ValueError:
+            caption = raw_caption
         spar_fen, spar_wp = _build_sparring_start(
             board_before=board_before,
             move_uci=best_uci_clean,
@@ -234,6 +267,8 @@ async def grade_candidate_move(
             best_move_san=best_move_san,
             played_game_uci=None if is_step_two else played_uci_clean,
             played_game_san=None if is_step_two else played_game_san,
+            refutation_move_uci=None,
+            refutation_move_san=None,
             best_line_san=list(best_line_san),
             visual_shapes=shapes,
             sparring_start_fen=spar_fen,
@@ -296,6 +331,8 @@ async def grade_candidate_move(
             best_move_san=best_move_san,
             played_game_uci=None if is_step_two else played_uci_clean,
             played_game_san=None if is_step_two else played_game_san,
+            refutation_move_uci=None,
+            refutation_move_san=None,
             best_line_san=list(best_line_san),
             visual_shapes=shapes,
             sparring_start_fen=spar_fen,
@@ -308,6 +345,9 @@ async def grade_candidate_move(
     grading_source: GradingSourceLiteral
     cand_wp_mover: float
     cand_eval_mate: int | None = None
+    cand_refutation_uci: str | None = (
+        refutation_uci if repeated_blunder and refutation_uci else None
+    )
     is_exact_best = cleaned_cand == best_uci_clean
 
     if board_after.is_checkmate():
@@ -322,11 +362,15 @@ async def grade_candidate_move(
         loss_vs_best = 0.0
     else:
         pv_hit = (
-            _lookup_stored_pv_move(top_pvs, cleaned_cand) if allow_stored_pv_fast_path else None
+            _lookup_stored_pv_move(top_pvs, cleaned_cand, board_after)
+            if allow_stored_pv_fast_path
+            else None
         )
         if pv_hit is not None:
             grading_source = "stored_multipv"
-            pv_wp_white, cand_eval_mate = pv_hit
+            pv_wp_white, cand_eval_mate, pv_opp_reply = pv_hit
+            if pv_opp_reply and not cand_refutation_uci:
+                cand_refutation_uci = pv_opp_reply
             cand_wp_mover = win_prob_for_side(pv_wp_white, side_to_move)
             loss_vs_best = max(0.0, best_wp_mover - cand_wp_mover)
         else:
@@ -354,6 +398,8 @@ async def grade_candidate_move(
 
             cand_wp_mover = win_prob_for_side(eval_res.eval_win_prob_white, side_to_move)
             cand_eval_mate = eval_res.eval_mate
+            if eval_res.top_pvs and eval_res.top_pvs[0].move_uci:
+                cand_refutation_uci = eval_res.top_pvs[0].move_uci
 
             # On step_index == 1, measure against live eval of best_move_uci on next_step_fen
             # so step-0 vs step-1 depth differences never falsely penalize a strong move-2 fix
@@ -424,13 +470,23 @@ async def grade_candidate_move(
     # Build Resolved vs. Strict Zero-Spoiler Unresolved Response (P1-1)
     # ------------------------------------------------------------------
     if verdict == "solved":
-        shapes, caption = _build_reveal_visuals(
+        shapes, raw_caption = _build_reveal_visuals(
             fen_before=fen_before,
             best_move_uci=best_uci_clean,
             best_move_san=best_move_san,
             played_game_uci=None if is_step_two else played_uci_clean,
             refutation_uci=None if is_step_two else refutation_uci,
             include_blunder_arrows=not is_step_two,
+        )
+        concrete_reason = explain_correct_move(
+            board_before=board_before,
+            winning_move=cand_move,
+            best_line_san=list(best_line_san),
+            eval_mate_before=effective_mate_before,
+            played_game_uci=None if is_step_two else played_uci_clean,
+            played_game_san=None if is_step_two else played_game_san,
+            game_refutation_uci=None if is_step_two else refutation_uci,
+            fallback_caption=raw_caption,
         )
         spar_fen, spar_wp = _build_sparring_start(
             board_before=board_before,
@@ -443,12 +499,9 @@ async def grade_candidate_move(
             else f"Strong fix ({cand_san})"
         )
         body = (
-            caption
+            concrete_reason
             if is_exact_best or board_after.is_checkmate()
-            else (
-                f"{cand_san} keeps virtually the full advantage. "
-                f"Top engine line: {best_move_san} — {caption}"
-            )
+            else f"{concrete_reason} (Engine's top choice was {best_move_san}.)"
         )
         return GradeOutcome(
             verdict="solved",
@@ -466,6 +519,8 @@ async def grade_candidate_move(
             best_move_san=best_move_san,
             played_game_uci=None if is_step_two else played_uci_clean,
             played_game_san=None if is_step_two else played_game_san,
+            refutation_move_uci=None,
+            refutation_move_san=None,
             best_line_san=list(best_line_san),
             visual_shapes=shapes,
             sparring_start_fen=spar_fen,
@@ -497,24 +552,29 @@ async def grade_candidate_move(
             best_move_san=None,
             played_game_uci=None,
             played_game_san=None,
+            refutation_move_uci=None,
+            refutation_move_san=None,
             best_line_san=[],
             visual_shapes=[],
             sparring_start_fen=None,
             sparring_start_wp_player=None,
         )
 
-    # Missed attempt
-    if attempt_number <= 1:
-        if repeated_blunder:
-            nudge_text = (
-                f"That is the same move ({cand_san}) you played in the game — try a different idea."
-            )
-        elif mate_nudge:
-            nudge_text = mate_nudge
-        else:
-            nudge_text = f"{cand_san} still allows trouble. {theme_cue}"
+    # Missed attempt: explain concrete reason why candidate move fails
+    miss_explanation, ref_uci_valid, ref_san_valid = explain_incorrect_move(
+        board_before=board_before,
+        cand_move=cand_move,
+        refutation_uci=cand_refutation_uci,
+        opp_eval_mate=cand_eval_mate,
+        loss_vs_best_wp=loss_rounded,
+        repeated_blunder=repeated_blunder,
+        had_mate_in_1=had_mate_in_1 and not board_after.is_checkmate(),
+        had_mate_in_2=had_mate_in_2 and not retains_forced_mate,
+        theme_cue=theme_cue,
+    )
 
-        # Strict zero-spoiler 1st miss (P1-1)
+    if attempt_number <= 1:
+        # Strict zero-spoiler 1st miss (P1-1): never leaks best_move_*, ONLY opponent refutation
         return GradeOutcome(
             verdict="missed",
             resolved=False,
@@ -524,21 +584,23 @@ async def grade_candidate_move(
             candidate_san=cand_san,
             loss_vs_best_wp=loss_rounded,
             grading_source=grading_source,
-            feedback_title="Not quite · Try another idea",
-            feedback_body=nudge_text,
-            nudge=nudge_text,
+            feedback_title=f"Incorrect · {cand_san}",
+            feedback_body=miss_explanation,
+            nudge=miss_explanation,
             best_move_uci=None,
             best_move_san=None,
             played_game_uci=None,
             played_game_san=None,
+            refutation_move_uci=ref_uci_valid,
+            refutation_move_san=ref_san_valid,
             best_line_san=[],
             visual_shapes=[],
             sparring_start_fen=None,
             sparring_start_wp_player=None,
         )
 
-    # 2nd+ miss -> resolve & reveal answer with visual arrows + plain-English explanation
-    shapes, caption = _build_reveal_visuals(
+    # 2nd+ miss -> resolve & reveal answer with visual arrows + concrete explanation
+    shapes, raw_caption = _build_reveal_visuals(
         fen_before=fen_before,
         best_move_uci=best_uci_clean,
         best_move_san=best_move_san,
@@ -546,6 +608,26 @@ async def grade_candidate_move(
         refutation_uci=None if is_step_two else refutation_uci,
         include_blunder_arrows=not is_step_two,
     )
+    try:
+        best_mv_obj = chess.Move.from_uci(best_uci_clean)
+        why_best = (
+            explain_correct_move(
+                board_before=board_before,
+                winning_move=best_mv_obj,
+                best_line_san=list(best_line_san),
+                eval_mate_before=effective_mate_before,
+                played_game_uci=None if is_step_two else played_uci_clean,
+                played_game_san=None if is_step_two else played_game_san,
+                game_refutation_uci=None if is_step_two else refutation_uci,
+                fallback_caption=raw_caption,
+            )
+            if best_mv_obj in board_before.legal_moves
+            else raw_caption
+        )
+    except ValueError:
+        why_best = raw_caption
+
+    combined_body = f"{miss_explanation} Instead, {why_best}"
     spar_fen, spar_wp = _build_sparring_start(
         board_before=board_before,
         move_uci=best_uci_clean,
@@ -561,12 +643,14 @@ async def grade_candidate_move(
         loss_vs_best_wp=loss_rounded,
         grading_source=grading_source,
         feedback_title=f"Best move was {best_move_san}",
-        feedback_body=caption,
+        feedback_body=combined_body,
         nudge=None,
         best_move_uci=best_uci_clean,
         best_move_san=best_move_san,
         played_game_uci=None if is_step_two else played_uci_clean,
         played_game_san=None if is_step_two else played_game_san,
+        refutation_move_uci=ref_uci_valid,
+        refutation_move_san=ref_san_valid,
         best_line_san=list(best_line_san),
         visual_shapes=shapes,
         sparring_start_fen=spar_fen,

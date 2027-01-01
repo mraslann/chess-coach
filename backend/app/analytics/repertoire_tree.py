@@ -41,6 +41,7 @@ from app.schemas import (
     RepertoireTreeResponse,
     TimeClassFilter,
 )
+from app.training.explainer import explain_correct_move
 from app.training.scheduler import compute_sm2_update
 
 MAX_REPERTOIRE_PLY = 24  # 12 full moves per side
@@ -860,13 +861,22 @@ def _pick_player_drill_step(
 
     target_uci, target_san = acceptable_pairs[0]
     note: str | None = None
-    if avoid_san is not None and avoid_games is not None:
-        wp_text = f" (−{avoid_avg_wp_loss:.1f}% wp)" if avoid_avg_wp_loss is not None else ""
-        note = (
-            f"Recurring leak: you played {avoid_san} in {avoid_games} games{wp_text}. "
-            f"Try {target_san}."
-        )
-    else:
+    try:
+        target_mv = chess.Move.from_uci(target_uci)
+        if target_mv in board.legal_moves:
+            note = explain_correct_move(
+                board_before=board,
+                winning_move=target_mv,
+                best_line_san=[target_san],
+                eval_mate_before=None,
+                played_game_uci=avoid_uci,
+                played_game_san=avoid_san,
+                game_refutation_uci=None,
+                fallback_caption="",
+            )
+    except ValueError:
+        note = None
+    if not note:
         played = pos_agg.moves.get(target_uci)
         if played is not None:
             score_pct = round(((played.wins + 0.5 * played.draws) / played.games) * 100.0)
@@ -1156,13 +1166,31 @@ def build_repertoire_drill(
                         note=f"Opponent plays {opp_san}",
                     )
                 )
+            target_move_uci, target_move_san = acceptable_pairs[0]
+            leak_reason: str | None = None
+            try:
+                target_mv = chess.Move.from_uci(target_move_uci)
+                if target_mv in leak_board.legal_moves:
+                    leak_reason = explain_correct_move(
+                        board_before=leak_board,
+                        winning_move=target_mv,
+                        best_line_san=[target_move_san],
+                        eval_mate_before=None,
+                        played_game_uci=leak.played_uci,
+                        played_game_san=leak.played_san,
+                        game_refutation_uci=None,
+                        fallback_caption="",
+                    )
+            except ValueError:
+                leak_reason = None
+
             steps.append(
                 RepertoireDrillStep(
                     ply=len(leak.path_uci) + 1,
                     fen_before=leak_board.fen(),
                     actor="player",
-                    move_uci=acceptable_pairs[0][0],
-                    move_san=acceptable_pairs[0][1],
+                    move_uci=target_move_uci,
+                    move_san=target_move_san,
                     acceptable_ucis=[u for u, _ in acceptable_pairs],
                     acceptable_sans=[s for _, s in acceptable_pairs],
                     avoid_uci=leak.played_uci,
@@ -1170,10 +1198,8 @@ def build_repertoire_drill(
                     avoid_games=leak.games,
                     avoid_avg_wp_loss=leak.avg_win_prob_loss,
                     games_count=leak.games,
-                    note=(
-                        f"You played {leak.played_san} in {leak.games} games "
-                        f"(−{leak.avg_win_prob_loss:.1f}% wp). Find {acceptable_pairs[0][1]}."
-                    ),
+                    note=leak_reason
+                    or f"{target_move_san} is a stronger continuation than {leak.played_san}.",
                 )
             )
             title = (

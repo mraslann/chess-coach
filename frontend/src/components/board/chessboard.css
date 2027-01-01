@@ -15,9 +15,9 @@
 }
 
 .cc-board cg-container {
+  position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  margin: auto;
 }
 
 /* Bespoke warm birch (#DFD5C5) and oiled walnut (#8C6F55) 8x8 board */

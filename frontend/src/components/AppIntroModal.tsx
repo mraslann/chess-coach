@@ -33,46 +33,32 @@ interface FloatingTourStep {
 
 const TOUR_STEPS: FloatingTourStep[] = [
   {
-    target: "tab-overview",
+    target: "tab-coach",
     placement: "bottom",
-    title: "Overview",
-    body: "Your command center — track rating momentum, recurring habits, your Opening Repertoire Tree, and Coach's Next Steps based on your latest games.",
-    tip: "Start here whenever you open Chess Study Room to see where to focus.",
+    title: "Coach",
+    body: "Start here every visit. Your 3-step daily plan tells you exactly what to review, drill, and fix next — with your AI Coach right below if you want to ask anything.",
+    tip: "Finish the 3 steps in about 10 minutes — no guessing where to click.",
+  },
+  {
+    target: "tab-practice",
+    placement: "bottom",
+    title: "Practice",
+    body: "All hands-on training in one place: mistake drills from your games, opening leak trainer, interactive study guides, and a free analysis board.",
+    tip: "Come here anytime you want to keep training beyond today's plan.",
   },
   {
     target: "tab-games",
     placement: "bottom",
     title: "Games",
-    body: "Deep move-by-move review with live Stockfish MultiPV lines, 7-piece Syzygy endgame tablebases, and interactive 'what if?' variations.",
-    tip: "Drag pieces on any move to test ideas against the engine.",
+    body: "Review any game move by move with Stockfish, test what-if ideas on the board, quiz yourself on your mistakes, or ask the coach about a specific move.",
+    tip: "Use Quiz me to replay your blunders without spoilers.",
   },
   {
-    target: "tab-study",
+    target: "tab-insights",
     placement: "bottom",
-    title: "Study",
-    body: "Interactive lessons calibrated to your level — tactics, middlegame plans, endgame playbooks, and opening guides tied to your archive.",
-    tip: "Walk through key ideas directly on the study board.",
-  },
-  {
-    target: "tab-train",
-    placement: "bottom",
-    title: "Train",
-    body: "Spaced-repetition mistake drills harvested straight from your own analyzed blunders, plus live tracking to verify real improvement.",
-    tip: "You can also drill opening leaks inside Overview → Openings → Repertoire Tree.",
-  },
-  {
-    target: "tab-analyze",
-    placement: "bottom",
-    title: "Analyze",
-    body: "Your scratchboard — visually set up any custom position, paste FEN/PGN lines, inspect Syzygy tablebases, or practice playing out a position vs. Stockfish.",
-    tip: "Click Set up position to place pieces visually.",
-  },
-  {
-    target: "ask-coach",
-    placement: "top",
-    title: "Ask Coach",
-    body: "Always one click away on every screen. Ask about the exact board position in front of you, or ask what to work on next for 1-click links into the app.",
-    tip: "Reopen this tour anytime from your account menu → App guide.",
+    title: "Insights",
+    body: "Check your rating trend, opening stats, recurring habits, and endgame performance whenever you want the big picture.",
+    tip: "Reopen this guide anytime from your account menu → App guide.",
   },
 ];
 

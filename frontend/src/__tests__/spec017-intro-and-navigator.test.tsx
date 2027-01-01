@@ -82,7 +82,7 @@ describe("Spec 017 — Newcomer App Intro & Trend-Driven Coach Navigation", () =
           active_sync: false,
           latest_sync_run: null,
         },
-        activeTab: "overview",
+        activeTab: "coach",
         onSelectTab: () => {},
         latestSync: null,
         health: null,
@@ -102,16 +102,15 @@ describe("Spec 017 — Newcomer App Intro & Trend-Driven Coach Navigation", () =
       })
     );
     expect(html).toContain("Demo");
-    expect(html).toContain('data-tour-target="tab-overview"');
+    expect(html).toContain('data-tour-target="tab-coach"');
+    expect(html).toContain('data-tour-target="tab-practice"');
     expect(html).toContain('data-tour-target="tab-games"');
-    expect(html).toContain('data-tour-target="tab-study"');
-    expect(html).toContain('data-tour-target="tab-train"');
-    expect(html).toContain('data-tour-target="tab-analyze"');
+    expect(html).toContain('data-tour-target="tab-insights"');
 
     const tourHtml = renderToStaticMarkup(
       createElement(AppIntroModal, { open: true, onClose: () => {} })
     );
-    expect(tourHtml).toContain("Step 1 of 6");
-    expect(tourHtml).toContain("Overview");
+    expect(tourHtml).toContain("Step 1 of 4");
+    expect(tourHtml).toContain("Coach");
   });
 });

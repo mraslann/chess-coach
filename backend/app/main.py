@@ -23,6 +23,7 @@ from app.api.health import HealthProbeCache
 from app.api.health import router as health_router
 from app.api.overview import router as overview_router
 from app.api.study import router as study_router
+from app.api.today import router as today_router
 from app.api.training import router as training_router
 from app.auth import validate_auth_settings
 from app.auth.middleware import AuthMiddleware
@@ -175,6 +176,7 @@ def create_app(
     application.include_router(overview_router)
     application.include_router(coach_router)
     application.include_router(study_router)
+    application.include_router(today_router)
     application.include_router(training_router)
 
     return application

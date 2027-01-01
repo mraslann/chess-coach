@@ -1690,6 +1690,8 @@ class MoveGradeResponse(BaseModel):
     best_move_san: str | None = None
     played_game_uci: str | None = None
     played_game_san: str | None = None
+    refutation_move_uci: str | None = None
+    refutation_move_san: str | None = None
     best_line_san: list[str] = Field(default_factory=list)
     visual_shapes: list[BoardVisualShapeRead] = Field(default_factory=list)
     sparring_start_fen: str | None = None
@@ -1706,8 +1708,8 @@ class TrainingSummaryRead(BaseModel):
     mastered_count: int = 0
     practiced_count: int = 0
     practiced_today_count: int = 0
-    daily_goal: int = 10
-    daily_goal_target: int = 10
+    daily_goal: int = 5
+    daily_goal_target: int = 5
     practiced_today_drill_ids: list[int] = Field(default_factory=list)
     clean_solve_rate_pct: float | None = None
 
@@ -2212,3 +2214,66 @@ class CoachNextStepItem(BaseModel):
 class CoachNextStepsResponse(BaseModel):
     summary_line: str
     steps: list[CoachNextStepItem] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Guided Today Daily Plan (3-Step Routine)
+# ---------------------------------------------------------------------------
+
+TodayStepKeyLiteral = Literal[
+    "review_game",
+    "analyze_games",
+    "mistake_drills",
+    "opening_leak",
+    "study_guide",
+]
+TodayStepStatusLiteral = Literal["pending", "completed", "locked"]
+TodayCompletableStepKeyLiteral = Literal["review_game", "study_guide"]
+
+
+class TodayStepActionRead(BaseModel):
+    kind: Literal[
+        "open_game",
+        "analyze_batch",
+        "practice_drills",
+        "practice_openings",
+        "practice_guide",
+    ]
+    game_id: int | None = None
+    ply_number: int | None = None
+    theme_key: str | None = None
+    color: Literal["white", "black"] | None = None
+    moves_uci: list[str] = Field(default_factory=list)
+    guide_slug: str | None = None
+    include_upcoming: bool = False
+
+
+class TodayPlanStepRead(BaseModel):
+    step_number: int
+    step_key: TodayStepKeyLiteral
+    status: TodayStepStatusLiteral
+    title: str
+    subtitle: str
+    cta_label: str
+    progress_current: int | None = None
+    progress_target: int | None = None
+    action: TodayStepActionRead
+
+
+class TodayPlanResponse(BaseModel):
+    local_date: str
+    total_games: int = 0
+    analyzed_games: int = 0
+    rating_label: str | None = None
+    completed_steps_count: int = 0
+    total_steps_count: int = 0
+    all_completed: bool = False
+    top_pattern_line: str | None = None
+    steps: list[TodayPlanStepRead] = Field(default_factory=list)
+
+
+class TodayCompleteStepRequest(BaseModel):
+    step_key: TodayCompletableStepKeyLiteral
+    target_ref: str | None = Field(default=None, max_length=128)
+    tz: str | None = Field(default=None, max_length=64)
+    tz_offset_minutes: int | None = Field(default=None, ge=-840, le=840)

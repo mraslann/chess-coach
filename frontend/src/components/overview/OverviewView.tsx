@@ -26,12 +26,9 @@ import type {
 import { DEFAULT_OVERVIEW_FILTERS } from "../../api/types";
 import { formatNumber, formatWindowLabel } from "../../utils/format";
 import type { OverviewSectionTab } from "../../utils/navigation";
-import { CoachSetupPrompt } from "../coach/CoachSetupPrompt";
-import { OverviewCoachBrief } from "../coach/OverviewCoachBrief";
 import { CollapsibleSection } from "../CollapsibleSection";
 import { WorkspacePageShell } from "../PageHeader";
 import { ArchiveTrendsSection } from "./ArchiveTrendsSection";
-import { CoachNextStepsStrip } from "./CoachNextStepsStrip";
 import { EngineTrendsSection } from "./EngineTrendsSection";
 import { HabitsView } from "./HabitsView";
 import { KeySignalsSection } from "./KeySignalsSection";
@@ -69,6 +66,7 @@ interface OverviewViewProps {
   onOpenGameAtPly?: (gameId: number, ply: number) => void;
   onOpenInAnalyze?: (movesUci: string[], label?: string) => void;
   onNavigateCoachAction?: (action: CoachNavigationAction) => void;
+  onOpenOpeningTrainer?: (side: PlayerColor) => void;
   repertoireTarget?: RepertoireJumpTarget | null;
   onOpenAccountSettings?: () => void;
 }
@@ -115,7 +113,6 @@ const OVERVIEW_SECTION_TABS: { value: OverviewSectionTab; label: string }[] = [
   { value: "openings", label: "Openings" },
   { value: "performance", label: "Performance" },
   { value: "habits", label: "Habits" },
-  { value: "coach", label: "Coach" },
 ];
 
 export function OverviewView({
@@ -131,7 +128,6 @@ export function OverviewView({
   analysisStatus,
   analysisBusy,
   analysisError,
-  coachStatus = null,
   sectionTab: controlledSectionTab,
   onSectionTabChange,
   onRetry,
@@ -144,7 +140,7 @@ export function OverviewView({
   onPracticeTheme,
   onOpenGameAtPly,
   onOpenInAnalyze,
-  onNavigateCoachAction,
+  onOpenOpeningTrainer,
   repertoireTarget = null,
   onOpenAccountSettings,
 }: OverviewViewProps) {
@@ -315,14 +311,14 @@ export function OverviewView({
     filters.window === "last_30_days" || filters.window === "last_90_days";
 
   return (
-    <WorkspacePageShell ariaLabel="Player overview">
+    <WorkspacePageShell ariaLabel="Player insights">
       {/* Unified Editorial Title, Right-Aligned Weekly Brief & Calm Slice Filters */}
       <header className="pb-6 border-b border-[#23201C] space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-3">
               <h1 className="text-[23px] sm:text-[24px] font-semibold tracking-[-0.022em] text-[#EFECE6] leading-tight">
-                Overview
+                Insights
               </h1>
               {partition && partition.overall_games > 0 && (
                 <span className="text-[13.5px] text-[#8E887E] tabular">
@@ -706,14 +702,6 @@ export function OverviewView({
 
             {sectionTab === "summary" && (
               <>
-                {onNavigateCoachAction && (
-                  <CoachNextStepsStrip
-                    filters={filters}
-                    partition={data.partition}
-                    onNavigateAction={onNavigateCoachAction}
-                  />
-                )}
-
                 {/* ABOVE THE FOLD: Rating & Record Left | Key Takeaways Right */}
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 pt-7 pb-6">
                   <div className="lg:col-span-8 min-w-0">
@@ -749,6 +737,7 @@ export function OverviewView({
                 onOpenOpeningGuide={onOpenOpeningGuide}
                 onOpenGameAtPly={onOpenGameAtPly}
                 onOpenInAnalyze={onOpenInAnalyze}
+                onOpenOpeningTrainer={onOpenOpeningTrainer}
               />
             )}
 
@@ -798,24 +787,6 @@ export function OverviewView({
                 onPracticeTheme={onPracticeTheme}
               />
             )}
-
-            {sectionTab === "coach" &&
-              (coachStatus ? (
-                <OverviewCoachBrief
-                  filters={filters}
-                  partition={data.partition}
-                  coachStatus={coachStatus}
-                  analysisBusy={analysisBusy}
-                  onAnalyzeLatest50={onAnalyzeLatest50}
-                  onDrilldown={onDrilldown}
-                  onOpenOpeningGuide={onOpenOpeningGuide}
-                  onNavigateCoachAction={onNavigateCoachAction}
-                />
-              ) : (
-                <section aria-label="Coach brief" className="pt-7">
-                  <CoachSetupPrompt title="Coach brief" />
-                </section>
-              ))}
           </div>
         ) : null}
       <WeeklyDigestModal

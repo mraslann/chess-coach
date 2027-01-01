@@ -27,7 +27,7 @@ import {
   type StudyBoardModel,
 } from "./InteractiveStudyBoard";
 import { CollapsibleSection } from "../CollapsibleSection";
-import { PageHeader, WorkspacePageShell } from "../PageHeader";
+import { WorkspacePageShell } from "../PageHeader";
 
 interface StudyViewProps {
   isActive?: boolean;
@@ -313,19 +313,35 @@ export function StudyView({
 
   return (
     <WorkspacePageShell ariaLabel="Study guides">
-      <PageHeader
-        title="Study"
-        subtitle={
-          hub
-            ? formatProfileSubtitle(hub)
-            : "Board-first study guides"
-        }
-        actions={
-          <div className="flex items-center gap-2 shrink-0">
-            <label
-              htmlFor="study-coaching-level"
-              className="text-[12px] text-[#8E887E]"
+      {/* Single calm toolbar with Topic + Level dropdowns (hidden while reading a specific guide) */}
+      {!activeGuideSlug && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-2 border-b border-[#23201C]">
+          <p className="text-[12.5px] text-[#8E887E] tabular">
+            {hub ? formatProfileSubtitle(hub) : "Interactive board-first study guides"}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <label htmlFor="study-phase-filter" className="sr-only">
+              Study topic
+            </label>
+            <select
+              id="study-phase-filter"
+              aria-label="Study topic"
+              value={activePhase}
+              onChange={(e) => {
+                setSelectedOpeningColor(null);
+                onSelectPhase(e.target.value as StudyPhaseTab);
+              }}
+              className="bg-[#161513] border border-[#272420] hover:border-[#3D3932] rounded-[5px] py-[6px] pl-2.5 pr-7 text-[12.5px] leading-snug text-[#EFECE6] transition-colors cursor-pointer"
             >
+              {PHASE_TABS.map((tab) => (
+                <option key={tab.key} value={tab.key}>
+                  {tab.label}
+                </option>
+              ))}
+            </select>
+
+            <label htmlFor="study-coaching-level" className="sr-only">
               Coaching level
             </label>
             <select
@@ -338,7 +354,7 @@ export function StudyView({
                   e.target.value as CoachingLevelSetting
                 );
               }}
-              className="bg-transparent border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] rounded-[5px] py-1.5 pl-2.5 pr-7 text-[12.5px] text-[#EFECE6] disabled:opacity-55 transition-colors cursor-pointer"
+              className="bg-[#161513] border border-[#272420] hover:border-[#3D3932] rounded-[5px] py-[6px] pl-2.5 pr-7 text-[12.5px] leading-snug text-[#D5D0C7] hover:text-[#EFECE6] disabled:opacity-55 transition-colors cursor-pointer"
             >
               {COACHING_LEVEL_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -347,42 +363,12 @@ export function StudyView({
               ))}
             </select>
           </div>
-        }
-      />
-
-      {/* Unified Phase Sub-Navigation */}
-      <div
-        role="tablist"
-        aria-label="Study phase filter"
-        className="flex items-center gap-6 overflow-x-auto border-b border-[#23201C] pt-3"
-      >
-        {PHASE_TABS.map((tab) => {
-          const isActive = !activeGuideSlug && activePhase === tab.key;
-          return (
-            <button
-              key={tab.key}
-              role="tab"
-              type="button"
-              aria-selected={isActive}
-              onClick={() => {
-                setSelectedOpeningColor(null);
-                onSelectPhase(tab.key);
-              }}
-              className={`pb-2.5 text-[13.5px] border-b-[2px] whitespace-nowrap transition-colors cursor-pointer ${
-                isActive
-                  ? "border-[#C89B54] text-[#EFECE6] font-semibold"
-                  : "border-transparent text-[#8E887E] hover:text-[#D5D0C7]"
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+        </div>
+      )}
 
       {/* Active Guide Stage View */}
       {activeGuideSlug ? (
-        <section className="pt-6 space-y-5">
+        <section className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"

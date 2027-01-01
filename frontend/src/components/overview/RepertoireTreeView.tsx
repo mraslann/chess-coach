@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   Eye,
   Lightbulb,
   Loader2,
@@ -11,6 +13,7 @@ import {
   RefreshCw,
   RotateCcw,
   X,
+  XCircle,
 } from "lucide-react";
 import {
   evaluatePosition,
@@ -51,8 +54,11 @@ interface RepertoireTreeViewProps {
   color: PlayerColor;
   overviewFilters: OverviewFilterSlice;
   initialMovesUci?: string[];
+  autoStartDrillMode?: RepertoireDrillMode | null;
+  autoStartDrillNonce?: number;
   onOpenGameAtPly?: (gameId: number, ply: number) => void;
   onOpenInAnalyze?: (movesUci: string[], label?: string) => void;
+  onDrillCompleted?: () => void;
 }
 
 interface DrillFeedback {
@@ -165,11 +171,14 @@ export function RepertoireTreeView({
   color,
   overviewFilters,
   initialMovesUci = [],
+  autoStartDrillMode = null,
+  autoStartDrillNonce = 0,
   onOpenGameAtPly,
   onOpenInAnalyze,
+  onDrillCompleted,
 }: RepertoireTreeViewProps) {
   const [movesUci, setMovesUci] = useState<string[]>(initialMovesUci);
-  const [recency, setRecency] = useState<RepertoireRecencyFilter>("all");
+  const [recency, setRecency] = useState<RepertoireRecencyFilter>("last_90_days");
   const [flipped, setFlipped] = useState(false);
   const [data, setData] = useState<RepertoireTreeResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -207,6 +216,8 @@ export function RepertoireTreeView({
     responseCacheRef.current.clear();
     setDrill(null);
   }, [sliceCachePrefix]);
+
+  const handledAutoStartNonceRef = useRef(0);
 
   const movesKey = movesUci.join(",");
   const fullCacheKey = `${sliceCachePrefix}|${movesKey}`;
@@ -350,6 +361,22 @@ export function RepertoireTreeView({
     ]
   );
 
+  // Auto-launch an opening leak/line drill when requested by the Today guided plan
+  useEffect(() => {
+    if (
+      !autoStartDrillMode ||
+      !autoStartDrillNonce ||
+      handledAutoStartNonceRef.current === autoStartDrillNonce
+    ) {
+      return;
+    }
+    handledAutoStartNonceRef.current = autoStartDrillNonce;
+    void startDrillSession(
+      autoStartDrillMode,
+      autoStartDrillMode === "leaks" ? [] : initialMovesUci
+    );
+  }, [autoStartDrillMode, autoStartDrillNonce, initialMovesUci, startDrillSession]);
+
   // Compute displayed board FEN & breadcrumbs synchronously (0ms UI lag!)
   const displayedMovesUci = drill ? drill.playedMovesUci : movesUci;
   const localReplay = useMemo(
@@ -407,12 +434,13 @@ export function RepertoireTreeView({
               ),
             };
           });
+          onDrillCompleted?.();
         })
         .catch(() => {
           // Never interrupt an active board session if background persistence fails
         });
     },
-    [color]
+    [color, onDrillCompleted]
   );
 
   const advanceAfterPlayerSuccess = useCallback(
@@ -487,10 +515,9 @@ export function RepertoireTreeView({
         if (targetSq) {
           shapes.push({ from: targetSq[0], to: targetSq[1], tone: "good" });
         }
-        const wpText =
-          activeDrillStep.avoid_avg_wp_loss !== null
-            ? ` averaging −${activeDrillStep.avoid_avg_wp_loss.toFixed(1)}% win probability`
-            : "";
+        const whyBetter = activeDrillStep.note
+          ? ` ${activeDrillStep.note}`
+          : ` Try ${activeDrillStep.move_san} instead.`;
         setDrill((prev) =>
           prev
             ? {
@@ -499,8 +526,8 @@ export function RepertoireTreeView({
                 shapes,
                 feedback: {
                   tone: "leak",
-                  title: `Known leak: ${playedSan}`,
-                  body: `You played ${playedSan} in ${activeDrillStep.avoid_games ?? "several"} games${wpText}. Try ${activeDrillStep.move_san} instead.`,
+                  title: `Known leak · ${playedSan}`,
+                  body: `You played ${playedSan} in ${activeDrillStep.avoid_games ?? "several"} recent games.${whyBetter}`,
                 },
               }
             : prev
@@ -515,10 +542,11 @@ export function RepertoireTreeView({
           playedUci,
           playedSan,
           "good",
-          `Exact move: ${playedSan}`,
-          activeDrillStep.avoid_san
-            ? `Clean upgrade over your old leak (${activeDrillStep.avoid_san}).`
-            : activeDrillStep.note || "Strong repertoire continuation."
+          `Best move · ${playedSan}`,
+          activeDrillStep.note ||
+            (activeDrillStep.avoid_san
+              ? `Clean upgrade over your old leak (${activeDrillStep.avoid_san}).`
+              : "Strong repertoire continuation.")
         );
         return;
       }
@@ -529,8 +557,10 @@ export function RepertoireTreeView({
           playedUci,
           playedSan,
           "playable",
-          `Playable repertoire move: ${playedSan}`,
-          `Also solid here (primary target: ${activeDrillStep.move_san}).`
+          `Solid move · ${playedSan}`,
+          activeDrillStep.note
+            ? `Also solid here. (Main line: ${activeDrillStep.note})`
+            : `Also solid here (main target: ${activeDrillStep.move_san}).`
         );
         return;
       }
@@ -564,8 +594,10 @@ export function RepertoireTreeView({
             playedUci,
             playedSan,
             "playable",
-            `Engine-approved: ${playedSan}`,
-            `Solid move (within ${wpDrop.toFixed(1)}% wp of best; your repertoire line uses ${activeDrillStep.move_san}).`
+            `Solid choice · ${playedSan}`,
+            activeDrillStep.note
+              ? `Keeps a healthy position. (Your main line prefers ${activeDrillStep.move_san}: ${activeDrillStep.note})`
+              : `Keeps a healthy position (your main line uses ${activeDrillStep.move_san}).`
           );
           return;
         }
@@ -590,8 +622,10 @@ export function RepertoireTreeView({
                 ],
                 feedback: {
                   tone: "miss",
-                  title: `${playedSan} slips (−${wpDrop.toFixed(1)}% wp)`,
-                  body: `Try ${activeDrillStep.move_san} instead, or click Hint / Reveal.`,
+                  title: `Not quite · ${playedSan}`,
+                  body: activeDrillStep.note
+                    ? `${playedSan} gives up control here. Consider ${activeDrillStep.move_san}: ${activeDrillStep.note}`
+                    : `Try ${activeDrillStep.move_san} instead, or click Hint / Reveal.`,
                 },
               }
             : prev
@@ -816,7 +850,7 @@ export function RepertoireTreeView({
                 onChange={(e) =>
                   setRecency(e.target.value as RepertoireRecencyFilter)
                 }
-                className="bg-transparent border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] rounded-[5px] py-[4px] pl-[10px] pr-6 text-xs text-[#D5D0C7] transition-colors cursor-pointer"
+                className="bg-[#161513] border border-[#272420] hover:border-[#3D3932] hover:bg-[#181614] rounded-[5px] py-[5px] leading-snug pl-2.5 pr-7 text-xs text-[#D5D0C7] transition-colors cursor-pointer"
               >
                 {RECENCY_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -872,7 +906,60 @@ export function RepertoireTreeView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
         {/* Left: Interactive Repertoire Board */}
         <div className="lg:col-span-5 space-y-3">
-          <div className="w-full max-w-[440px] mx-auto aspect-square border border-[#342F28] overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.4)]">
+          {/* Mobile-first prominent Verdict Banner directly above the board during active drills */}
+          {drill && activeDrillLine && drill.feedback && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-repertoire-verdict-banner="mobile"
+              className={`lg:hidden max-w-[440px] mx-auto rounded-[6px] border-l-[3px] border px-3.5 py-2.5 space-y-1.5 ${
+                drill.feedback.tone === "good"
+                  ? "bg-[#141D17] border-[#2C4636] border-l-[#68A27E] text-[#E2F2E8]"
+                  : drill.feedback.tone === "playable"
+                    ? "bg-[#1E1A13] border-[#453822] border-l-[#C89B54] text-[#F1DFBA]"
+                    : drill.feedback.tone === "leak" ||
+                        drill.feedback.tone === "miss"
+                      ? "bg-[#221414] border-[#4E2929] border-l-[#CA6C6C] text-[#F5D0D0]"
+                      : "bg-[#191714] border-[#2E2A25] border-l-[#8E887E] text-[#D6D1C7]"
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                {drill.feedback.tone === "good" ? (
+                  <CheckCircle2 className="w-4 h-4 text-[#68A27E] shrink-0 mt-0.5" aria-hidden="true" />
+                ) : drill.feedback.tone === "playable" ? (
+                  <AlertCircle className="w-4 h-4 text-[#C89B54] shrink-0 mt-0.5" aria-hidden="true" />
+                ) : drill.feedback.tone === "leak" || drill.feedback.tone === "miss" ? (
+                  <XCircle className="w-4 h-4 text-[#CA6C6C] shrink-0 mt-0.5" aria-hidden="true" />
+                ) : null}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="text-[13px] font-bold leading-snug">
+                    {drill.feedback.title}
+                  </div>
+                  <p className="text-[12.5px] opacity-95 leading-snug">
+                    {drill.feedback.body}
+                  </p>
+                </div>
+              </div>
+              {drill.lineDone && (
+                <div className="pt-1 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDrillLine(drill.lineIndex + 1)}
+                    className="h-8 px-3 rounded-[4px] bg-[#C89B54] hover:bg-[#D5A963] text-[#141311] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>
+                      {drill.lineIndex + 1 < drill.lines.length
+                        ? "Next line"
+                        : "Loop to line 1"}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="w-full max-w-[440px] mx-auto aspect-square ring-1 ring-[#342F28] overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.4)]">
             <ChessBoard
               fen={currentFen}
               orientation={orientation}
@@ -1029,24 +1116,35 @@ export function RepertoireTreeView({
                 </div>
               </div>
 
-              {/* Live Prompt or Feedback */}
+              {/* Live Prompt or Feedback (desktop panel; mobile shows verdict banner above board) */}
               {drill.feedback ? (
                 <div
                   role="status"
-                  className={`px-3.5 py-3 rounded-[4px] border text-xs space-y-1 ${
-                    drill.feedback.tone === "good" ||
-                    drill.feedback.tone === "playable"
-                      ? "bg-[#16211A] border-[#2B4334] text-[#D8EBDF]"
-                      : drill.feedback.tone === "leak" ||
-                          drill.feedback.tone === "miss"
-                        ? "bg-[#251717] border-[#4A2B2B] text-[#F1C5C5]"
-                        : "bg-[#1B1916] border-[#2F2B25] text-[#D6D1C7]"
+                  data-repertoire-verdict-banner="desktop"
+                  className={`hidden lg:flex items-start gap-2.5 px-4 py-3.5 rounded-[6px] border-l-[3px] border text-[13px] ${
+                    drill.feedback.tone === "good"
+                      ? "bg-[#141D17] border-[#2C4636] border-l-[#68A27E] text-[#E2F2E8]"
+                      : drill.feedback.tone === "playable"
+                        ? "bg-[#1E1A13] border-[#453822] border-l-[#C89B54] text-[#F1DFBA]"
+                        : drill.feedback.tone === "leak" ||
+                            drill.feedback.tone === "miss"
+                          ? "bg-[#221414] border-[#4E2929] border-l-[#CA6C6C] text-[#F5D0D0]"
+                          : "bg-[#1B1916] border-[#2F2B25] border-l-[#8E887E] text-[#D6D1C7]"
                   }`}
                 >
-                  <div className="font-semibold">{drill.feedback.title}</div>
-                  <p className="text-[12px] opacity-90 leading-relaxed">
-                    {drill.feedback.body}
-                  </p>
+                  {drill.feedback.tone === "good" ? (
+                    <CheckCircle2 className="w-4 h-4 text-[#68A27E] shrink-0 mt-0.5" aria-hidden="true" />
+                  ) : drill.feedback.tone === "playable" ? (
+                    <AlertCircle className="w-4 h-4 text-[#C89B54] shrink-0 mt-0.5" aria-hidden="true" />
+                  ) : drill.feedback.tone === "leak" || drill.feedback.tone === "miss" ? (
+                    <XCircle className="w-4 h-4 text-[#CA6C6C] shrink-0 mt-0.5" aria-hidden="true" />
+                  ) : null}
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-bold leading-snug">{drill.feedback.title}</div>
+                    <p className="text-[12.5px] opacity-95 leading-relaxed">
+                      {drill.feedback.body}
+                    </p>
+                  </div>
                 </div>
               ) : (
                 <div className="px-3.5 py-3 rounded-[4px] border border-[#272420] bg-[#191714] text-xs text-[#B6B0A6]">
@@ -1175,10 +1273,21 @@ export function RepertoireTreeView({
                 </div>
 
                 {moves.length === 0 ? (
-                  <div className="p-5 rounded-[5px] border border-[#23201C] bg-[#151412] text-xs text-[#8E887E]">
-                    {loading
-                      ? "Loading move tree…"
-                      : "No games in this filter reached a continuation from this position."}
+                  <div className="p-5 rounded-[5px] border border-[#23201C] bg-[#151412] text-xs text-[#8E887E] flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {loading
+                        ? "Loading move tree…"
+                        : "No games in this time range reached a continuation from this position."}
+                    </span>
+                    {!loading && recency !== "all" && (
+                      <button
+                        type="button"
+                        onClick={() => setRecency("all")}
+                        className="text-[#C89B54] hover:underline font-medium cursor-pointer"
+                      >
+                        Show all-time games
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="overflow-x-auto border border-[#23201C] rounded-[5px] bg-[#151412]">

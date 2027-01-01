@@ -103,6 +103,11 @@ export const ChessBoard = memo(function ChessBoard({
   const prevGameKeyRef = useRef<string | number | null>(gameKey);
   const prefersReducedMotion = usePrefersReducedMotion();
 
+  const [overlaySize, setOverlaySize] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+
   onMoveRef.current = onMove;
 
   const lastFrom = lastMove?.[0];
@@ -158,18 +163,40 @@ export const ChessBoard = memo(function ChessBoard({
     apiRef.current = api;
     prevGameKeyRef.current = gameKey;
 
+    const syncOverlayToCgBoard = () => {
+      const cgBoard = boardEl.querySelector("cg-board") as HTMLElement | null;
+      if (!cgBoard) return;
+      const w = cgBoard.offsetWidth;
+      const h = cgBoard.offsetHeight;
+      if (w > 0 && h > 0) {
+        setOverlaySize((prev) =>
+          prev && prev.width === w && prev.height === h
+            ? prev
+            : { width: w, height: h }
+        );
+      }
+    };
+
+    syncOverlayToCgBoard();
+    const mountRaf = window.requestAnimationFrame(() => {
+      apiRef.current?.state.dom.bounds.clear();
+      syncOverlayToCgBoard();
+    });
+
     let resizeRaf = 0;
     const observer = new ResizeObserver(() => {
       if (!hostEl.clientWidth) return;
       if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       resizeRaf = window.requestAnimationFrame(() => {
         resizeRaf = 0;
-        apiRef.current?.redrawAll();
+        apiRef.current?.state.dom.bounds.clear();
+        syncOverlayToCgBoard();
       });
     });
     observer.observe(hostEl);
 
     return () => {
+      window.cancelAnimationFrame(mountRaf);
       if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       observer.disconnect();
       api.destroy();
@@ -187,6 +214,10 @@ export const ChessBoard = memo(function ChessBoard({
 
     const isGameSwitch = prevGameKeyRef.current !== gameKey;
     prevGameKeyRef.current = gameKey;
+
+    // Always invalidate cached board bounds & cancel any lingering drag when syncing position
+    api.cancelMove();
+    api.state.dom.bounds.clear();
 
     const nextLastMove: Key[] | undefined =
       lastFrom && lastTo ? [lastFrom as Key, lastTo as Key] : undefined;
@@ -333,11 +364,21 @@ export const ChessBoard = memo(function ChessBoard({
     };
   }, [moveBadge, orientation]);
 
+  const overlayBoxStyle = overlaySize
+    ? { width: `${overlaySize.width}px`, height: `${overlaySize.height}px` }
+    : undefined;
+
   return (
     <div
       ref={hostRef}
       role="application"
       aria-label={`Interactive chessboard oriented for ${orientation}`}
+      onPointerDownCapture={() => {
+        apiRef.current?.state.dom.bounds.clear();
+      }}
+      onTouchStartCapture={() => {
+        apiRef.current?.state.dom.bounds.clear();
+      }}
       className={`cc-board ${className}`.trim()}
     >
       <div ref={boardRef} className="w-full h-full" />
@@ -353,7 +394,8 @@ export const ChessBoard = memo(function ChessBoard({
             renderedShapes.highlights.length + renderedShapes.arrows.length
           }
           viewBox="0 0 800 800"
-          className="absolute inset-0 w-full h-full pointer-events-none z-[15]"
+          style={overlayBoxStyle}
+          className="absolute inset-0 m-auto w-full h-full pointer-events-none z-[15]"
         >
           <defs>
             {(["plan", "good", "threat"] as const).map((tone) => {
@@ -421,7 +463,8 @@ export const ChessBoard = memo(function ChessBoard({
           aria-hidden="true"
           data-move-quality-badge={badgeGeometry.glyph}
           viewBox="0 0 800 800"
-          className="absolute inset-0 w-full h-full pointer-events-none z-[18]"
+          style={overlayBoxStyle}
+          className="absolute inset-0 m-auto w-full h-full pointer-events-none z-[18]"
         >
           <circle
             cx={badgeGeometry.cx}

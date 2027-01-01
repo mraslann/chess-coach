@@ -430,7 +430,7 @@ export const EMPTY_GAME_FILTERS: GameFiltersState = {
 // Spec 003: Player Overview & Overall vs. Recent Trends types
 // ---------------------------------------------------------------------------
 
-export type WorkspaceTab = "overview" | "games" | "study" | "train" | "analyze";
+export type WorkspaceTab = "coach" | "practice" | "games" | "insights";
 export type OverviewTimeClassFilter = "all" | TimeClass;
 export type OverviewColorFilter = "both" | PlayerColor;
 export type OverviewRatedScope = "rated_only" | "all";
@@ -1633,6 +1633,8 @@ export interface MoveGradeResponse {
   best_move_san: string | null;
   played_game_uci: string | null;
   played_game_san: string | null;
+  refutation_move_uci?: string | null;
+  refutation_move_san?: string | null;
   best_line_san: string[];
   visual_shapes: BoardVisualShape[];
   sparring_start_fen: string | null;
@@ -2131,4 +2133,59 @@ export interface RepertoireDrillCompleteResponse {
   due_at: string;
   last_practiced_at: string;
   saved_summary: RepertoireDrillSavedSummary;
+}
+
+// Guided Today Daily Plan
+export type TodayStepKey =
+  | "review_game"
+  | "analyze_games"
+  | "mistake_drills"
+  | "opening_leak"
+  | "study_guide";
+export type TodayStepStatus = "pending" | "completed" | "locked";
+export type TodayCompletableStepKey = "review_game" | "study_guide";
+
+export interface TodayStepAction {
+  kind:
+    | "open_game"
+    | "analyze_batch"
+    | "practice_drills"
+    | "practice_openings"
+    | "practice_guide";
+  game_id: number | null;
+  ply_number: number | null;
+  theme_key: string | null;
+  color: PlayerColor | null;
+  moves_uci: string[];
+  guide_slug: string | null;
+  include_upcoming: boolean;
+}
+
+export interface TodayPlanStep {
+  step_number: number;
+  step_key: TodayStepKey;
+  status: TodayStepStatus;
+  title: string;
+  subtitle: string;
+  cta_label: string;
+  progress_current: number | null;
+  progress_target: number | null;
+  action: TodayStepAction;
+}
+
+export interface TodayPlanResponse {
+  local_date: string;
+  total_games: number;
+  analyzed_games: number;
+  rating_label: string | null;
+  completed_steps_count: number;
+  total_steps_count: number;
+  all_completed: boolean;
+  top_pattern_line: string | null;
+  steps: TodayPlanStep[];
+}
+
+export interface TodayCompleteStepRequest {
+  step_key: TodayCompletableStepKey;
+  target_ref?: string | null;
 }

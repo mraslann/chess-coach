@@ -1421,6 +1421,38 @@ class RepertoireDrillProgress(Base):
     )
 
 
+class DailyPlanCompletion(Base):
+    """Per-user local-day completion marker for guided Today plan steps."""
+
+    __tablename__ = "daily_plan_completions"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "local_date",
+            "step_key",
+            name="uq_daily_plan_completions_user_day_step",
+        ),
+        CheckConstraint(
+            "step_key IN ('review_game', 'study_guide')",
+            name="ck_daily_plan_completions_step_key",
+        ),
+        Index(
+            "ix_daily_plan_completions_user_date",
+            "user_id",
+            "local_date",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    local_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    step_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    completed_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
 @event.listens_for(Game, "before_insert")
 @event.listens_for(Game, "before_update")
 def _sync_game_opening_family_key(_mapper: Any, _connection: Any, target: Game) -> None:

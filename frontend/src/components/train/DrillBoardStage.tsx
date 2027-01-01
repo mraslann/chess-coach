@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  MessageSquare,
+  RotateCcw,
+  XCircle,
+} from "lucide-react";
+import {
   dismissDrill,
   getErrorMessage,
   isAbortError,
@@ -51,6 +59,9 @@ interface DrillBoardStageProps {
 
 const OPPONENT_REPLY_DELAY_MS = 1050;
 const FIX_ANIMATION_STEP_MS = 950;
+const REFUTATION_BEAT_MS = 420;
+const REFUTATION_HOLD_MS = 1150;
+const MISS_NO_REF_HOLD_MS = 650;
 
 export function DrillBoardStage({
   drill,
@@ -106,6 +117,7 @@ export function DrillBoardStage({
     "before"
   );
   const [animatingFix, setAnimatingFix] = useState(false);
+  const [animatingRefutation, setAnimatingRefutation] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [animatingReply, setAnimatingReply] = useState(false);
@@ -120,6 +132,8 @@ export function DrillBoardStage({
 
   const replyTimerRef = useRef<number | null>(null);
   const fixTimerRef = useRef<number | null>(null);
+  const refStepTimerRef = useRef<number | null>(null);
+  const refSnapTimerRef = useRef<number | null>(null);
 
   const clearTimers = useCallback(() => {
     if (replyTimerRef.current !== null) {
@@ -129,6 +143,14 @@ export function DrillBoardStage({
     if (fixTimerRef.current !== null) {
       window.clearTimeout(fixTimerRef.current);
       fixTimerRef.current = null;
+    }
+    if (refStepTimerRef.current !== null) {
+      window.clearTimeout(refStepTimerRef.current);
+      refStepTimerRef.current = null;
+    }
+    if (refSnapTimerRef.current !== null) {
+      window.clearTimeout(refSnapTimerRef.current);
+      refSnapTimerRef.current = null;
     }
   }, []);
 
@@ -154,6 +176,7 @@ export function DrillBoardStage({
       setLastAttemptedFen(null);
       setReviewView("before");
       setAnimatingFix(false);
+      setAnimatingRefutation(false);
       setBusy(false);
       setAnimatingReply(false);
       setError(null);
@@ -193,12 +216,76 @@ export function DrillBoardStage({
 
   const handleResetToTryAgain = useCallback(() => {
     clearTimers();
+    setAnimatingRefutation(false);
     setAwaitingRetryReset(false);
     setPendingPlayableUci(null);
     setActiveFen(stepBaseFen);
     setLastMove(stepBaseLastMove);
     setSyncVersion((v) => v + 1);
   }, [clearTimers, stepBaseFen, stepBaseLastMove]);
+
+  // Smoothly auto-play the opponent's punishment move after a miss, then snap back so the player can retry immediately
+  const playRefutationSequence = useCallback(
+    (
+      wrongFen: string,
+      wrongUci: string | null,
+      refUci: string | null | undefined
+    ) => {
+      clearTimers();
+      setAnimatingRefutation(true);
+      setAwaitingRetryReset(true);
+      setActiveFen(wrongFen);
+      setLastMove(
+        wrongUci ? (uciToSquares(wrongUci) ?? stepBaseLastMove) : stepBaseLastMove
+      );
+      setSyncVersion((v) => v + 1);
+
+      const cleanedRef = refUci?.trim().toLowerCase() ?? "";
+      const refMoveApplied =
+        cleanedRef.length >= 4
+          ? applyMove(
+              wrongFen,
+              [],
+              cleanedRef.slice(0, 2),
+              cleanedRef.slice(2, 4),
+              cleanedRef.length >= 5
+                ? (cleanedRef[4] as PromotionPiece)
+                : undefined
+            )
+          : null;
+
+      if (refMoveApplied) {
+        refStepTimerRef.current = window.setTimeout(() => {
+          refStepTimerRef.current = null;
+          setActiveFen(refMoveApplied.fen);
+          setLastMove(uciToSquares(cleanedRef) ?? undefined);
+          if (loadSoundEnabled()) {
+            playChessMoveSound(refMoveApplied.san);
+          }
+          setSyncVersion((v) => v + 1);
+
+          refSnapTimerRef.current = window.setTimeout(() => {
+            refSnapTimerRef.current = null;
+            setAnimatingRefutation(false);
+            setAwaitingRetryReset(false);
+            setActiveFen(stepBaseFen);
+            setLastMove(stepBaseLastMove);
+            setSyncVersion((v) => v + 1);
+          }, REFUTATION_HOLD_MS);
+        }, REFUTATION_BEAT_MS);
+      } else {
+        refSnapTimerRef.current = window.setTimeout(() => {
+          refSnapTimerRef.current = null;
+          setAnimatingRefutation(false);
+          setAwaitingRetryReset(false);
+          setActiveFen(stepBaseFen);
+          setLastMove(stepBaseLastMove);
+          setSyncVersion((v) => v + 1);
+        }, MISS_NO_REF_HOLD_MS);
+      }
+    },
+    [clearTimers, stepBaseFen, stepBaseLastMove]
+  );
 
   const handleShowBeforeMove = useCallback(() => {
     clearTimers();
@@ -369,10 +456,20 @@ export function DrillBoardStage({
           setPendingPlayableUci(candidateUci ?? null);
           setSyncVersion((v) => v + 1);
         } else {
-          // 1st miss -> PAUSE with user's wrong piece visible so they can evaluate why it fails!
+          // 1st miss -> auto-play opponent's punishment move briefly, then snap back for immediate retry!
           setAttemptNumber((n) => n + 1);
-          setAwaitingRetryReset(true);
-          setSyncVersion((v) => v + 1);
+          if (appliedMove) {
+            playRefutationSequence(
+              appliedMove.fen,
+              candidateUci ?? null,
+              res.refutation_move_uci
+            );
+          } else {
+            setAwaitingRetryReset(false);
+            setActiveFen(stepBaseFen);
+            setLastMove(stepBaseLastMove);
+            setSyncVersion((v) => v + 1);
+          }
         }
       } catch (err) {
         if (!isAbortError(err)) {
@@ -395,6 +492,7 @@ export function DrillBoardStage({
       stepBaseFen,
       stepBaseLastMove,
       onResolved,
+      playRefutationSequence,
     ]
   );
 
@@ -539,14 +637,28 @@ export function DrillBoardStage({
       }
       return [];
     }
-    if (awaitingRetryReset && lastAttemptedUci && lastAttemptedUci.length >= 4) {
-      return [
-        {
-          from: lastAttemptedUci.slice(0, 2),
-          to: lastAttemptedUci.slice(2, 4),
-          tone: "threat",
-        },
-      ];
+    if (awaitingRetryReset) {
+      if (
+        response?.refutation_move_uci &&
+        response.refutation_move_uci.length >= 4
+      ) {
+        return [
+          {
+            from: response.refutation_move_uci.slice(0, 2),
+            to: response.refutation_move_uci.slice(2, 4),
+            tone: "threat",
+          },
+        ];
+      }
+      if (lastAttemptedUci && lastAttemptedUci.length >= 4) {
+        return [
+          {
+            from: lastAttemptedUci.slice(0, 2),
+            to: lastAttemptedUci.slice(2, 4),
+            tone: "threat",
+          },
+        ];
+      }
     }
     if (!isResolved && !awaitingRetryReset && hintShown && hintOriginSquare) {
       return [{ from: hintOriginSquare, tone: "plan" }];
@@ -584,6 +696,7 @@ export function DrillBoardStage({
   const canMove =
     !busy &&
     !animatingReply &&
+    !animatingRefutation &&
     !isResolved &&
     !isPlayablePending &&
     !awaitingRetryReset &&
@@ -596,6 +709,59 @@ export function DrillBoardStage({
     isResolved && response && response.verdict !== "solved"
   );
 
+  const openCoachForDrill = useCallback(() => {
+    onAskCoach({
+      gameId: drill.game_id,
+      plyNumber: Math.max(0, drill.ply_number - 1),
+      anchorLabel: `vs. ${drill.opponent_username} · Move ${drill.move_number}`,
+    });
+  }, [drill.game_id, drill.move_number, drill.opponent_username, drill.ply_number, onAskCoach]);
+
+  const canWatchRefutation = Boolean(
+    isFirstMiss && lastAttemptedFen && response?.refutation_move_uci
+  );
+
+  const showVerdictBanner = Boolean(
+    response && (isFirstMiss || isPlayablePending || isResolved || animatingReply)
+  );
+  const verdictTone: "correct" | "playable" | "incorrect" =
+    response?.verdict === "solved" || animatingReply
+      ? "correct"
+      : response?.verdict === "playable"
+        ? "playable"
+        : "incorrect";
+
+  const verdictBannerBody = response
+    ? isFirstMiss
+      ? (response.nudge ?? response.feedback_body)
+      : response.feedback_body
+    : "";
+
+  const verdictBannerStyles =
+    verdictTone === "correct"
+      ? "bg-[#141D17] border-[#2C4636] border-l-[#68A27E] text-[#E2F2E8]"
+      : verdictTone === "playable"
+        ? "bg-[#1E1A13] border-[#453822] border-l-[#C89B54] text-[#F1DFBA]"
+        : "bg-[#221414] border-[#4E2929] border-l-[#CA6C6C] text-[#F5D0D0]";
+
+  const renderVerdictIcon = () =>
+    verdictTone === "correct" ? (
+      <CheckCircle2
+        className="w-4 h-4 text-[#68A27E] shrink-0 mt-0.5"
+        aria-hidden="true"
+      />
+    ) : verdictTone === "playable" ? (
+      <AlertCircle
+        className="w-4 h-4 text-[#C89B54] shrink-0 mt-0.5"
+        aria-hidden="true"
+      />
+    ) : (
+      <XCircle
+        className="w-4 h-4 text-[#CA6C6C] shrink-0 mt-0.5"
+        aria-hidden="true"
+      />
+    );
+
   return (
     <section
       aria-label="Active mistake drill"
@@ -603,6 +769,142 @@ export function DrillBoardStage({
     >
       {/* Left: Hero Interactive Board */}
       <div className="space-y-2">
+        {/* Mobile-first prominent Verdict Banner directly ABOVE the board (zero scrolling required) */}
+        {showVerdictBanner && response && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-drill-verdict-banner="mobile"
+            data-verdict-tone={verdictTone}
+            className={`lg:hidden rounded-[6px] border-l-[3px] border px-3.5 py-3 space-y-2 ${verdictBannerStyles}`}
+          >
+            <div className="flex items-start gap-2.5">
+              {renderVerdictIcon()}
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-[14px] font-bold leading-snug">
+                  {response.feedback_title}
+                </p>
+                <p className="text-[13px] opacity-95 leading-snug">
+                  {verdictBannerBody}
+                </p>
+                {isFirstMiss && !animatingRefutation && (
+                  <p className="text-[11.5px] opacity-80">
+                    Try another move directly on the board.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Inline primary action inside mobile banner */}
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              {isFirstMiss && (
+                <>
+                  {canWatchRefutation && (
+                    <button
+                      type="button"
+                      disabled={busy || animatingRefutation}
+                      onClick={() =>
+                        playRefutationSequence(
+                          lastAttemptedFen!,
+                          lastAttemptedUci,
+                          response.refutation_move_uci
+                        )
+                      }
+                      className="h-8 px-2.5 rounded-[4px] border border-[#5B3535] bg-[#2D1A1A] text-[#F5D0D0] text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      <span>Watch reply</span>
+                    </button>
+                  )}
+                  {!hintShown && (
+                    <button
+                      type="button"
+                      disabled={busy || animatingReply}
+                      onClick={handleShowHint}
+                      className="h-8 px-2.5 rounded-[4px] border border-[#3C2F2B] bg-[#1A1413] text-[#EFECE6] text-[12px] font-medium cursor-pointer"
+                    >
+                      Hint
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy || animatingReply}
+                    onClick={openCoachForDrill}
+                    className="h-8 px-2.5 rounded-[4px] border border-[#3C2F2B] bg-[#1A1413] text-[#C89B54] text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <MessageSquare className="w-3 h-3" aria-hidden="true" />
+                    <span>Explain deeper</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || animatingReply}
+                    onClick={() => void runAttempt("reveal")}
+                    className="h-8 px-2 text-[12px] font-medium text-[#D6C7C7] hover:text-[#EFECE6] cursor-pointer"
+                  >
+                    Reveal
+                  </button>
+                </>
+              )}
+
+              {isPlayablePending && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setResponse(null);
+                      handleResetToTryAgain();
+                    }}
+                    className="h-8 px-3 rounded-[4px] bg-[#C89B54] hover:bg-[#D5A963] text-[#141311] text-[12px] font-semibold cursor-pointer"
+                  >
+                    Try sharper
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void runAttempt("accept_playable", pendingPlayableUci)
+                    }
+                    className="h-8 px-3 rounded-[4px] border border-[#453822] bg-[#191610] text-[#EFECE6] text-[12px] font-semibold cursor-pointer"
+                  >
+                    Accept
+                  </button>
+                </>
+              )}
+
+              {isResolved && (
+                <>
+                  <button
+                    type="button"
+                    onClick={onNext}
+                    className="h-8 px-3 rounded-[4px] bg-[#C89B54] hover:bg-[#D5A963] text-[#141311] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Next drill</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  {wasMissedOrRevealed && response.best_move_uci && (
+                    <button
+                      type="button"
+                      onClick={handlePlayFix}
+                      className="h-8 px-2.5 rounded-[4px] border border-[#3B2B2B] bg-[#1A1313] text-[#EFECE6] text-[12px] font-medium cursor-pointer"
+                    >
+                      {animatingFix ? "Playing fix…" : "Play fix"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={openCoachForDrill}
+                    className="h-8 px-2.5 rounded-[4px] border border-[#322E28] bg-[#191714] text-[#C89B54] text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <MessageSquare className="w-3 h-3" aria-hidden="true" />
+                    <span>Explain deeper</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="flex items-baseline justify-between gap-3 text-[12.5px] text-[#8E887E] tabular">
           <span className="font-semibold text-[#EFECE6] truncate">
             {drill.opponent_username}
@@ -613,7 +915,7 @@ export function DrillBoardStage({
           </span>
         </div>
 
-        <div className="relative w-full aspect-square rounded-[4px] overflow-hidden border border-[#2A2622]">
+        <div className="relative w-full aspect-square rounded-[4px] overflow-hidden ring-1 ring-[#2A2622]">
           <ChessBoard
             fen={activeFen}
             orientation={drill.side_to_move}
@@ -646,12 +948,12 @@ export function DrillBoardStage({
           <span className="text-[12px] text-[#C89B54]">
             {busy
               ? "Checking move…"
-              : animatingReply
-                ? "Opponent replying…"
-                : animatingFix
-                  ? "Playing fix…"
-                  : awaitingRetryReset
-                    ? "Inspecting your move"
+              : animatingRefutation
+                ? "Showing why it fails…"
+                : animatingReply
+                  ? "Opponent replying…"
+                  : animatingFix
+                    ? "Playing fix…"
                     : isResolved
                       ? response?.verdict === "solved"
                         ? `Solved · ${response.candidate_san ?? response.best_move_san ?? ""}`
@@ -730,18 +1032,61 @@ export function DrillBoardStage({
             </div>
 
             {isFirstMiss && response && (
-              <div className="pt-3 border-t border-[#2E2020] space-y-1.5">
-                <p className="text-[13.5px] font-semibold text-[#CA6C6C]">
-                  {response.feedback_title}
-                </p>
-                <p className="text-[13px] text-[#C7C1B8] leading-relaxed max-w-[54ch]">
-                  {response.nudge ?? response.feedback_body}
-                </p>
-                {awaitingRetryReset && (
-                  <p className="text-[12px] text-[#8E887E]">
-                    Your move is held on the board so you can check what it leaves open.
-                  </p>
-                )}
+              <div
+                role="status"
+                data-drill-verdict-banner="desktop"
+                data-verdict-tone="incorrect"
+                className="hidden lg:flex items-start gap-2.5 rounded-[6px] border-l-[3px] border border-[#4E2929] border-l-[#CA6C6C] bg-[#221414] px-4 py-3.5"
+              >
+                <XCircle
+                  className="w-4 h-4 text-[#CA6C6C] shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="space-y-1">
+                    <p className="text-[14.5px] font-bold text-[#F5D0D0] leading-snug">
+                      {response.feedback_title}
+                    </p>
+                    <p className="text-[13.5px] text-[#E6CBCB] leading-relaxed max-w-[54ch]">
+                      {response.nudge ?? response.feedback_body}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-[12px]">
+                    {animatingRefutation ? (
+                      <span className="text-[#C89B54]">
+                        Showing opponent&apos;s reply…
+                      </span>
+                    ) : (
+                      <span className="text-[#B89B9B]">
+                        Play another move directly on the board to try again.
+                      </span>
+                    )}
+                    {canWatchRefutation && !animatingRefutation && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          playRefutationSequence(
+                            lastAttemptedFen!,
+                            lastAttemptedUci,
+                            response.refutation_move_uci
+                          )
+                        }
+                        className="text-[#F5D0D0] hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                        <span>Watch reply</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={openCoachForDrill}
+                      className="text-[#C89B54] hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <MessageSquare className="w-3 h-3" aria-hidden="true" />
+                      <span>Explain deeper</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -757,20 +1102,10 @@ export function DrillBoardStage({
             )}
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-              {awaitingRetryReset ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleResetToTryAgain}
-                  className="px-3.5 py-1.5 rounded-[4px] bg-[#C89B54] hover:bg-[#D5A963] text-[#141311] text-[12.5px] font-semibold transition-colors cursor-pointer"
-                >
-                  Reset &amp; try again
-                </button>
-              ) : null}
               {!hintShown && (
                 <button
                   type="button"
-                  disabled={busy || animatingReply}
+                  disabled={busy || animatingReply || animatingRefutation}
                   onClick={handleShowHint}
                   className="px-3 py-1.5 rounded-[4px] border border-[#2F2B25] hover:border-[#494339] text-[12.5px] font-medium text-[#EFECE6] transition-colors cursor-pointer disabled:opacity-50"
                 >
@@ -779,7 +1114,7 @@ export function DrillBoardStage({
               )}
               <button
                 type="button"
-                disabled={busy || animatingReply}
+                disabled={busy || animatingReply || animatingRefutation}
                 onClick={() => void runAttempt("reveal")}
                 className="text-[12.5px] font-medium text-[#BDB7AD] hover:text-[#EFECE6] transition-colors cursor-pointer disabled:opacity-50"
               >
@@ -787,7 +1122,7 @@ export function DrillBoardStage({
               </button>
               <button
                 type="button"
-                disabled={busy || animatingReply}
+                disabled={busy || animatingReply || animatingRefutation}
                 onClick={onSkip}
                 className="text-[12.5px] text-[#8E887E] hover:text-[#EFECE6] transition-colors cursor-pointer"
               >
@@ -795,7 +1130,7 @@ export function DrillBoardStage({
               </button>
               <button
                 type="button"
-                disabled={busy || animatingReply}
+                disabled={busy || animatingReply || animatingRefutation}
                 onClick={() => void handleDismiss()}
                 className="text-[12px] text-[#78726A] hover:text-[#CA6C6C] transition-colors cursor-pointer ml-auto"
               >
@@ -808,13 +1143,24 @@ export function DrillBoardStage({
         {/* Playable (4-8% tolerance) decision */}
         {isPlayablePending && response && (
           <div className="space-y-4">
-            <div className="space-y-1.5">
-              <p className="text-[15px] font-semibold text-[#C89B54]">
-                {response.feedback_title}
-              </p>
-              <p className="text-[13.5px] text-[#C7C1B8] leading-relaxed max-w-[54ch]">
-                {response.feedback_body}
-              </p>
+            <div
+              role="status"
+              data-drill-verdict-banner="desktop"
+              data-verdict-tone="playable"
+              className="hidden lg:flex items-start gap-2.5 rounded-[6px] border-l-[3px] border border-[#453822] border-l-[#C89B54] bg-[#1E1A13] px-4 py-3.5"
+            >
+              <AlertCircle
+                className="w-4 h-4 text-[#C89B54] shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 space-y-1">
+                <p className="text-[15px] font-bold text-[#F1DFBA] leading-snug">
+                  {response.feedback_title}
+                </p>
+                <p className="text-[13.5px] text-[#DED3BC] leading-relaxed max-w-[54ch]">
+                  {response.feedback_body}
+                </p>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <button
@@ -845,34 +1191,34 @@ export function DrillBoardStage({
         {/* Resolved feedback, steppable board view, refocus & provenance */}
         {isResolved && response && (
           <div className="space-y-4">
-            <div className="space-y-1.5">
-              <p
-                className={`text-[15px] font-semibold ${
-                  response.verdict === "solved"
-                    ? "text-[#68A27E]"
-                    : response.verdict === "playable"
-                      ? "text-[#C89B54]"
-                      : "text-[#EFECE6]"
-                }`}
-              >
-                {response.feedback_title}
-              </p>
-              <p className="text-[13.5px] text-[#C7C1B8] leading-relaxed max-w-[56ch]">
-                {response.feedback_body}
-              </p>
-              {response.played_game_san && response.best_move_san && (
-                <p className="text-[12.5px] text-[#8E887E] pt-0.5 tabular">
-                  Game move: {response.played_game_san} · Best:{" "}
-                  <span className="text-[#68A27E] font-medium">
-                    {response.best_move_san}
-                  </span>
+            <div
+              role="status"
+              data-drill-verdict-banner="desktop"
+              data-verdict-tone={verdictTone}
+              className={`hidden lg:flex items-start gap-2.5 rounded-[6px] border-l-[3px] border px-4 py-3.5 ${verdictBannerStyles}`}
+            >
+              {renderVerdictIcon()}
+              <div className="min-w-0 space-y-1.5">
+                <p className="text-[15px] font-bold leading-snug">
+                  {response.feedback_title}
                 </p>
-              )}
-              {response.schedule?.requeue_in_session && (
-                <p className="text-[12px] text-[#C89B54] pt-0.5">
-                  Refocus scheduled — we&apos;ll bring this position back in 2 drills to lock it in.
+                <p className="text-[13.5px] opacity-95 leading-relaxed max-w-[56ch]">
+                  {response.feedback_body}
                 </p>
-              )}
+                {response.played_game_san && response.best_move_san && (
+                  <p className="text-[12.5px] text-[#A8A298] pt-0.5 tabular">
+                    Game move: {response.played_game_san} · Best:{" "}
+                    <span className="text-[#68A27E] font-semibold">
+                      {response.best_move_san}
+                    </span>
+                  </p>
+                )}
+                {response.schedule?.requeue_in_session && (
+                  <p className="text-[12px] text-[#C89B54] pt-0.5">
+                    Refocus scheduled — we&apos;ll bring this position back in 2 drills to lock it in.
+                  </p>
+                )}
+              </div>
             </div>
 
             {/* Post-solve topic reveal: clearly tell the player what chess skill this position trained */}
@@ -975,10 +1321,20 @@ export function DrillBoardStage({
               <button
                 type="button"
                 onClick={onNext}
-                className="px-3.5 py-1.5 rounded-[4px] bg-[#C89B54] hover:bg-[#D5A963] text-[#141311] text-[12.5px] font-semibold transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-[4px] bg-[#C89B54] hover:bg-[#D5A963] text-[#141311] text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                Next drill
+                <span>Next drill</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
+              {wasMissedOrRevealed && response.best_move_uci && (
+                <button
+                  type="button"
+                  onClick={handlePlayFix}
+                  className="px-3 py-1.5 rounded-[4px] border border-[#2F2B25] hover:border-[#494339] text-[12.5px] font-medium text-[#EFECE6] transition-colors cursor-pointer"
+                >
+                  {animatingFix ? "Playing fix…" : "Play fix"}
+                </button>
+              )}
               {wasMissedOrRevealed && (
                 <button
                   type="button"
@@ -988,28 +1344,23 @@ export function DrillBoardStage({
                   Retry now
                 </button>
               )}
+              <button
+                type="button"
+                onClick={openCoachForDrill}
+                className="px-3 py-1.5 rounded-[4px] border border-[#3B3224] bg-[#1C1812] hover:bg-[#241F17] text-[12.5px] font-medium text-[#C89B54] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Explain deeper</span>
+              </button>
               {response.sparring_start_fen && (
                 <button
                   type="button"
                   onClick={() => setSparringMode(true)}
-                  className="px-3 py-1.5 rounded-[4px] border border-[#2F2B25] hover:border-[#494339] text-[12.5px] font-medium text-[#EFECE6] transition-colors cursor-pointer"
+                  className="text-[12.5px] font-medium text-[#9A948A] hover:text-[#EFECE6] transition-colors cursor-pointer"
                 >
-                  Play it out vs. engine
+                  Play it out
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() =>
-                  onAskCoach({
-                    gameId: drill.game_id,
-                    plyNumber: Math.max(0, drill.ply_number - 1),
-                    anchorLabel: `vs. ${drill.opponent_username} · Move ${drill.move_number}`,
-                  })
-                }
-                className="text-[12.5px] font-medium text-[#9A948A] hover:text-[#EFECE6] transition-colors cursor-pointer"
-              >
-                Ask coach
-              </button>
             </div>
 
             <div className="pt-3 border-t border-[#23201C] flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#8E887E] tabular">

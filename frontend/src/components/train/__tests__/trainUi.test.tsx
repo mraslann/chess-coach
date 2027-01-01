@@ -44,11 +44,11 @@ const MOCK_QUIZ_ITEM: GameQuizItem = {
 };
 
 describe("Spec 008 UI components", () => {
-  it("renders the 4th top-level Train tab in TopStudioBar", () => {
+  it("renders the 4 streamlined top-level tabs in TopStudioBar", () => {
     const html = renderToStaticMarkup(
       createElement(TopStudioBar, {
         account: MOCK_ACCOUNT,
-        activeTab: "train",
+        activeTab: "practice",
         onSelectTab: () => {},
         latestSync: null,
         health: null,
@@ -67,10 +67,10 @@ describe("Spec 008 UI components", () => {
       })
     );
 
-    expect(html).toContain("Overview");
+    expect(html).toContain("Coach");
+    expect(html).toContain("Practice");
     expect(html).toContain("Games");
-    expect(html).toContain("Study");
-    expect(html).toContain("Train");
+    expect(html).toContain("Insights");
     expect(html).toContain('aria-current="page"');
   });
 

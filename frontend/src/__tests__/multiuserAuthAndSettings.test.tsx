@@ -76,7 +76,7 @@ describe("Spec 011 multiuser auth, BYOK & admin client/UI", () => {
   it("shows Admin button only for admin users in multiuser mode", () => {
     const baseProps = {
       account: null,
-      activeTab: "overview" as const,
+      activeTab: "coach" as const,
       onSelectTab: () => {},
       latestSync: null,
       health: null,

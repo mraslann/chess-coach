@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, Shuffle, X } from "lucide-react";
 import {
   getErrorMessage,
   getTrainingImpact,
@@ -14,13 +15,14 @@ import type {
   TrainingQueueResponse,
 } from "../../api/types";
 import { formatNumber } from "../../utils/format";
-import { PageHeader, WorkspacePageShell } from "../PageHeader";
-import { DailyGoalStrip } from "./DailyGoalStrip";
+import { WorkspacePageShell } from "../PageHeader";
+import { DEFAULT_DAILY_DRILL_GOAL } from "./DailyGoalStrip";
 import { DrillBoardStage, type DrillCoachTarget } from "./DrillBoardStage";
 import { VerifiedImpactSection } from "./VerifiedImpactSection";
 
 interface TrainViewProps {
   isActive?: boolean;
+  focusedSession?: boolean;
   category: TrainingCategoryFilter;
   theme: string | null;
   refreshNonce: number;
@@ -34,6 +36,7 @@ interface TrainViewProps {
   onDrilldown: (descriptor: GameDrilldownDescriptor) => void;
   onAskCoachDrill: (target: DrillCoachTarget) => void;
   onActiveDrillChange?: () => void;
+  onDrillResolvedNotify?: () => void;
 }
 
 const CATEGORY_TABS: Array<{ key: TrainingCategoryFilter; label: string }> = [
@@ -46,6 +49,7 @@ const CATEGORY_TABS: Array<{ key: TrainingCategoryFilter; label: string }> = [
 
 export function TrainView({
   isActive = true,
+  focusedSession = false,
   category,
   theme,
   refreshNonce,
@@ -59,6 +63,7 @@ export function TrainView({
   onDrilldown,
   onAskCoachDrill,
   onActiveDrillChange,
+  onDrillResolvedNotify,
 }: TrainViewProps) {
   const [queueData, setQueueData] = useState<TrainingQueueResponse | null>(null);
   const [queueLoading, setQueueLoading] = useState(true);
@@ -150,6 +155,7 @@ export function TrainView({
     (res: DrillAttemptResponse) => {
       // Refresh impact table & summary counts softly in background
       setImpactNonce((n) => n + 1);
+      onDrillResolvedNotify?.();
       setQueueData((prev) => {
         if (!prev) return prev;
         const wasNew = activeDrill?.status === "new";
@@ -213,7 +219,7 @@ export function TrainView({
         }
       }
     },
-    [activeDrill, requeueCounts, sessionIndex]
+    [activeDrill, onDrillResolvedNotify, requeueCounts, sessionIndex]
   );
 
   const handleNextDrill = useCallback(() => {
@@ -261,93 +267,128 @@ export function TrainView({
     !activeDrill &&
     (summary?.due_count ?? 0) === 0;
 
+  const practicedToday = Math.max(0, summary?.practiced_today_count ?? 0);
+  const dailyGoalDefault = summary?.daily_goal || DEFAULT_DAILY_DRILL_GOAL;
+  const totalDue =
+    typeof summary?.total_due_count === "number"
+      ? summary.total_due_count
+      : (summary?.due_count ?? 0);
+  const dailyTarget =
+    typeof summary?.daily_goal_target === "number"
+      ? summary.daily_goal_target
+      : Math.min(dailyGoalDefault, practicedToday + totalDue);
+  const effectiveGoalTarget = dailyTarget > 0 ? dailyTarget : dailyGoalDefault;
+  const goalComplete = practicedToday >= effectiveGoalTarget;
+  const goalPct = Math.min(
+    100,
+    Math.round((practicedToday / effectiveGoalTarget) * 100)
+  );
+  const practicedTotal = summary
+    ? (summary.practiced_count ??
+      summary.learning_count + summary.review_count + summary.mastered_count)
+    : 0;
+
   return (
     <WorkspacePageShell ariaLabel="Train from your games">
-      <PageHeader
-        title="Train"
-        subtitle={
-          <>
-            {summary
-              ? (() => {
-                  const practicedTotal =
-                    summary.practiced_count ??
-                    summary.learning_count +
-                      summary.review_count +
-                      summary.mastered_count;
-                  const parts: string[] = [];
-                  if (practicedTotal > 0) {
-                    parts.push(`${formatNumber(practicedTotal)} practiced`);
-                  }
-                  parts.push(`${formatNumber(summary.mastered_count)} mastered`);
-                  if (summary.clean_solve_rate_pct !== null) {
-                    parts.push(
-                      `${summary.clean_solve_rate_pct.toFixed(1)}% clean solve rate`
-                    );
-                  }
-                  return parts.join(" · ");
-                })()
-              : "Spaced-repetition drills from your analyzed mistakes"}
-            {queueData ? ` · ${queueData.active_band_label}` : ""}
-          </>
-        }
-        actions={
-          theme ? (
-            <div className="inline-flex items-center gap-2 text-[12.5px]">
-              <span className="text-[#C89B54] font-medium">
-                Theme: {queueData?.active_filter.theme_label ?? theme}
+      {/* Single calm utility bar (hidden during Coach focused session) */}
+      {!focusedSession && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#23201C]">
+          {/* Left: quiet inline daily progress + lifetime summary */}
+          <div className="flex flex-wrap items-center gap-3 min-w-0 text-[12.5px] tabular">
+            {summary && hasAnalyzedGames ? (
+              <>
+                <div className="inline-flex items-center gap-2">
+                  {goalComplete && (
+                    <CheckCircle2
+                      className="w-3.5 h-3.5 text-[#68A27E] shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="font-semibold text-[#EFECE6]">
+                    Today {formatNumber(practicedToday)}/{formatNumber(effectiveGoalTarget)}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="w-12 h-1.5 rounded-full bg-[#24211D] overflow-hidden inline-block"
+                  >
+                    <span
+                      className={`block h-full rounded-full transition-[width] duration-300 ${
+                        goalComplete ? "bg-[#68A27E]" : "bg-[#C89B54]"
+                      }`}
+                      style={{ width: `${goalPct}%` }}
+                    />
+                  </span>
+                </div>
+                <span className="hidden sm:inline text-[#78726A]">
+                  {practicedTotal > 0 ? `${formatNumber(practicedTotal)} practiced · ` : ""}
+                  {formatNumber(summary.mastered_count)} mastered
+                  {summary.clean_solve_rate_pct !== null
+                    ? ` · ${summary.clean_solve_rate_pct.toFixed(0)}% clean`
+                    : ""}
+                </span>
+              </>
+            ) : (
+              <span className="text-[#8E887E]">
+                Personal mistake drills from your games
               </span>
+            )}
+          </div>
+
+          {/* Right: compact Category dropdown + optional Theme chip + Shuffle */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {theme && (
+              <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[5px] border border-[#C89B54]/45 bg-[#C89B54]/10 text-[12px] text-[#EFECE6]">
+                <span className="text-[#C89B54] font-medium">
+                  {queueData?.active_filter.theme_label ?? theme}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear theme filter"
+                  onClick={() => onSelectTheme(null)}
+                  className="text-[#9A948A] hover:text-[#EFECE6] cursor-pointer"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </span>
+            )}
+
+            <label htmlFor="drill-category-filter" className="sr-only">
+              Drill category
+            </label>
+            <select
+              id="drill-category-filter"
+              aria-label="Drill category"
+              value={theme ? "all" : category}
+              onChange={(e) => {
+                if (theme) onSelectTheme(null);
+                onSelectCategory(e.target.value as TrainingCategoryFilter);
+              }}
+              className="bg-[#161513] border border-[#272420] hover:border-[#3D3932] rounded-[5px] py-[6px] pl-2.5 pr-7 text-[12.5px] leading-snug text-[#EFECE6] transition-colors cursor-pointer"
+            >
+              {CATEGORY_TABS.map((tab) => (
+                <option key={tab.key} value={tab.key}>
+                  {tab.label}
+                </option>
+              ))}
+            </select>
+
+            {summary && hasAnalyzedGames && (summary.due_count ?? 0) > 1 && (
               <button
                 type="button"
-                onClick={() => onSelectTheme(null)}
-                className="text-[#8E887E] hover:text-[#EFECE6] hover:underline cursor-pointer"
+                disabled={queueLoading}
+                onClick={() => setReloadNonce((n) => n + 1)}
+                title="Shuffle next drill"
+                className="py-[6px] px-2.5 rounded-[5px] border border-[#272420] bg-[#161513] hover:border-[#3D3932] hover:bg-[#1E1C19] text-[12px] leading-snug font-medium text-[#BDB7AD] hover:text-[#EFECE6] inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors cursor-pointer"
               >
-                Clear
+                <Shuffle className="w-3 h-3 text-[#C89B54]" aria-hidden="true" />
+                <span className="hidden sm:inline">Shuffle</span>
               </button>
-            </div>
-          ) : undefined
-        }
-      />
-
-      {/* Unified Category Underline Strip */}
-      <div
-        role="tablist"
-        aria-label="Drill categories"
-        className="flex items-center gap-6 overflow-x-auto border-b border-[#23201C] pt-3"
-      >
-        {CATEGORY_TABS.map((tab) => {
-          const isActive = !theme && category === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => onSelectCategory(tab.key)}
-              className={`pb-2.5 text-[13.5px] border-b-[2px] whitespace-nowrap transition-colors inline-flex items-baseline gap-1.5 cursor-pointer ${
-                isActive
-                  ? "border-[#C89B54] text-[#EFECE6] font-semibold"
-                  : "border-transparent text-[#8E887E] hover:text-[#D5D0C7]"
-              }`}
-            >
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="pt-5 space-y-6">
-      {/* Calm daily goal progress strip */}
-      {summary && hasAnalyzedGames && (
-        <DailyGoalStrip
-          summary={summary}
-          onShuffle={
-            (summary.due_count ?? 0) > 1
-              ? () => setReloadNonce((n) => n + 1)
-              : undefined
-          }
-          shuffleDisabled={queueLoading}
-        />
+            )}
+          </div>
+        </div>
       )}
+
+      <div className="space-y-6">
 
       {/* Main Drill Workspace */}
       {queueLoading && !queueData ? (

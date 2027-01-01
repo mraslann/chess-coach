@@ -33,7 +33,7 @@ import { BoardSetupEditor } from "../board/BoardSetupEditor";
 import { ChessBoard } from "../board/ChessBoard";
 import { PromotionPicker } from "../board/PromotionPicker";
 import { EvalBar } from "../EvalBar";
-import { PageHeader, WorkspacePageShell } from "../PageHeader";
+import { WorkspacePageShell } from "../PageHeader";
 import type { LiveStudyCoachContext } from "../study/InteractiveStudyBoard";
 import { EngineLinesStrip } from "../workbench/EngineLinesStrip";
 import { TablebasePanel } from "../workbench/TablebasePanel";
@@ -529,20 +529,17 @@ export function AnalysisLabView({
 
   return (
     <WorkspacePageShell ariaLabel="Analysis studio">
-      <PageHeader
-        title="Analyze"
-        meta={
-          <span className="text-[13px] text-[#8E887E] tabular">
-            {positionLabel} ·{" "}
-            {legality.isTerminal
-              ? "Game over"
-              : `${legality.turnColor === "white" ? "White" : "Black"} to move`}
-          </span>
-        }
-        subtitle="Explore any position with live Stockfish MultiPV, ask the coach, or play it out against the engine."
-        actions={
-          !sparringActive ? (
-            <>
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-2 border-b border-[#23201C]">
+        <span className="text-[12.5px] text-[#8E887E] tabular">
+          <strong className="font-semibold text-[#EFECE6]">{positionLabel}</strong>
+          {" · "}
+          {legality.isTerminal
+            ? "Game over"
+            : `${legality.turnColor === "white" ? "White" : "Black"} to move`}
+        </span>
+
+        {!sparringActive && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
               {copyStatus && (
                 <span className="text-[12px] text-[#68A27E] font-medium">
                   {copyStatus}
@@ -638,10 +635,9 @@ export function AnalysisLabView({
                   </Popover.Content>
                 </Popover.Portal>
               </Popover.Root>
-            </>
-          ) : undefined
-        }
-      />
+          </div>
+        )}
+      </div>
 
       {/* Collapsible FEN / PGN Loader Drawer */}
       {!sparringActive && loaderOpen && (

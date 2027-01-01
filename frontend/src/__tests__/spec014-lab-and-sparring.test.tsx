@@ -77,19 +77,22 @@ describe("Spec 014 — labPgn parser and serializer", () => {
   });
 });
 
-describe("Spec 014 — Analyze tab URL navigation", () => {
-  it("round-trips ?tab=analyze and maps legacy ?tab=train&trainMode=lab to analyze", () => {
+describe("Spec 014 — Free Board URL navigation", () => {
+  it("round-trips Practice Free Board and maps legacy ?tab=analyze and ?tab=train&trainMode=lab to practice board", () => {
     const url = buildUrlForNavState({
       ...DEFAULT_APP_NAV_STATE,
-      tab: "analyze",
+      tab: "practice",
+      practiceMode: "board",
     });
-    expect(url).toBe("/?tab=analyze");
+    expect(url).toBe("/?tab=practice&mode=board");
 
     const parsed = parseNavStateFromLocation("?tab=analyze");
-    expect(parsed.tab).toBe("analyze");
+    expect(parsed.tab).toBe("practice");
+    expect(parsed.practiceMode).toBe("board");
 
     const legacy = parseNavStateFromLocation("?tab=train&trainMode=lab");
-    expect(legacy.tab).toBe("analyze");
+    expect(legacy.tab).toBe("practice");
+    expect(legacy.practiceMode).toBe("board");
   });
 });
 
@@ -127,7 +130,7 @@ describe("Spec 014 — AnalysisLabView and unified TrainView", () => {
         onAskCoachLab={vi.fn()}
       />
     );
-    expect(html).toContain("Analyze");
+    expect(html).toContain("White to move");
     expect(html).toContain("Load FEN / PGN");
     expect(html).toContain("Export");
     expect(html).toContain("Practice vs. Stockfish");

@@ -68,6 +68,8 @@ import type {
   SyncMode,
   SyncRun,
   TablebaseLookupResponse,
+  TodayCompleteStepRequest,
+  TodayPlanResponse,
   TrainingCategoryFilter,
   TrainingImpactResponse,
   TrainingQueueResponse,
@@ -1469,4 +1471,43 @@ export async function getCoachNextSteps(
     `/api/overview/next-steps?${params.toString()}`,
     signal
   );
+}
+
+// ---------------------------------------------------------------------------
+// Guided Today Daily Plan
+// ---------------------------------------------------------------------------
+
+export async function getTodayPlan(
+  options: { bypassCache?: boolean } = {},
+  signal?: AbortSignal
+): Promise<TodayPlanResponse> {
+  const params = new URLSearchParams();
+  appendLocalTimezoneParams(params);
+  const url = `/api/today/plan?${params.toString()}`;
+  if (options.bypassCache) {
+    clientReadCache.delete(url);
+    return requestJson<TodayPlanResponse>(url, { signal });
+  }
+  return cachedGetJson<TodayPlanResponse>(url, signal);
+}
+
+export async function completeTodayStep(
+  payload: TodayCompleteStepRequest
+): Promise<TodayPlanResponse> {
+  clearClientReadCache();
+  let tz: string | null = null;
+  try {
+    tz = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    tz = null;
+  }
+  return requestJson<TodayPlanResponse>("/api/today/complete-step", {
+    method: "POST",
+    body: JSON.stringify({
+      step_key: payload.step_key,
+      target_ref: payload.target_ref ?? null,
+      tz,
+      tz_offset_minutes: new Date().getTimezoneOffset(),
+    }),
+  });
 }

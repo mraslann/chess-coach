@@ -26,7 +26,10 @@ import type {
 } from "../../api/types";
 import { formatWindowLabel } from "../../utils/format";
 import { useLiveCoachSnapshot } from "../../utils/liveCoachStore";
-import type { OverviewSectionTab } from "../../utils/navigation";
+import type {
+  OverviewSectionTab,
+  PracticeModeTab,
+} from "../../utils/navigation";
 import { CoachSetupPrompt } from "./CoachSetupPrompt";
 import { OpeningBookPreviewModal } from "./OpeningBookPreviewModal";
 import type { LiveStudyCoachContext } from "../study/InteractiveStudyBoard";
@@ -52,6 +55,8 @@ export interface LiveDrillCoachContext {
 
 interface FloatingCoachDrawerProps {
   activeTab: WorkspaceTab;
+  practiceMode?: PracticeModeTab;
+  hideLauncher?: boolean;
   hasStudyModalOpen?: boolean;
   mobileAboveBottomBar?: boolean;
   overviewSection: OverviewSectionTab;
@@ -268,6 +273,8 @@ function buildQuickPrompts(
 
 export function FloatingCoachDrawer({
   activeTab,
+  practiceMode = "drills",
+  hideLauncher = false,
   hasStudyModalOpen = false,
   mobileAboveBottomBar = false,
   overviewSection,
@@ -294,15 +301,15 @@ export function FloatingCoachDrawer({
       ? liveStudyProp
       : hasStudyModalOpen
         ? storeSnap.modalStudy
-        : activeTab === "study"
+        : activeTab === "practice" && practiceMode === "guides"
           ? storeSnap.tabStudy
-          : activeTab === "analyze"
+          : activeTab === "practice" && practiceMode === "board"
             ? storeSnap.lab
             : null;
   const liveDrill =
     liveDrillProp !== undefined
       ? liveDrillProp
-      : activeTab === "train"
+      : activeTab === "practice" && practiceMode === "drills"
         ? storeSnap.drill
         : null;
   const [open, setOpen] = useState(false);
@@ -321,7 +328,10 @@ export function FloatingCoachDrawer({
   const configured = Boolean(coachStatus?.configured);
   const activeStudy = liveStudy ?? null;
   const isStudyMode = activeStudy !== null;
-  const activeDrill = activeTab === "train" ? (liveDrill ?? null) : null;
+  const activeDrill =
+    activeTab === "practice" && practiceMode === "drills"
+      ? (liveDrill ?? null)
+      : null;
   const isDrillMode = !isStudyMode && activeDrill !== null;
   const isGameMode =
     !isStudyMode && !isDrillMode && activeTab === "games" && liveGame !== null;
@@ -624,9 +634,17 @@ export function FloatingCoachDrawer({
         ? liveGame.inVariation
           ? "Variation"
           : liveGame.anchorLabel
-        : activeTab === "train"
-          ? "Train"
-          : overviewSectionLabel(overviewSection);
+        : activeTab === "practice"
+          ? practiceMode === "openings"
+            ? "Opening Trainer"
+            : practiceMode === "guides"
+              ? "Study Guides"
+              : practiceMode === "board"
+                ? "Free Board"
+                : "Mistake Drills"
+          : activeTab === "coach"
+            ? "Coach"
+            : overviewSectionLabel(overviewSection);
 
   const headerContextLine = isStudyMode
     ? `${activeStudy.guideTitle}${
@@ -646,6 +664,7 @@ export function FloatingCoachDrawer({
   return (
     <>
       {!open ? (
+        hideLauncher ? null : (
         <button
           type="button"
           onClick={() => setOpen(true)}
@@ -655,18 +674,19 @@ export function FloatingCoachDrawer({
           className={`fixed ${
             mobileAboveBottomBar
               ? "bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] min-[900px]:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
-              : "bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
-          } right-[calc(1rem+env(safe-area-inset-right,0px))] sm:right-[calc(1.25rem+env(safe-area-inset-right,0px))] z-[45] h-11 px-4 rounded-full bg-[#191714] hover:bg-[#23201C] border border-[#C89B54]/50 hover:border-[#C89B54]/80 text-[#EFECE6] shadow-[0_10px_28px_rgba(0,0,0,0.6)] inline-flex items-center gap-2.5 text-[13px] font-medium transition-colors cursor-pointer`}
+              : "bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
+          } right-[calc(0.75rem+env(safe-area-inset-right,0px))] sm:right-[calc(1.25rem+env(safe-area-inset-right,0px))] z-[45] w-11 h-11 sm:w-auto sm:h-11 px-0 sm:px-4 rounded-full bg-[#191714] hover:bg-[#23201C] border border-[#C89B54]/50 hover:border-[#C89B54]/80 text-[#EFECE6] shadow-[0_10px_28px_rgba(0,0,0,0.6)] inline-flex items-center justify-center sm:justify-start gap-2.5 text-[13px] font-medium transition-colors cursor-pointer`}
         >
           <MessageSquare
             className="w-4 h-4 text-[#C89B54] shrink-0"
             aria-hidden="true"
           />
-          <span>Ask coach</span>
+          <span className="hidden sm:inline">Ask coach</span>
           <span className="hidden sm:inline-flex items-center gap-1.5 text-[11.5px] font-normal text-[#9A948A] pl-2 border-l border-[#2F2B25] max-w-[140px] truncate tabular">
             {launcherContextTag}
           </span>
         </button>
+        )
       ) : (
         <aside
           role="dialog"

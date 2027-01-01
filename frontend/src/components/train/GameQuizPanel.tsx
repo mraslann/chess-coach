@@ -1,3 +1,4 @@
+import { AlertCircle, CheckCircle2, XCircle } from "lucide-react";
 import type { GameQuizItem, MoveGradeResponse, GamePly } from "../../api/types";
 
 interface GameQuizPanelProps {
@@ -223,21 +224,30 @@ export function GameQuizPanel({
         </div>
       )}
 
-      {/* 1st Miss: Non-spoiler nudge + held piece so player can evaluate why it fails */}
+      {/* 1st Miss: Prominent Crimson Verdict Banner + held piece so player can evaluate why it fails */}
       {isFirstMiss && grade && (
         <div className="space-y-3">
-          <div className="pt-2 border-t border-[#2E2020] space-y-1">
-            <p className="text-[13px] font-semibold text-[#CA6C6C]">
-              {grade.feedback_title}
-            </p>
-            <p className="text-[12.5px] text-[#C7C1B8] leading-relaxed">
-              {grade.nudge ?? grade.feedback_body}
-            </p>
-            {awaitingRetryReset && (
-              <p className="text-[11.5px] text-[#8E887E]">
-                Your move is held on the board so you can check what it allows.
+          <div
+            role="status"
+            data-quiz-verdict-banner="desktop"
+            className="hidden lg:flex items-start gap-2.5 rounded-[6px] border-l-[3px] border border-[#4E2929] border-l-[#CA6C6C] bg-[#221414] px-3.5 py-3"
+          >
+            <XCircle className="w-4 h-4 text-[#CA6C6C] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <p className="text-[13.5px] font-bold text-[#F5D0D0] leading-snug">
+                {grade.feedback_title}
               </p>
-            )}
+              <p className="text-[12.5px] text-[#E6CBCB] leading-relaxed">
+                {grade.nudge ?? grade.feedback_body}
+              </p>
+              {awaitingRetryReset && (
+                <p className="text-[11.5px] text-[#B89B9B]">
+                  {grade.refutation_move_san
+                    ? `Red arrow shows the reply (${grade.refutation_move_san}).`
+                    : "Your move is held on the board so you can check what it allows."}
+                </p>
+              )}
+            </div>
           </div>
           {hintShown && (
             <p className="text-[12px] text-[#C89B54]">
@@ -280,13 +290,20 @@ export function GameQuizPanel({
       {/* Playable (4-8% tolerance) choice */}
       {isPlayablePending && grade && (
         <div className="space-y-3">
-          <div className="rounded-[5px] border border-[#3D3323] bg-[#1D1A15] px-3 py-2.5 space-y-1">
-            <p className="text-[12.5px] font-bold text-[#C89B54]">
-              {grade.feedback_title}
-            </p>
-            <p className="text-[12.5px] text-[#C7C1B8] leading-relaxed">
-              {grade.feedback_body}
-            </p>
+          <div
+            role="status"
+            data-quiz-verdict-banner="desktop"
+            className="hidden lg:flex items-start gap-2.5 rounded-[6px] border-l-[3px] border border-[#453822] border-l-[#C89B54] bg-[#1E1A13] px-3.5 py-3"
+          >
+            <AlertCircle className="w-4 h-4 text-[#C89B54] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <p className="text-[13.5px] font-bold text-[#F1DFBA] leading-snug">
+                {grade.feedback_title}
+              </p>
+              <p className="text-[12.5px] text-[#DED3BC] leading-relaxed">
+                {grade.feedback_body}
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -313,33 +330,44 @@ export function GameQuizPanel({
       {isResolved && grade && (
         <div className="space-y-3">
           <div
-            className={`rounded-[5px] border px-3 py-2.5 space-y-1 ${
+            role="status"
+            data-quiz-verdict-banner="desktop"
+            className={`hidden lg:flex items-start gap-2.5 rounded-[6px] border-l-[3px] border px-3.5 py-3 ${
               grade.verdict === "solved"
-                ? "border-[#2A3F32] bg-[#151C18]"
+                ? "border-[#2C4636] border-l-[#68A27E] bg-[#141D17]"
                 : grade.verdict === "playable"
-                  ? "border-[#3D3323] bg-[#1D1A15]"
-                  : "border-[#322E28] bg-[#1A1916]"
+                  ? "border-[#453822] border-l-[#C89B54] bg-[#1E1A13]"
+                  : "border-[#4E2929] border-l-[#CA6C6C] bg-[#221414]"
             }`}
           >
-            <p
-              className={`text-[12.5px] font-bold ${
-                grade.verdict === "solved"
-                  ? "text-[#68A27E]"
-                  : grade.verdict === "playable"
-                    ? "text-[#C89B54]"
-                    : "text-[#EFECE6]"
-              }`}
-            >
-              {grade.feedback_title}
-            </p>
-            <p className="text-[12.5px] text-[#C7C1B8] leading-relaxed">
-              {grade.feedback_body}
-            </p>
-            {grade.played_game_san && grade.best_move_san && (
-              <p className="text-[11.5px] text-[#8E887E] pt-0.5">
-                Game move: {grade.played_game_san} · Best: {grade.best_move_san}
-              </p>
+            {grade.verdict === "solved" ? (
+              <CheckCircle2 className="w-4 h-4 text-[#68A27E] shrink-0 mt-0.5" aria-hidden="true" />
+            ) : grade.verdict === "playable" ? (
+              <AlertCircle className="w-4 h-4 text-[#C89B54] shrink-0 mt-0.5" aria-hidden="true" />
+            ) : (
+              <XCircle className="w-4 h-4 text-[#CA6C6C] shrink-0 mt-0.5" aria-hidden="true" />
             )}
+            <div className="min-w-0 space-y-1">
+              <p
+                className={`text-[13.5px] font-bold leading-snug ${
+                  grade.verdict === "solved"
+                    ? "text-[#E2F2E8]"
+                    : grade.verdict === "playable"
+                      ? "text-[#F1DFBA]"
+                      : "text-[#F5D0D0]"
+                }`}
+              >
+                {grade.feedback_title}
+              </p>
+              <p className="text-[12.5px] text-[#D8D3CA] leading-relaxed">
+                {grade.feedback_body}
+              </p>
+              {grade.played_game_san && grade.best_move_san && (
+                <p className="text-[11.5px] text-[#9A948A] pt-0.5">
+                  Game move: {grade.played_game_san} · Best: {grade.best_move_san}
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2">

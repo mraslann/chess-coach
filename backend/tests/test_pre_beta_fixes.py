@@ -686,8 +686,8 @@ def test_daily_goal_counts_distinct_drills_and_allows_continuing_after_goal() ->
     with patch("app.api.training.utc_now", return_value=fixed_now), client:
         # 1. Zero done today
         q0 = client.get("/api/training/queue?tz=UTC").json()
-        assert q0["summary"]["daily_goal"] == 10
-        assert q0["summary"]["daily_goal_target"] == 10
+        assert q0["summary"]["daily_goal"] == 5
+        assert q0["summary"]["daily_goal_target"] == 5
         assert q0["summary"]["practiced_today_count"] == 0
         assert q0["summary"]["due_count"] == 15
 
@@ -726,11 +726,11 @@ def test_daily_goal_counts_distinct_drills_and_allows_continuing_after_goal() ->
 
         q_part = client.get("/api/training/queue?tz=UTC").json()
         assert q_part["summary"]["practiced_today_count"] == 3
-        assert q_part["summary"]["daily_goal_target"] == 10
+        assert q_part["summary"]["daily_goal_target"] == 5
 
-        # 3. Complete 7 more distinct drills -> goal met (10/10), remaining drills still returned!
+        # 3. Complete 2 more distinct drills -> goal met (5/5), remaining drills still returned!
         with sf() as db:
-            for offset, d_id in enumerate(drill_ids[4:11]):
+            for offset, d_id in enumerate(drill_ids[4:6]):
                 db.add(
                     TrainingAttempt(
                         user_id=user_id,
@@ -753,10 +753,10 @@ def test_daily_goal_counts_distinct_drills_and_allows_continuing_after_goal() ->
             db.commit()
 
         q_done = client.get("/api/training/queue?tz=UTC").json()
-        assert q_done["summary"]["practiced_today_count"] == 10
-        assert q_done["summary"]["daily_goal_target"] == 10
-        assert q_done["summary"]["due_count"] == 4
-        assert len(q_done["items"]) == 4  # User can keep training cleanly after meeting goal
+        assert q_done["summary"]["practiced_today_count"] == 5
+        assert q_done["summary"]["daily_goal_target"] == 5
+        assert q_done["summary"]["due_count"] == 9
+        assert len(q_done["items"]) == 9  # User can keep training cleanly after meeting goal
 
 
 def test_daily_goal_fewer_than_10_drills_available() -> None:
@@ -775,7 +775,7 @@ def test_daily_goal_fewer_than_10_drills_available() -> None:
 
     with patch("app.api.training.utc_now", return_value=fixed_now), client:
         q0 = client.get("/api/training/queue?tz=UTC").json()
-        assert q0["summary"]["daily_goal"] == 10
+        assert q0["summary"]["daily_goal"] == 5
         assert q0["summary"]["daily_goal_target"] == 4
         assert q0["summary"]["practiced_today_count"] == 0
 
@@ -911,4 +911,4 @@ def test_overview_next_steps_uses_calm_daily_goal_copy() -> None:
         assert "due" not in (train_step["metric_badge"] or "").lower()
         assert "total due" not in train_step["reason"].lower()
         assert "3" in (train_step["metric_badge"] or "")
-        assert "10" in (train_step["metric_badge"] or "")
+        assert "5" in (train_step["metric_badge"] or "")

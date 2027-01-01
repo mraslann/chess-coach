@@ -2,7 +2,7 @@ import { CheckCircle2 } from "lucide-react";
 import type { TrainingSummary } from "../../api/types";
 import { formatNumber } from "../../utils/format";
 
-export const DEFAULT_DAILY_DRILL_GOAL = 10;
+export const DEFAULT_DAILY_DRILL_GOAL = 5;
 
 interface DailyGoalStripProps {
   summary: TrainingSummary;

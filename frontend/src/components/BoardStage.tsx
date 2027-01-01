@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
+  AlertCircle,
   ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -9,6 +12,7 @@ import {
   MoreHorizontal,
   Volume2,
   VolumeX,
+  XCircle,
 } from "lucide-react";
 import {
   evaluatePosition,
@@ -156,6 +160,8 @@ interface BoardStageProps {
   onOpenOpeningGuide?: (familyKey: string, color: PlayerColor) => void;
   onOpenInLab?: (rootFen: string, movesUci: string[], label?: string) => void;
   onDeleteUploadedGame?: (gameId: number) => Promise<void>;
+  onGuidedGameInteraction?: () => void;
+  onGuidedQuizCompleted?: () => void;
   emptyReason?: EmptyStageReason;
   className?: string;
 }
@@ -289,6 +295,8 @@ export function BoardStage({
   onOpenOpeningGuide,
   onOpenInLab,
   onDeleteUploadedGame,
+  onGuidedGameInteraction,
+  onGuidedQuizCompleted,
   emptyReason = "unselected",
   className = "",
 }: BoardStageProps) {
@@ -356,6 +364,10 @@ export function BoardStage({
   const initializedForGameIdRef = useRef<number | null>(null);
   const scoresheetScrollRef = useRef<HTMLDivElement | null>(null);
   const activeMoveRef = useRef<HTMLButtonElement | null>(null);
+  const mobileRibbonRef = useRef<HTMLDivElement | null>(null);
+  const mobileActiveMoveRef = useRef<HTMLButtonElement | null>(null);
+  const quizRefStepTimerRef = useRef<number | null>(null);
+  const quizRefSnapTimerRef = useRef<number | null>(null);
   const activePositionKeyRef = useRef<string>("");
   const heroBoardColRef = useRef<HTMLDivElement | null>(null);
   const movesTabRef = useRef<HTMLButtonElement | null>(null);
@@ -716,9 +728,9 @@ export function BoardStage({
   const quizIsResolved = Boolean(quizGrade?.resolved);
   const quizIsUnsolved = quizActive && !quizFinished && !quizIsResolved;
 
-  const eligibleQuizMistakeCount = useMemo(() => {
+  const eligibleQuizMistakes = useMemo(() => {
     if (!matchedDetail || matchedDetail.analysis_status !== "analyzed") {
-      return 0;
+      return [];
     }
     return matchedDetail.plies.filter(
       (p) =>
@@ -729,8 +741,11 @@ export function BoardStage({
         (p.win_prob_loss ?? 0) >= 10.0 &&
         Boolean(p.best_move_uci) &&
         p.best_move_uci !== p.uci
-    ).length;
+    );
   }, [matchedDetail]);
+
+  const eligibleQuizMistakeCount = eligibleQuizMistakes.length;
+  const firstPlayerMistakePly = eligibleQuizMistakes[0]?.ply_number ?? null;
 
   const quizLegality = useMemo(() => {
     if (!quizActive || !activeQuizItem) return null;
@@ -746,14 +761,22 @@ export function BoardStage({
         tone: s.tone,
       }));
     }
-    if (quizAwaitingRetry && quizLastAttemptedUci && quizLastAttemptedUci.length >= 4) {
-      return [
-        {
+    if (quizAwaitingRetry) {
+      const shapes: ChessBoardVisualShape[] = [];
+      if (quizGrade?.refutation_move_uci && quizGrade.refutation_move_uci.length >= 4) {
+        shapes.push({
+          from: quizGrade.refutation_move_uci.slice(0, 2),
+          to: quizGrade.refutation_move_uci.slice(2, 4),
+          tone: "threat",
+        });
+      } else if (quizLastAttemptedUci && quizLastAttemptedUci.length >= 4) {
+        shapes.push({
           from: quizLastAttemptedUci.slice(0, 2),
           to: quizLastAttemptedUci.slice(2, 4),
           tone: "threat",
-        },
-      ];
+        });
+      }
+      return shapes;
     }
     if (!quizIsResolved && !quizAwaitingRetry && quizHintShown && activeQuizItem.hint_origin_square) {
       return [{ from: activeQuizItem.hint_origin_square, tone: "plan" }];
@@ -873,6 +896,7 @@ export function BoardStage({
         });
         setQuizGrade(res);
         if (res.resolved) {
+          onGuidedQuizCompleted?.();
           setQuizPendingPlayableUci(null);
           setQuizAwaitingRetry(false);
           if (res.verdict === "solved" || res.verdict === "playable") {
@@ -901,10 +925,64 @@ export function BoardStage({
           setQuizPendingPlayableUci(candidateUci ?? null);
           setBoardSyncVersion((v) => v + 1);
         } else {
-          // 1st miss: hold the player's wrong move on the board until they click "Reset & try again"
+          // 1st miss: briefly animate opponent's punishment move, then snap back so user can retry immediately
           setQuizAttemptNum((n) => n + 1);
+          if (quizRefStepTimerRef.current !== null) {
+            window.clearTimeout(quizRefStepTimerRef.current);
+            quizRefStepTimerRef.current = null;
+          }
+          if (quizRefSnapTimerRef.current !== null) {
+            window.clearTimeout(quizRefSnapTimerRef.current);
+            quizRefSnapTimerRef.current = null;
+          }
           setQuizAwaitingRetry(true);
           setBoardSyncVersion((v) => v + 1);
+
+          const baseFen = activeQuizItem.fen_before;
+          const baseLast = activeQuizItem.last_move_uci
+            ? (uciToSquares(activeQuizItem.last_move_uci) ?? undefined)
+            : undefined;
+          const rawRef = res.refutation_move_uci?.trim().toLowerCase() ?? "";
+          const refApplied =
+            appliedQuizMove && rawRef.length >= 4
+              ? applyMove(
+                  appliedQuizMove.fen,
+                  [],
+                  rawRef.slice(0, 2),
+                  rawRef.slice(2, 4),
+                  rawRef.length >= 5
+                    ? (rawRef[4] as PromotionPiece)
+                    : undefined
+                )
+              : null;
+
+          if (refApplied) {
+            quizRefStepTimerRef.current = window.setTimeout(() => {
+              quizRefStepTimerRef.current = null;
+              setQuizDisplayFen(refApplied.fen);
+              setQuizDisplayLastMove(uciToSquares(rawRef) ?? undefined);
+              if (loadSoundEnabled()) {
+                playChessMoveSound(refApplied.san);
+              }
+              setBoardSyncVersion((v) => v + 1);
+
+              quizRefSnapTimerRef.current = window.setTimeout(() => {
+                quizRefSnapTimerRef.current = null;
+                setQuizAwaitingRetry(false);
+                setQuizDisplayFen(baseFen);
+                setQuizDisplayLastMove(baseLast);
+                setBoardSyncVersion((v) => v + 1);
+              }, 1150);
+            }, 420);
+          } else {
+            quizRefSnapTimerRef.current = window.setTimeout(() => {
+              quizRefSnapTimerRef.current = null;
+              setQuizAwaitingRetry(false);
+              setQuizDisplayFen(baseFen);
+              setQuizDisplayLastMove(baseLast);
+              setBoardSyncVersion((v) => v + 1);
+            }, 650);
+          }
         }
       } catch (err) {
         if (!isAbortError(err)) {
@@ -923,6 +1001,7 @@ export function BoardStage({
       quizAttemptNum,
       quizHintsUsed,
       quizIndex,
+      onGuidedQuizCompleted,
     ]
   );
 
@@ -1078,6 +1157,21 @@ export function BoardStage({
     }
   }, [activeMainLinePly, activeVariationNode?.id, inVariation, gameId]);
 
+  // Auto-scroll active move into view inside the horizontal mobile move ribbon
+  useEffect(() => {
+    const ribbon = mobileRibbonRef.current;
+    const chip = mobileActiveMoveRef.current;
+    if (!ribbon) return;
+    if (!inVariation && activeMainLinePly === 0) {
+      ribbon.scrollLeft = 0;
+      return;
+    }
+    if (!chip) return;
+    const targetLeft =
+      chip.offsetLeft - ribbon.clientWidth / 2 + chip.clientWidth / 2;
+    ribbon.scrollLeft = Math.max(0, targetLeft);
+  }, [activeMainLinePly, inVariation, gameId]);
+
   useEffect(() => {
     setFreeSparringOpen(false);
     setExportPgnError(null);
@@ -1208,13 +1302,15 @@ export function BoardStage({
       posKey: activePositionKey,
     };
     if (
-      !soundEnabled ||
       !isVisible ||
       currentGameId === null ||
       prev.gameId !== currentGameId ||
-      prev.posKey === activePositionKey ||
-      !currentMoveSanForAudio
+      prev.posKey === activePositionKey
     ) {
+      return;
+    }
+    onGuidedGameInteraction?.();
+    if (!soundEnabled || !currentMoveSanForAudio) {
       return;
     }
     playChessMoveSound(currentMoveSanForAudio);
@@ -1224,6 +1320,7 @@ export function BoardStage({
     currentMoveSanForAudio,
     soundEnabled,
     isVisible,
+    onGuidedGameInteraction,
   ]);
 
   const moveBadge: ChessBoardMoveBadge | null = useMemo(() => {
@@ -1709,11 +1806,11 @@ export function BoardStage({
 
       {/* Scrollable Main Study Canvas (Hero Board Stage above the fold + Charts & Phase Breakdown below) */}
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="max-w-[1140px] mx-auto w-full px-5 sm:px-9 pt-6 sm:pt-7 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] min-[900px]:pb-16">
+        <div className="max-w-[1140px] mx-auto w-full px-3.5 sm:px-9 pt-3 sm:pt-7 pb-[calc(3rem+env(safe-area-inset-bottom,0px))] min-[900px]:pb-16">
           {/* Clean Unified Game Header */}
-          <div className="flex flex-wrap items-end justify-between gap-4 pb-5 mb-6 border-b border-[#23201C]">
+          <div className="flex flex-wrap items-end justify-between gap-2.5 sm:gap-4 pb-3 mb-3 sm:pb-5 sm:mb-6 border-b border-[#23201C]">
             <div className="min-w-0">
-              <div className="flex items-baseline gap-2.5 min-w-0">
+              <div className="flex items-baseline gap-2 min-w-0">
                 {game.eco_code && (
                   <span className="text-xs font-bold text-[#C89B54] tabular shrink-0">
                     {game.eco_code}
@@ -1721,7 +1818,7 @@ export function BoardStage({
                 )}
                 <h1
                   title={openingTitle}
-                  className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.02em] text-[#EFECE6] truncate"
+                  className="text-[17px] sm:text-[22px] font-semibold tracking-[-0.02em] text-[#EFECE6] truncate"
                 >
                   {openingTitle}
                 </h1>
@@ -1970,6 +2067,45 @@ export function BoardStage({
             </div>
           )}
 
+          {/* Quiet guided prompt on analyzed games with mistakes */}
+          {isAnalyzed &&
+            !quizActive &&
+            !freeSparringOpen &&
+            eligibleQuizMistakeCount > 0 &&
+            firstPlayerMistakePly !== null && (
+              <div
+                data-game-mistake-prompt="true"
+                className="mb-2 sm:mb-5 px-3 py-1.5 sm:px-3.5 sm:py-2.5 rounded-[5px] border border-[#272420] bg-[#161513] flex flex-wrap items-center justify-between gap-2 text-[12px] sm:text-[12.5px]"
+              >
+                <span className="text-[#C7C1B8] tabular">
+                  <strong className="font-semibold text-[#EFECE6]">
+                    {eligibleQuizMistakeCount}{" "}
+                    {eligibleQuizMistakeCount === 1
+                      ? "key mistake"
+                      : "key mistakes"}
+                  </strong>
+                  <span className="hidden sm:inline"> in this game</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleJumpMainLine(firstPlayerMistakePly)}
+                    className="text-[#C89B54] hover:underline font-medium cursor-pointer"
+                  >
+                    Jump to first mistake
+                  </button>
+                  <button
+                    type="button"
+                    disabled={quizLoading}
+                    onClick={() => void handleStartQuiz()}
+                    className="hidden sm:inline text-[#EFECE6] hover:text-[#C89B54] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    Quiz me →
+                  </button>
+                </div>
+              </div>
+            )}
+
           {/* HERO STAGE: Free-Play Sparring OR Quiz Sparring OR Normal/Quiz Board + Panel */}
           {freeSparringOpen ? (
             <div className="pb-7 border-b border-[#23201C]">
@@ -2029,6 +2165,118 @@ export function BoardStage({
               ref={heroBoardColRef}
               className="w-full max-w-[504px] lg:flex-1 lg:max-w-[492px] xl:max-w-[520px] shrink-0 flex flex-col"
             >
+              {/* Mobile-first prominent Quiz Verdict Banner directly above the board */}
+              {quizActive && quizGrade && !quizFinished && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-quiz-verdict-banner="mobile"
+                  className={`lg:hidden mb-3 rounded-[6px] border-l-[3px] border px-3.5 py-2.5 space-y-2 ${
+                    quizGrade.verdict === "solved"
+                      ? "bg-[#141D17] border-[#2C4636] border-l-[#68A27E] text-[#E2F2E8]"
+                      : quizGrade.verdict === "playable"
+                        ? "bg-[#1E1A13] border-[#453822] border-l-[#C89B54] text-[#F1DFBA]"
+                        : "bg-[#221414] border-[#4E2929] border-l-[#CA6C6C] text-[#F5D0D0]"
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    {quizGrade.verdict === "solved" ? (
+                      <CheckCircle2 className="w-4 h-4 text-[#68A27E] shrink-0 mt-0.5" aria-hidden="true" />
+                    ) : quizGrade.verdict === "playable" ? (
+                      <AlertCircle className="w-4 h-4 text-[#C89B54] shrink-0 mt-0.5" aria-hidden="true" />
+                    ) : (
+                      <XCircle className="w-4 h-4 text-[#CA6C6C] shrink-0 mt-0.5" aria-hidden="true" />
+                    )}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="text-[13.5px] font-bold leading-snug">
+                        {quizGrade.feedback_title}
+                      </p>
+                      <p className="text-[12.5px] opacity-95 leading-snug">
+                        {quizGrade.verdict === "missed" && !quizGrade.resolved
+                          ? (quizGrade.nudge ?? quizGrade.feedback_body)
+                          : quizGrade.feedback_body}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {quizAwaitingRetry && activeQuizItem && (
+                      <button
+                        type="button"
+                        disabled={quizGradingBusy}
+                        onClick={() => {
+                          setQuizAwaitingRetry(false);
+                          setQuizPendingPlayableUci(null);
+                          setQuizDisplayFen(activeQuizItem.fen_before);
+                          setQuizDisplayLastMove(
+                            activeQuizItem.last_move_uci
+                              ? (uciToSquares(activeQuizItem.last_move_uci) ?? undefined)
+                              : undefined
+                          );
+                          setBoardSyncVersion((v) => v + 1);
+                        }}
+                        className="h-8 px-3 rounded-[4px] bg-[#C89B54] hover:bg-[#D5A963] text-[#141311] text-[12px] font-semibold cursor-pointer"
+                      >
+                        Try again
+                      </button>
+                    )}
+                    {!quizGrade.resolved && quizGrade.verdict === "playable" && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={quizGradingBusy}
+                          onClick={() => {
+                            setQuizGrade(null);
+                            setQuizPendingPlayableUci(null);
+                            if (activeQuizItem) {
+                              setQuizDisplayFen(activeQuizItem.fen_before);
+                              setQuizDisplayLastMove(
+                                activeQuizItem.last_move_uci
+                                  ? (uciToSquares(activeQuizItem.last_move_uci) ?? undefined)
+                                  : undefined
+                              );
+                              setBoardSyncVersion((v) => v + 1);
+                            }
+                          }}
+                          className="h-8 px-3 rounded-[4px] bg-[#C89B54] hover:bg-[#D5A963] text-[#141311] text-[12px] font-semibold cursor-pointer"
+                        >
+                          Try sharper
+                        </button>
+                        <button
+                          type="button"
+                          disabled={quizGradingBusy}
+                          onClick={() =>
+                            void submitQuizAction("accept_playable", quizPendingPlayableUci)
+                          }
+                          className="h-8 px-3 rounded-[4px] border border-[#322E28] bg-[#211F1B] text-[#EFECE6] text-[12px] font-semibold cursor-pointer"
+                        >
+                          Accept
+                        </button>
+                      </>
+                    )}
+                    {quizGrade.resolved && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (quizIndex + 1 < quizItems.length) {
+                            loadQuizItemAt(quizItems, quizIndex + 1);
+                          } else {
+                            setQuizFinished(true);
+                          }
+                        }}
+                        className="h-8 px-3 rounded-[4px] bg-[#C89B54] hover:bg-[#D5A963] text-[#141311] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>
+                          {quizIndex + 1 < quizItems.length
+                            ? "Next mistake"
+                            : "Finish quiz"}
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Top Player Bar (aligned flush with 8x8 board) */}
               <div className={`${quizActive ? "" : "pl-[30px] sm:pl-[32px]"} flex items-center justify-between gap-2 mb-2`}>
                 <div className="flex items-center gap-2 min-w-0">
@@ -2080,7 +2328,7 @@ export function BoardStage({
                   />
                 )}
 
-                <div className="relative flex-1 min-w-0 aspect-square border border-[#342F28] overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.45)]">
+                <div className="relative flex-1 min-w-0 aspect-square ring-1 ring-[#342F28] overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.45)]">
                   <ChessBoard
                     fen={
                       quizActive && activeQuizItem
@@ -2196,9 +2444,151 @@ export function BoardStage({
                 </span>
               </div>
 
+              {/* Mobile-first Move Ribbon + Inline Replay Controls directly beneath board (<lg) */}
+              {!quizActive && (
+                <div className="lg:hidden mt-2.5 space-y-2">
+                  {/* Single-row scrollable move strip so you see every move while watching the board */}
+                  {matchedDetail && matchedDetail.plies.length > 0 && (
+                    <div
+                      ref={mobileRibbonRef}
+                      data-mobile-move-ribbon="true"
+                      aria-label="Move list strip"
+                      className="flex items-center gap-1 overflow-x-auto py-1 px-1.5 rounded-[4px] bg-[#161513] border border-[#23201C] text-[12px] tabular"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleJumpMainLine(0)}
+                        className={`px-2 py-1 rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          !inVariation && activeMainLinePly === 0
+                            ? "bg-[#C89B54]/20 text-[#EFECE6] font-semibold"
+                            : "text-[#7D776E] hover:text-[#EFECE6]"
+                        }`}
+                      >
+                        Start
+                      </button>
+                      {matchedDetail.plies.map((ply) => {
+                        const isActiveMove =
+                          !inVariation && activeMainLinePly === ply.ply_number;
+                        const moveNum =
+                          moveNumberByPly.get(ply.ply_number) ??
+                          Math.max(1, Math.ceil(ply.ply_number / 2));
+                        const meta =
+                          hasEvaluationData &&
+                          isNoteworthyClassification(ply.classification)
+                            ? getClassificationMeta(ply.classification)
+                            : null;
+                        return (
+                          <button
+                            key={ply.ply_number}
+                            ref={isActiveMove ? mobileActiveMoveRef : undefined}
+                            type="button"
+                            onClick={() => handleJumpMainLine(ply.ply_number)}
+                            className={`px-1.5 py-1 rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                              isActiveMove
+                                ? "bg-[#C89B54] text-[#141311] font-bold"
+                                : "text-[#D5D0C7] hover:bg-[#22201C]"
+                            }`}
+                          >
+                            {ply.side_to_move === "white" && (
+                              <span
+                                className={
+                                  isActiveMove
+                                    ? "text-[#141311]/75 mr-0.5"
+                                    : "text-[#7D776E] mr-0.5"
+                                }
+                              >
+                                {moveNum}.
+                              </span>
+                            )}
+                            <span>{ply.san}</span>
+                            {meta?.symbol && !isActiveMove && (
+                              <span
+                                className="ml-0.5 font-bold"
+                                style={{ color: meta.ink }}
+                              >
+                                {meta.symbol}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Thumb-friendly inline replay buttons (|< < > >|) right under the board */}
+                  <div
+                    role="group"
+                    aria-label="Mobile move replay controls"
+                    data-mobile-replay-controls="true"
+                    className="grid grid-cols-4 gap-1.5"
+                  >
+                    <button
+                      type="button"
+                      aria-label="First position"
+                      disabled={startDisabled}
+                      onClick={() => {
+                        if (!matchedDetail) return;
+                        setPendingPromotion(null);
+                        setVariationState((prev) =>
+                          jumpToStart(prev, matchedDetail.plies.length)
+                        );
+                      }}
+                      className="h-10 rounded-[4px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronsLeft className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Previous move"
+                      disabled={backDisabled}
+                      onClick={() => {
+                        if (!matchedDetail) return;
+                        setPendingPromotion(null);
+                        setVariationState((prev) =>
+                          stepBackward(prev, matchedDetail.plies.length)
+                        );
+                      }}
+                      className="h-10 rounded-[4px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#EFECE6] disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next move"
+                      disabled={forwardDisabled}
+                      onClick={() => {
+                        if (!matchedDetail) return;
+                        setPendingPromotion(null);
+                        setVariationState((prev) =>
+                          stepForward(prev, matchedDetail.plies.length)
+                        );
+                      }}
+                      className="h-10 rounded-[4px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#EFECE6] disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Final position"
+                      disabled={endDisabled}
+                      onClick={() => {
+                        if (!matchedDetail) return;
+                        setPendingPromotion(null);
+                        setVariationState((prev) =>
+                          jumpToEnd(prev, matchedDetail.plies.length)
+                        );
+                      }}
+                      className="h-10 rounded-[4px] bg-[#191815] hover:bg-[#22201C] border border-[#2B2823] text-[#D6D1C7] disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronsRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Quiet Board Controls + Critical-Moment Stepper (hidden during spoiler-free Quiz me) */}
               {!quizActive && (
-              <div className="pl-[30px] sm:pl-[32px] mt-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="lg:pl-[30px] sm:pl-[32px] mt-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div
                   role="group"
                   aria-label="Board tools"

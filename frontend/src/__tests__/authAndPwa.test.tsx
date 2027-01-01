@@ -169,7 +169,7 @@ describe("Spec 010 SignInView and TopStudioBar auth + safe-area rendering", () =
   it("shows quiet Sign out in TopStudioBar only in password mode when unlinked and applies top safe-area inset", () => {
     const baseProps = {
       account: null,
-      activeTab: "overview" as const,
+      activeTab: "coach" as const,
       onSelectTab: () => {},
       latestSync: null,
       health: null,

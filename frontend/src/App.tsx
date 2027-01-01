@@ -10,6 +10,7 @@ import {
 import { RefreshCw, X } from "lucide-react";
 import {
   clearClientReadCache,
+  completeTodayStep,
   connectChessCom,
   connectLichess,
   deleteUploadedGame,
@@ -18,7 +19,6 @@ import {
   getAccounts,
   getAnalysisStatus,
   getAuthStatus,
-  getCoachNextSteps,
   getCoachStatus,
   getErrorMessage,
   getGameDetail,
@@ -28,6 +28,7 @@ import {
   getOverview,
   getOverviewHabits,
   getStudyGuides,
+  getTodayPlan,
   getTrainingImpact,
   getTrainingQueue,
   isAbortError,
@@ -64,6 +65,8 @@ import {
   type PlayerColor,
   type SyncMode,
   type SyncRun,
+  type TodayPlanResponse,
+  type TodayPlanStep,
   type TrainingCategoryFilter,
   type WorkspaceTab,
 } from "./api/types";
@@ -92,13 +95,13 @@ const AdminConsoleModal = lazy(() =>
     default: m.AdminConsoleModal,
   }))
 );
-const AnalysisLabView = lazy(() =>
-  import("./components/train/AnalysisLabView").then((m) => ({
-    default: m.AnalysisLabView,
-  }))
-);
 const BoardStage = lazy(() =>
   import("./components/BoardStage").then((m) => ({ default: m.BoardStage }))
+);
+const CoachView = lazy(() =>
+  import("./components/coach/CoachView").then((m) => ({
+    default: m.CoachView,
+  }))
 );
 const FloatingCoachDrawer = lazy(() =>
   import("./components/coach/FloatingCoachDrawer").then((m) => ({
@@ -107,6 +110,11 @@ const FloatingCoachDrawer = lazy(() =>
 );
 const GameRail = lazy(() =>
   import("./components/GameRail").then((m) => ({ default: m.GameRail }))
+);
+const GuidedSessionStrip = lazy(() =>
+  import("./components/today/GuidedSessionStrip").then((m) => ({
+    default: m.GuidedSessionStrip,
+  }))
 );
 const InviteAcceptView = lazy(() =>
   import("./components/InviteAcceptView").then((m) => ({
@@ -121,6 +129,11 @@ const OnboardingView = lazy(() =>
 const OverviewView = lazy(() =>
   import("./components/overview/OverviewView").then((m) => ({
     default: m.OverviewView,
+  }))
+);
+const PracticeView = lazy(() =>
+  import("./components/practice/PracticeView").then((m) => ({
+    default: m.PracticeView,
   }))
 );
 const ResetPasswordView = lazy(() =>
@@ -140,12 +153,6 @@ const StudyGuideModal = lazy(() =>
   import("./components/study/StudyGuideModal").then((m) => ({
     default: m.StudyGuideModal,
   }))
-);
-const StudyView = lazy(() =>
-  import("./components/study/StudyView").then((m) => ({ default: m.StudyView }))
-);
-const TrainView = lazy(() =>
-  import("./components/train/TrainView").then((m) => ({ default: m.TrainView }))
 );
 const UnlinkAccountDialog = lazy(() =>
   import("./components/UnlinkAccountDialog").then((m) => ({
@@ -178,6 +185,7 @@ import {
   parseNavStateFromLocation,
   type AppNavState,
   type OverviewSectionTab,
+  type PracticeModeTab,
   type StudyPhaseTab,
 } from "./utils/navigation";
 
@@ -307,9 +315,23 @@ function AuthenticatedWorkspace({
   const initialNav = initialNavRef.current;
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialNav.tab);
+  const [practiceMode, setPracticeMode] = useState<PracticeModeTab>(
+    initialNav.practiceMode ?? "drills"
+  );
   const [overviewSection, setOverviewSection] = useState<OverviewSectionTab>(
     initialNav.section
   );
+  const [todayPlan, setTodayPlan] = useState<TodayPlanResponse | null>(null);
+  const [todayLoading, setTodayLoading] = useState(true);
+  const [todayError, setTodayError] = useState<string | null>(null);
+  const [todayRefreshNonce, setTodayRefreshNonce] = useState(0);
+  const [activeGuidedStep, setActiveGuidedStep] = useState<number | null>(null);
+  const [guidedStepInteracted, setGuidedStepInteracted] = useState(false);
+  const [markingGuidedDone, setMarkingGuidedDone] = useState(false);
+  const [autoStartRepertoire, setAutoStartRepertoire] = useState<{
+    mode: "leaks" | "line";
+    nonce: number;
+  } | null>(null);
   const [studyPhase, setStudyPhase] = useState<StudyPhaseTab>(
     initialNav.studyPhase ?? "all"
   );
@@ -404,6 +426,7 @@ function AuthenticatedWorkspace({
   const navStateRef = useRef<AppNavState>(initialNav);
   navStateRef.current = {
     tab: activeTab,
+    practiceMode,
     section: overviewSection,
     gameId: selectedGameId,
     gamePly,
@@ -443,6 +466,7 @@ function AuthenticatedWorkspace({
         event.state
       );
       setActiveTab(restored.tab);
+      setPracticeMode(restored.practiceMode ?? "drills");
       setOverviewSection(restored.section);
       pinnedGameIdRef.current = restored.gameId;
       setSelectedGameId(restored.gameId);
@@ -532,6 +556,7 @@ function AuthenticatedWorkspace({
           setOverviewRefreshNonce((n) => n + 1);
           setStudyRefreshNonce((n) => n + 1);
           setTrainRefreshNonce((n) => n + 1);
+          setTodayRefreshNonce((n) => n + 1);
         }
 
         if (
@@ -779,6 +804,45 @@ function AuthenticatedWorkspace({
     return () => controller.abort();
   }, [accountId, refreshAnalysisStatus]);
 
+  // Fetch Today's 3-step guided plan whenever account, games, analysis, or drills update
+  const hasLoadedTodayRef = useRef(false);
+  useEffect(() => {
+    if (accountId === null) {
+      hasLoadedTodayRef.current = false;
+      setTodayPlan(null);
+      setTodayLoading(false);
+      setTodayError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    if (!hasLoadedTodayRef.current) {
+      setTodayLoading(true);
+    }
+    setTodayError(null);
+
+    getTodayPlan({ bypassCache: todayRefreshNonce > 0 }, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        hasLoadedTodayRef.current = true;
+        setTodayPlan(res);
+        setTodayError(null);
+      })
+      .catch((err) => {
+        if (isAbortError(err)) return;
+        setTodayError(
+          getErrorMessage(err, "Unable to load today's study plan.")
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setTodayLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [accountId, todayRefreshNonce, overviewRefreshNonce, trainRefreshNonce]);
+
   // Fetch Player Overview silently in place whenever slice filters, account, or refresh nonce change
   useEffect(() => {
     if (accountId === null) {
@@ -797,9 +861,6 @@ function AuthenticatedWorkspace({
       setOverviewRefreshing(true);
     }
     setOverviewError(null);
-
-    // Fire Today's Focus in parallel with Overview so it never waits in a sequential waterfall
-    void getCoachNextSteps(overviewFilters).catch(() => {});
 
     getOverview(overviewFilters, controller.signal)
       .then((response) => {
@@ -843,8 +904,8 @@ function AuthenticatedWorkspace({
         limit: 25,
       }).catch(() => {});
       void getTrainingImpact().catch(() => {});
-      void import("./components/train/TrainView").catch(() => {});
-      void import("./components/study/StudyView").catch(() => {});
+      void import("./components/practice/PracticeView").catch(() => {});
+      void import("./components/overview/OverviewView").catch(() => {});
       void import("./components/GameRail").catch(() => {});
       void import("./components/BoardStage").catch(() => {});
     }, 600);
@@ -1167,7 +1228,11 @@ function AuthenticatedWorkspace({
       setStageAnalyzeError(null);
       if (!hadAccountBefore) {
         hasLoadedOverviewRef.current = false;
-        setActiveTab("overview");
+        hasLoadedTodayRef.current = false;
+        setActiveTab("coach");
+        setPracticeMode("drills");
+        setActiveGuidedStep(null);
+        setGuidedStepInteracted(false);
         setStudyPhase("all");
         setStudyGuide(null);
         setTrainCategory("all");
@@ -1266,10 +1331,15 @@ function AuthenticatedWorkspace({
     }
 
     hasLoadedOverviewRef.current = false;
+    hasLoadedTodayRef.current = false;
     setLatestSync(null);
     setAnalysisStatus(null);
     prevAnalysisRef.current = null;
-    setActiveTab("overview");
+    setActiveTab("coach");
+    setPracticeMode("drills");
+    setActiveGuidedStep(null);
+    setGuidedStepInteracted(false);
+    setTodayPlan(null);
     setStudyPhase("all");
     setStudyGuide(null);
     setTrainCategory("all");
@@ -1497,6 +1567,7 @@ function AuthenticatedWorkspace({
       commitNavHistory(
         {
           tab: "games",
+          practiceMode: navStateRef.current.practiceMode,
           section: navStateRef.current.section,
           gameId: null,
           gamePly: null,
@@ -1518,20 +1589,39 @@ function AuthenticatedWorkspace({
     setDrillCoachOpenRequest(null);
   }, []);
 
+  const handleSelectPracticeMode = useCallback(
+    (nextMode: PracticeModeTab) => {
+      clearDrillCoachState();
+      setPracticeMode(nextMode);
+      setActiveTab("practice");
+      commitNavHistory(
+        {
+          ...navStateRef.current,
+          tab: "practice",
+          practiceMode: nextMode,
+        },
+        "push"
+      );
+    },
+    [commitNavHistory, clearDrillCoachState]
+  );
+
   const handlePracticeTheme = useCallback(
     (themeKey: string) => {
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
       clearDrillCoachState();
       setTrainCategory("all");
-      setTrainTheme(themeKey);
-      setActiveTab("train");
+      setTrainTheme(themeKey || null);
+      setPracticeMode("drills");
+      setActiveTab("practice");
       commitNavHistory(
         {
           ...navStateRef.current,
-          tab: "train",
+          tab: "practice",
+          practiceMode: "drills",
           trainCategory: "all",
-          trainTheme: themeKey,
+          trainTheme: themeKey || null,
         },
         "push"
       );
@@ -1547,7 +1637,8 @@ function AuthenticatedWorkspace({
       commitNavHistory(
         {
           ...navStateRef.current,
-          tab: "train",
+          tab: "practice",
+          practiceMode: "drills",
           trainCategory: category,
           trainTheme: null,
         },
@@ -1567,7 +1658,8 @@ function AuthenticatedWorkspace({
       commitNavHistory(
         {
           ...navStateRef.current,
-          tab: "train",
+          tab: "practice",
+          practiceMode: "drills",
           trainCategory: themeKey !== null ? "all" : navStateRef.current.trainCategory,
           trainTheme: themeKey,
         },
@@ -1624,10 +1716,13 @@ function AuthenticatedWorkspace({
       setStudyPhase(nextPhase);
       setStudyGuide(null);
       setStudyCoachOpenRequest(null);
+      setPracticeMode("guides");
+      setActiveTab("practice");
       commitNavHistory(
         {
           ...navStateRef.current,
-          tab: "study",
+          tab: "practice",
+          practiceMode: "guides",
           studyPhase: nextPhase,
           studyGuide: null,
         },
@@ -1641,12 +1736,14 @@ function AuthenticatedWorkspace({
     (phase: StudyPhaseTab, slug: string) => {
       setStudyPhase(phase);
       setStudyGuide(slug);
-      setActiveTab("study");
+      setPracticeMode("guides");
+      setActiveTab("practice");
       setStudyCoachOpenRequest(null);
       commitNavHistory(
         {
           ...navStateRef.current,
-          tab: "study",
+          tab: "practice",
+          practiceMode: "guides",
           studyPhase: phase,
           studyGuide: slug,
         },
@@ -1662,7 +1759,8 @@ function AuthenticatedWorkspace({
     commitNavHistory(
       {
         ...navStateRef.current,
-        tab: "study",
+        tab: "practice",
+        practiceMode: "guides",
         studyGuide: null,
       },
       "push"
@@ -1707,6 +1805,14 @@ function AuthenticatedWorkspace({
 
   const handleSelectWorkspaceTab = useCallback(
     (nextTab: WorkspaceTab) => {
+      if (nextTab === "coach") {
+        setActiveGuidedStep(null);
+        setGuidedStepInteracted(false);
+        setTodayRefreshNonce((n) => n + 1);
+      } else if (nextTab !== navStateRef.current.tab || activeGuidedStep !== null) {
+        setActiveGuidedStep(null);
+        setGuidedStepInteracted(false);
+      }
       if (nextTab === navStateRef.current.tab) return;
       setActiveTab(nextTab);
       setStudyModalTarget(null);
@@ -1720,7 +1826,7 @@ function AuthenticatedWorkspace({
         "push"
       );
     },
-    [commitNavHistory, clearDrillCoachState]
+    [activeGuidedStep, commitNavHistory, clearDrillCoachState]
   );
 
   const handleOpenInLab = useCallback(
@@ -1731,20 +1837,113 @@ function AuthenticatedWorkspace({
         label,
         nonce: Date.now() + Math.random(),
       });
-      setActiveTab("analyze");
+      setPracticeMode("board");
+      setActiveTab("practice");
       setStudyModalTarget(null);
       setStudyCoachOpenRequest(null);
       clearDrillCoachState();
       commitNavHistory(
         {
           ...navStateRef.current,
-          tab: "analyze",
+          tab: "practice",
+          practiceMode: "board",
         },
         "push"
       );
     },
     [commitNavHistory, clearDrillCoachState]
   );
+
+  const handleStartTodayStep = useCallback(
+    (step: TodayPlanStep) => {
+      const action = step.action;
+      if (action.kind === "analyze_batch") {
+        void handleEnqueueBatchAnalysis("latest_50");
+        return;
+      }
+      setActiveGuidedStep(step.step_number);
+      setGuidedStepInteracted(false);
+      if (action.kind === "open_game" && action.game_id) {
+        handleOpenGameAtPly(action.game_id, action.ply_number ?? 0);
+        return;
+      }
+      if (action.kind === "practice_drills") {
+        setTrainCategory("all");
+        setTrainTheme(action.theme_key ?? null);
+        handleSelectPracticeMode("drills");
+        return;
+      }
+      if (action.kind === "practice_openings") {
+        const targetColor = action.color === "black" ? "black" : "white";
+        setRepertoireTarget({
+          color: targetColor,
+          movesUci: action.moves_uci ?? [],
+          nonce: Date.now(),
+        });
+        setAutoStartRepertoire({ mode: "leaks", nonce: Date.now() });
+        handleSelectPracticeMode("openings");
+        return;
+      }
+      if (action.kind === "practice_guide") {
+        if (action.guide_slug) {
+          handleOpenStudyGuideInTab("all", action.guide_slug);
+        } else {
+          handleSelectPracticeMode("guides");
+        }
+      }
+    },
+    [
+      handleEnqueueBatchAnalysis,
+      handleOpenGameAtPly,
+      handleOpenStudyGuideInTab,
+      handleSelectPracticeMode,
+    ]
+  );
+
+  const handleMarkGuidedStepDone = useCallback(
+    async (explicitStepKey?: "review_game" | "study_guide") => {
+      const activeStepObj = todayPlan?.steps.find(
+        (s) => s.step_number === activeGuidedStep
+      );
+      const stepKey =
+        explicitStepKey ??
+        (activeStepObj?.step_key === "review_game" ||
+        activeStepObj?.step_key === "study_guide"
+          ? activeStepObj.step_key
+          : null);
+      if (!stepKey || markingGuidedDone) return;
+      setMarkingGuidedDone(true);
+      try {
+        const updated = await completeTodayStep({ step_key: stepKey });
+        setTodayPlan(updated);
+      } catch {
+        // Keep user moving smoothly even on transient error
+      } finally {
+        setMarkingGuidedDone(false);
+      }
+    },
+    [activeGuidedStep, markingGuidedDone, todayPlan]
+  );
+
+  const handleGuidedQuizCompleted = useCallback(() => {
+    const activeStepObj = todayPlan?.steps.find(
+      (s) => s.step_number === activeGuidedStep
+    );
+    if (
+      activeStepObj?.step_key === "review_game" &&
+      activeStepObj.status !== "completed"
+    ) {
+      void handleMarkGuidedStepDone("review_game");
+    }
+  }, [activeGuidedStep, handleMarkGuidedStepDone, todayPlan]);
+
+  const handleGuidedDrillResolved = useCallback(() => {
+    setTodayRefreshNonce((n) => n + 1);
+  }, []);
+
+  const handleGuidedRepertoireCompleted = useCallback(() => {
+    setTodayRefreshNonce((n) => n + 1);
+  }, []);
 
   const introUserKey = authUser?.id
     ? `u-${authUser.id}`
@@ -1764,12 +1963,14 @@ function AuthenticatedWorkspace({
 
   const handleCoachNavigationAction = useCallback(
     (action: CoachNavigationAction) => {
+      setActiveGuidedStep(null);
+      setGuidedStepInteracted(false);
       switch (action.kind) {
         case "train_theme": {
           if (action.theme_key && action.theme_key !== "all") {
             handlePracticeTheme(action.theme_key);
           } else {
-            handleSelectWorkspaceTab("train");
+            handleSelectPracticeMode("drills");
           }
           break;
         }
@@ -1780,23 +1981,15 @@ function AuthenticatedWorkspace({
             movesUci: action.moves_uci ?? [],
             nonce: Date.now(),
           });
-          setActiveTab("overview");
-          setOverviewSection("openings");
-          commitNavHistory(
-            {
-              ...navStateRef.current,
-              tab: "overview",
-              section: "openings",
-            },
-            "push"
-          );
+          setAutoStartRepertoire(null);
+          handleSelectPracticeMode("openings");
           break;
         }
         case "study_guide": {
           if (action.study_slug) {
             handleOpenStudyGuideInTab("all", action.study_slug);
           } else {
-            handleSelectWorkspaceTab("study");
+            handleSelectPracticeMode("guides");
           }
           break;
         }
@@ -1807,7 +2000,7 @@ function AuthenticatedWorkspace({
               action.color === "black" ? "black" : "white"
             );
           } else {
-            handleSelectWorkspaceTab("study");
+            handleSelectPracticeMode("guides");
           }
           break;
         }
@@ -1821,12 +2014,16 @@ function AuthenticatedWorkspace({
         }
         case "overview_section": {
           const sec = action.overview_section ?? "summary";
-          setActiveTab("overview");
+          if (sec === "coach") {
+            handleSelectWorkspaceTab("coach");
+            break;
+          }
+          setActiveTab("insights");
           setOverviewSection(sec);
           commitNavHistory(
             {
               ...navStateRef.current,
-              tab: "overview",
+              tab: "insights",
               section: sec,
             },
             "push"
@@ -1834,7 +2031,7 @@ function AuthenticatedWorkspace({
           break;
         }
         case "analyze": {
-          handleSelectWorkspaceTab("analyze");
+          handleSelectPracticeMode("board");
           break;
         }
         case "analyze_batch": {
@@ -1850,6 +2047,7 @@ function AuthenticatedWorkspace({
       handleOpenStudyGuideInTab,
       handleOverviewDrilldown,
       handlePracticeTheme,
+      handleSelectPracticeMode,
       handleSelectWorkspaceTab,
     ]
   );
@@ -1857,7 +2055,7 @@ function AuthenticatedWorkspace({
   const handleSelectOverviewSection = useCallback(
     (nextSection: OverviewSectionTab) => {
       if (
-        navStateRef.current.tab === "overview" &&
+        navStateRef.current.tab === "insights" &&
         nextSection === navStateRef.current.section
       ) {
         return;
@@ -1866,7 +2064,7 @@ function AuthenticatedWorkspace({
       commitNavHistory(
         {
           ...navStateRef.current,
-          tab: "overview",
+          tab: "insights",
           section: nextSection,
         },
         "push"
@@ -1952,7 +2150,10 @@ function AuthenticatedWorkspace({
 
   const handleBrandClick = useCallback(() => {
     if (account) {
-      setActiveTab("overview");
+      setActiveTab("coach");
+      setActiveGuidedStep(null);
+      setGuidedStepInteracted(false);
+      setTodayRefreshNonce((n) => n + 1);
       setStudyPhase("all");
       setStudyGuide(null);
       setTrainCategory("all");
@@ -1969,7 +2170,7 @@ function AuthenticatedWorkspace({
       commitNavHistory(
         {
           ...navStateRef.current,
-          tab: "overview",
+          tab: "coach",
           section: "summary",
         },
         "push"
@@ -2015,14 +2216,20 @@ function AuthenticatedWorkspace({
     [analysisStatus?.coaching_level, overviewData]
   );
 
+  const activeGuidedStepObj =
+    activeGuidedStep !== null && todayPlan
+      ? (todayPlan.steps.find((s) => s.step_number === activeGuidedStep) ?? null)
+      : null;
+  const canMarkGuidedDone = Boolean(
+    activeGuidedStepObj &&
+      (activeGuidedStepObj.step_key === "review_game" ||
+        activeGuidedStepObj.step_key === "study_guide")
+  );
+
   return (
     <div
       className={`${
-        account &&
-        (activeTab === "overview" ||
-          activeTab === "study" ||
-          activeTab === "train" ||
-          activeTab === "analyze")
+        account && activeTab !== "games"
           ? "min-h-screen min-h-[100dvh]"
           : "h-screen h-[100dvh] overflow-hidden"
       } flex flex-col bg-[#121110] text-[#EFECE6] text-sm`}
@@ -2146,6 +2353,26 @@ function AuthenticatedWorkspace({
         </div>
       )}
 
+      {/* Guided Session Return Strip (active when stepping into a Coach daily step) */}
+      <Suspense fallback={null}>
+        {account &&
+          activeTab !== "coach" &&
+          activeGuidedStep !== null &&
+          todayPlan && (
+            <GuidedSessionStrip
+              plan={todayPlan}
+              activeStepNumber={activeGuidedStep}
+              hasInteracted={guidedStepInteracted}
+              canMarkDone={canMarkGuidedDone}
+              markingDone={markingGuidedDone}
+              onBackToToday={() => handleSelectWorkspaceTab("coach")}
+              onMarkStepDone={() => void handleMarkGuidedStepDone()}
+              onContinueNextStep={handleStartTodayStep}
+              onFinishSession={() => handleSelectWorkspaceTab("coach")}
+            />
+          )}
+      </Suspense>
+
       {/* Main Content Region */}
       <Suspense
         fallback={
@@ -2169,7 +2396,32 @@ function AuthenticatedWorkspace({
           userAgentConfigured={userAgentConfigured}
           onConnect={handleConnect}
         />
-      ) : activeTab === "overview" ? (
+      ) : activeTab === "coach" ? (
+        <CoachView
+          account={account}
+          todayPlan={todayPlan}
+          todayLoading={todayLoading}
+          todayError={todayError}
+          filters={overviewFilters}
+          onFiltersChange={setOverviewFilters}
+          overviewData={overviewData}
+          coachStatus={coachStatus}
+          isSyncing={isSyncing}
+          analysisStatus={analysisStatus}
+          analysisBusy={analysisPopoverBusy}
+          onRetryToday={() => setTodayRefreshNonce((n) => n + 1)}
+          onSyncNow={() => {
+            void handleTriggerSync("incremental");
+          }}
+          onStartStep={handleStartTodayStep}
+          onOpenInsights={() => handleSelectWorkspaceTab("insights")}
+          onOpenPracticeDrills={() => handleSelectPracticeMode("drills")}
+          onAnalyzeLatest50={() => handleEnqueueBatchAnalysis("latest_50")}
+          onDrilldown={handleOverviewDrilldown}
+          onOpenOpeningGuide={handleOpenOpeningGuideModal}
+          onNavigateCoachAction={handleCoachNavigationAction}
+        />
+      ) : activeTab === "insights" ? (
         <OverviewView
           account={account}
           authMode={authMode}
@@ -2201,12 +2453,17 @@ function AuthenticatedWorkspace({
             if (themeKey) {
               handlePracticeTheme(themeKey);
             } else {
-              handleSelectWorkspaceTab("train");
+              handleSelectPracticeMode("drills");
             }
           }}
           onOpenGameAtPly={handleOpenGameAtPly}
           onOpenInAnalyze={(movesUci, label) => {
             handleOpenInLab(STANDARD_START_FEN, movesUci, label);
+          }}
+          onOpenOpeningTrainer={(side) => {
+            setRepertoireTarget({ color: side, movesUci: [], nonce: Date.now() });
+            setAutoStartRepertoire(null);
+            handleSelectPracticeMode("openings");
           }}
           onNavigateCoachAction={handleCoachNavigationAction}
           repertoireTarget={repertoireTarget}
@@ -2216,52 +2473,51 @@ function AuthenticatedWorkspace({
               : undefined
           }
         />
-      ) : activeTab === "study" ? (
-        <StudyView
-          isActive
-          activePhase={studyPhase}
-          activeGuideSlug={studyGuide}
-          coachingLevel={analysisStatus?.coaching_level ?? "auto"}
-          coachingLevelBusy={analysisPopoverBusy}
-          coachDrawerOpen={coachDrawerOpen}
-          refreshNonce={studyRefreshNonce}
-          onSelectPhase={handleSelectStudyPhase}
-          onOpenGuide={handleOpenStudyGuideInTab}
-          onCloseGuide={handleCloseStudyGuideInTab}
-          onChangeCoachingLevel={async (level) => {
-            await handleUpdateAnalysisSettings({ coaching_level: level });
-          }}
-          onDrilldown={handleOverviewDrilldown}
-          onPracticeTheme={handlePracticeTheme}
-          onAskCoachPosition={handleAskCoachStudyPosition}
-          onLiveStudyContextChange={setLiveTabStudyCoach}
-        />
-      ) : activeTab === "train" ? (
-        <TrainView
-          isActive
-          category={trainCategory}
-          theme={trainTheme}
-          refreshNonce={trainRefreshNonce}
+      ) : activeTab === "practice" ? (
+        <PracticeView
+          mode={practiceMode}
+          onSelectMode={handleSelectPracticeMode}
+          focusedSession={activeGuidedStep !== null}
+          trainCategory={trainCategory}
+          trainTheme={trainTheme}
+          trainRefreshNonce={trainRefreshNonce}
           analysisBusy={analysisPopoverBusy}
-          onSelectCategory={handleSelectTrainCategory}
-          onSelectTheme={handleSelectTrainTheme}
+          onSelectTrainCategory={handleSelectTrainCategory}
+          onSelectTrainTheme={handleSelectTrainTheme}
           onAnalyzeLatest50={() => handleEnqueueBatchAnalysis("latest_50")}
-          onOpenStudyTab={() => handleSelectWorkspaceTab("study")}
-          onOpenStudyGuide={handleOpenPhaseGuideModal}
+          onOpenStudyGuideModal={handleOpenPhaseGuideModal}
           onOpenGameAtPly={handleOpenGameAtPly}
           onDrilldown={handleOverviewDrilldown}
           onAskCoachDrill={handleAskCoachDrillPosition}
           onActiveDrillChange={clearDrillCoachState}
-        />
-      ) : activeTab === "analyze" ? (
-        <AnalysisLabView
-          isActive
-          seed={labSeed}
+          onDrillCompleted={handleGuidedDrillResolved}
+          overviewFilters={overviewFilters}
+          repertoireTarget={repertoireTarget}
+          autoStartRepertoireMode={autoStartRepertoire?.mode ?? null}
+          autoStartRepertoireNonce={autoStartRepertoire?.nonce ?? 0}
+          onOpenInAnalyze={(movesUci, label) => {
+            handleOpenInLab(STANDARD_START_FEN, movesUci, label);
+          }}
+          onRepertoireDrillCompleted={handleGuidedRepertoireCompleted}
+          studyPhase={studyPhase}
+          studyGuide={studyGuide}
+          coachingLevel={analysisStatus?.coaching_level ?? "auto"}
+          coachDrawerOpen={coachDrawerOpen}
+          studyRefreshNonce={studyRefreshNonce}
+          onSelectStudyPhase={handleSelectStudyPhase}
+          onOpenStudyGuideInTab={handleOpenStudyGuideInTab}
+          onCloseStudyGuideInTab={handleCloseStudyGuideInTab}
+          onChangeCoachingLevel={async (level) => {
+            await handleUpdateAnalysisSettings({ coaching_level: level });
+          }}
+          onPracticeTheme={handlePracticeTheme}
+          onAskCoachStudyPosition={handleAskCoachStudyPosition}
+          onLiveTabStudyCoachChange={setLiveTabStudyCoach}
+          labSeed={labSeed}
           activeBand={activeBandInfo.band}
           activeBandLabel={activeBandInfo.label}
           engineName={health?.engine.name?.trim() || "Stockfish 17.1"}
-          onLiveLabContextChange={setLiveLabCoach}
-          onAskCoachLab={handleAskCoachStudyPosition}
+          onLiveLabCoachChange={setLiveLabCoach}
         />
       ) : (
         <main className="flex-1 min-h-0 flex overflow-hidden">
@@ -2321,6 +2577,8 @@ function AuthenticatedWorkspace({
             onOpenOpeningGuide={handleOpenOpeningGuideModal}
             onOpenInLab={handleOpenInLab}
             onDeleteUploadedGame={handleDeleteUploadedGame}
+            onGuidedGameInteraction={() => setGuidedStepInteracted(true)}
+            onGuidedQuizCompleted={handleGuidedQuizCompleted}
             emptyReason={emptyStageReason}
             className={stageVisibilityClass}
           />
@@ -2348,10 +2606,11 @@ function AuthenticatedWorkspace({
         />
       )}
 
-      {/* Floating Context-Aware Ask Coach Drawer */}
+      {/* Persistent Floating Ask Coach Drawer (bottom-right on every page) */}
       {account && (
         <FloatingCoachDrawer
           activeTab={activeTab}
+          practiceMode={practiceMode}
           hasStudyModalOpen={studyModalTarget !== null}
           mobileAboveBottomBar={activeTab === "games" && !isDesktop && mobileView === "list"}
           overviewSection={overviewSection}

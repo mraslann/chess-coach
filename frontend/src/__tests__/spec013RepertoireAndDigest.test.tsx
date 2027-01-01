@@ -22,17 +22,17 @@ const EMPTY_OPENINGS: OpeningRepertoire = {
   black: [],
 };
 
-describe("Spec 013 OpeningsSection subtabs", () => {
-  it("renders Families and Repertoire Tree subtabs cleanly", () => {
+describe("Spec 013 OpeningsSection", () => {
+  it("renders side switcher and Open Opening Trainer CTA cleanly", () => {
     const html = renderToStaticMarkup(
       createElement(OpeningsSection, {
         openings: EMPTY_OPENINGS,
         colorFilter: "both",
         onDrilldown: () => {},
+        onOpenOpeningTrainer: () => {},
       })
     );
-    expect(html).toContain("Families");
-    expect(html).toContain("Repertoire Tree");
+    expect(html).toContain("Open Opening Trainer");
     expect(html).toContain("As White");
     expect(html).toContain("As Black");
   });
